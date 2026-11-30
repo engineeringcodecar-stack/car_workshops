@@ -3,6 +3,7 @@
 import { useEffect, useState, useMemo, useRef } from "react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
+import { discountProblem, useDiscountCap } from "@/lib/discount";
 import { showSuccess, showError, showConfirm } from "@/lib/alerts";
 import { withCommas, digitsOnly } from "@/lib/format";
 import {
@@ -70,6 +71,7 @@ const getLocalDateString = (date = new Date()) => {
 
 export default function AuditPage() {
     const { employeeBranchId, employeeRole, loading: authLoading } = useAuth();
+    const discountCap = useDiscountCap();
     const [selectedDate, setSelectedDate] = useState(getLocalDateString());
     const [pendingOrders, setPendingOrders] = useState<Order[]>([]);
     const [closedOrders, setClosedOrders] = useState<Order[]>([]);
@@ -359,7 +361,8 @@ export default function AuditPage() {
             // collected at the desk unless the accountant types an amount. Everyone else
             // defaults to paying the full net, as before.
             const received = inp.received === "" ? (o.contract_id ? 0 : grand - discount) : num(inp.received);
-            if (discount > grand) { showError("خطأ", "الخصم أكبر من المجموع الكلي."); return; }
+            const dp = discountProblem(discount, grand, discountCap);
+            if (dp) { showError("الخصم غير مسموح", dp); return; }
             if (received > (grand - discount)) { showError("خطأ", "المبلغ الواصل أكبر من الصافي المطلوب."); return; }
             const net = grand - discount;
 
@@ -571,6 +574,7 @@ export default function AuditPage() {
                             : (num(o.total_price) || (zeroTotalOnPurpose(o.total_price, p) ? 0 : lineSum));
                         const inp = getInput(o);
                         const net = grand - num(inp.discount);
+                        const discountError = accounted ? null : discountProblem(num(inp.discount), grand, discountCap);
                         const open = expanded === o.id;
                         return (
                             <div key={o.id} className="glass-card rounded-2xl border border-border overflow-hidden">
@@ -680,11 +684,13 @@ export default function AuditPage() {
                                                             فاتورة آجلة على عقد {o.contract?.name || ""}: تُغلق بصفر واصل ويُضاف صافيها إلى رصيد العقد. اكتب مبلغاً فقط إذا دُفع شيء الآن.
                                                         </p>
                                                     )}
+                                                    {discountError && <p role="alert" className="text-xs font-bold text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-lg px-3 py-2">{discountError}</p>}
+                                                    {!discountError && discountCap !== null && <p className="text-[11px] text-muted-foreground">أعلى خصم مسموح لحسابك: {discountCap}% ({Math.floor(grand * discountCap / 100).toLocaleString('en-US')} د.ع)</p>}
                                                     <div className="flex items-center justify-between text-sm pt-1 border-t border-border/60">
                                                         <span className="text-muted-foreground">الصافي بعد الخصم</span>
-                                                        <span className="font-bold text-foreground">{net.toLocaleString('en-US')} د.ع</span>
+                                                        <span className={`font-bold ${net < 0 ? 'text-rose-400' : 'text-foreground'}`}>{discountError ? '—' : `${net.toLocaleString('en-US')} د.ع`}</span>
                                                     </div>
-                                                    <button disabled={savingId === o.id} onClick={() => closeAccounting(o)} className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center justify-center gap-2 disabled:opacity-60">
+                                                    <button disabled={savingId === o.id || !!discountError} onClick={() => closeAccounting(o)} className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center justify-center gap-2 disabled:opacity-60">
                                                         {savingId === o.id ? <Loader2 className="animate-spin" size={16} /> : <CheckCircle2 size={16} />} إغلاق ومحاسبة الفاتورة
                                                     </button>
                                                 </>

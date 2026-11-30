@@ -53,6 +53,7 @@ export default function SettingsPage() {
         permission_reports: true,
         permission_employees: false,
         permission_inventory_prices: false,
+        max_discount_percent: "",
         allowed_pages: [...DEFAULT_NEW_EMPLOYEE_PAGES]
     });
 
@@ -193,6 +194,7 @@ export default function SettingsPage() {
                 permission_reports: true,
                 permission_employees: false,
                 permission_inventory_prices: false,
+                max_discount_percent: "",
                 allowed_pages: [...DEFAULT_NEW_EMPLOYEE_PAGES]
             });
             await fetchAllData();
@@ -233,6 +235,7 @@ export default function SettingsPage() {
             permission_reports: emp.permission_reports ?? true,
             permission_employees: emp.permission_employees ?? false,
             permission_inventory_prices: emp.permission_inventory_prices ?? false,
+            max_discount_percent: emp.max_discount_percent == null ? "" : String(emp.max_discount_percent),
             // Accounts saved before per-tab permissions get their old effective set prefilled.
             allowed_pages: Array.isArray(emp.allowed_pages)
                 ? emp.allowed_pages
@@ -266,6 +269,7 @@ export default function SettingsPage() {
                 permission_reports: true,
                 permission_employees: false,
                 permission_inventory_prices: false,
+                max_discount_percent: "",
                 allowed_pages: [...DEFAULT_NEW_EMPLOYEE_PAGES]
             });
             setEditingEmployeeId(null);
@@ -682,6 +686,11 @@ export default function SettingsPage() {
                                     <input type="checkbox" checked={formData.permission_inventory_prices} onChange={e => setFormData({ ...formData, permission_inventory_prices: e.target.checked })} className="accent-amber-500 w-4 h-4 rounded cursor-pointer" />
                                     <span className="text-foreground font-medium">إظهار الأسعار لهذا الموظف (الشراء والبيع والجملة والتعبئات وتقارير الأسعار)</span>
                                 </label>}
+                                {isAdmin && <label className="flex flex-wrap items-center gap-2 bg-rose-500/5 p-3 rounded-xl border border-rose-500/20 text-xs">
+                                    <span className="text-foreground font-medium">أعلى نسبة خصم مسموحة لهذا الحساب (%)</span>
+                                    <input type="text" inputMode="decimal" dir="ltr" value={formData.max_discount_percent} onChange={e => setFormData({ ...formData, max_discount_percent: e.target.value.replace(/[^\d.]/g, "") })} placeholder="بدون حد" className="input-field w-28 text-center text-sm" />
+                                    <span className="text-muted-foreground basis-full">فارغ = بدون حد خاص (لا يتجاوز مجموع الفاتورة). المالك ومدير النظام بدون حد.</span>
+                                </label>}
                             </div>
                         </div>
 
@@ -720,6 +729,7 @@ export default function SettingsPage() {
                                     permission_reports: true,
                                     permission_employees: false,
                                     permission_inventory_prices: false,
+                                    max_discount_percent: "",
                                     allowed_pages: [...DEFAULT_NEW_EMPLOYEE_PAGES]
                                 });
                             }} className="text-muted-foreground hover:text-foreground bg-muted p-1.5 rounded-lg border border-border">
@@ -804,6 +814,11 @@ export default function SettingsPage() {
                                     <input type="checkbox" checked={formData.permission_inventory_prices} onChange={e => setFormData({ ...formData, permission_inventory_prices: e.target.checked })} className="accent-amber-500 w-4 h-4 rounded cursor-pointer" />
                                     <span className="text-foreground font-medium">إظهار الأسعار لهذا الموظف (الشراء والبيع والجملة والتعبئات وتقارير الأسعار)</span>
                                 </label>}
+                                {isAdmin && <label className="flex flex-wrap items-center gap-2 bg-rose-500/5 p-3 rounded-xl border border-rose-500/20 text-xs">
+                                    <span className="text-foreground font-medium">أعلى نسبة خصم مسموحة لهذا الحساب (%)</span>
+                                    <input type="text" inputMode="decimal" dir="ltr" value={formData.max_discount_percent} onChange={e => setFormData({ ...formData, max_discount_percent: e.target.value.replace(/[^\d.]/g, "") })} placeholder="بدون حد" className="input-field w-28 text-center text-sm" />
+                                    <span className="text-muted-foreground basis-full">فارغ = بدون حد خاص (لا يتجاوز مجموع الفاتورة). المالك ومدير النظام بدون حد.</span>
+                                </label>}
                             </div>
                         </div>
 
@@ -825,6 +840,7 @@ export default function SettingsPage() {
                                     permission_reports: true,
                                     permission_employees: false,
                                     permission_inventory_prices: false,
+                                    max_discount_percent: "",
                                     allowed_pages: [...DEFAULT_NEW_EMPLOYEE_PAGES]
                                 });
                             }} className="px-5 py-2.5 rounded-xl text-muted-foreground hover:bg-muted border border-transparent hover:border-border transition-colors font-medium">إلغاء الأمر</button>

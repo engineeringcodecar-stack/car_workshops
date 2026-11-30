@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
+import { discountProblem, useDiscountCap } from "@/lib/discount";
 import { showSuccess, showError } from "@/lib/alerts";
 import { digitsOnly, decimalsOnly, withCommasDecimal } from "@/lib/format";
 import { useContracts } from "@/lib/contracts";
@@ -139,6 +140,8 @@ export default function SaleForm({
     // A sale is settled on the spot, so the net (after discount) is both what the
     // customer pays and what the accounting page counts as income for the day.
     const discountValue = Math.min(parseFloat(discount) || 0, total);
+    const discountCap = useDiscountCap();
+    const discountError = discountProblem(parseFloat(discount) || 0, total, discountCap);
     const netTotal = total - discountValue;
 
     const updateProduct = (i: number, field: keyof Product, val: string) =>
@@ -165,6 +168,7 @@ export default function SaleForm({
     };
 
     const handleSave = async () => {
+        if (discountError) { showError("الخصم غير مسموح", discountError); return; }
         const valid = products.filter((p) => p.name.trim());
         if (valid.length === 0) {
             showError("تنبيه", "أضف منتجاً واحداً على الأقل قبل الحفظ.");
@@ -445,9 +449,7 @@ export default function SaleForm({
                                 className="input-field w-40 text-center font-bold"
                             />
                         </div>
-                        {(parseFloat(discount) || 0) > total && (
-                            <p className="text-xs text-rose-400 text-left">الخصم أكبر من الإجمالي — سيُحتسب الخصم بقيمة الإجمالي فقط.</p>
-                        )}
+                        {discountError && <p role="alert" className="text-xs font-bold text-rose-400">{discountError}</p>}
 
                         <div className="flex items-center justify-between border-t border-border/50 pt-3">
                             <span className="text-lg font-bold text-foreground">الصافي المطلوب</span>
