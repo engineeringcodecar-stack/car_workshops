@@ -418,6 +418,10 @@ export async function saveGoogleSheetsSettings(webhookUrl: string, syncEnabled: 
         if (!parsed || parsed.protocol !== "https:") {
             return { success: false, error: "رابط الويب هوك يجب أن يكون رابط https صالحاً." };
         }
+        // Google Apps Script web app: https://script.google.com/macros/s/<id>/exec
+        if (parsed.hostname !== "script.google.com" || !/^\/(a\/macros\/[^/]+|macros)\/s\/[\w-]+\/exec$/.test(parsed.pathname)) {
+            return { success: false, error: "الرابط ليس رابط Google Apps Script. انسخ رابط «Web app» من النشر (Deploy) وينتهي بـ /exec، مثل: https://script.google.com/macros/s/.../exec" };
+        }
     }
 
     try {

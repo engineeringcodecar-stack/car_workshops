@@ -183,7 +183,7 @@ export async function POST(request: Request) {
                 const isKey = code === "gemini-401" || code === "gemini-403";
                 console.error("gemini error:", code);
                 return Response.json(
-                    { error: isKey ? "assistant-auth-" + code : "GEMINI_BUSY" },
+                    { error: isKey ? "مفتاح المساعد الذكي مرفوض أو منتهي. على مدير النظام تجديد مفتاح GEMINI_API_KEY في إعدادات Vercel." : "المساعد مشغول مؤقتاً، جرّب بعد لحظات." },
                     { status: isKey ? 502 : 503 }
                 );
             }
@@ -227,7 +227,7 @@ export async function POST(request: Request) {
     } catch (err: any) {
         console.error("assistant route error:", err);
         return Response.json(
-            { error: "تعذّر الاتصال بالمساعد. " + (err?.message ? `(${err.message})` : "") },
+            { error: "تعذّر الاتصال بالمساعد. جرّب مرة ثانية." },
             { status: 500 }
         );
     }
