@@ -15,6 +15,8 @@ import { PrintableInspectionReport } from "@/components/PrintableInspectionRepor
 import StandardReception from "./components/StandardReception";
 import SectorReception from "./components/SectorReception";
 import SaleForm from "./components/SaleForm";
+import PartsSaleForm from "./components/PartsSaleForm";
+import { isPartsBranchName } from "@/lib/partsRequests";
 import InspectionForm from "./components/InspectionForm";
 
 const ORDER_SELECT = `id, report_number, status, order_type, branch_id, created_at, total_price, selected_services, vehicles (make, model, plate_number, clients (name, phone))`;
@@ -536,6 +538,7 @@ function ReceptionContainer() {
     // The wizard always runs against one concrete branch, never "كل الفروع".
     const selectedBranch = branches.find(b => b.id === wizardBranchId);
     const isSectorBranch = selectedBranch?.name === 'القطاع' || selectedBranch?.name === 'فرع القطاع';
+    const isPartsBranch = isPartsBranchName(selectedBranch?.name);
 
     if (isWizardOpen) {
         const onCloseWizard = () => {
@@ -559,6 +562,18 @@ function ReceptionContainer() {
                     setSelectedBranchId={setWizardBranch}
                     onClose={onCloseWizard}
                     initialVehicleId={inspectionParam && inspectionParam !== "1" ? inspectionParam : undefined}
+                />
+            );
+        }
+
+        // Spare-parts branch: every new order is a parts sale (no workshop there), and so is
+        // editing one of its sales. A contract sale keeps the regular sale form.
+        if (isPartsBranch && !contractParam && (!editId || editIsSale === true)) {
+            return (
+                <PartsSaleForm
+                    branches={branches}
+                    selectedBranchId={wizardBranchId}
+                    onClose={onCloseWizard}
                 />
             );
         }

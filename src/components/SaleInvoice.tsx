@@ -41,7 +41,7 @@ export default function SaleInvoice({ report }: { report: any }) {
                     <div style={{ fontSize: 13, color: MUTED, marginTop: 4 }}>مركز صيانة وخدمات السيارات{branch?.name ? ` — فرع ${branch.name}` : ''}</div>
                 </div>
                 <div style={{ textAlign: 'left' }}>
-                    <div style={{ display: 'inline-block', background: ACCENT, color: '#fff', fontWeight: 800, fontSize: 14, padding: '6px 16px', borderRadius: 8, ...exact }}>فاتورة بيع منتج</div>
+                    <div style={{ display: 'inline-block', background: ACCENT, color: '#fff', fontWeight: 800, fontSize: 14, padding: '6px 16px', borderRadius: 8, ...exact }}>{payload?.is_parts ? 'فاتورة بيع قطع غيار' : 'فاتورة بيع منتج'}</div>
                     <div style={{ fontSize: 13, marginTop: 10, color: MUTED }}>رقم الفاتورة: <span style={{ color: INK, fontWeight: 800 }}>#{report.report_number}</span></div>
                     <div style={{ fontSize: 13, color: MUTED }}>التاريخ: <span style={{ color: INK, fontWeight: 700 }}>{dateStr}</span> — {timeStr}</div>
                 </div>
@@ -54,6 +54,19 @@ export default function SaleInvoice({ report }: { report: any }) {
                     {payload?.customerName || 'عميل نقدي'}
                     {payload?.customerPhone ? <span style={{ fontSize: 13, color: MUTED, fontWeight: 600, marginRight: 10 }} dir="ltr">{payload.customerPhone}</span> : null}
                 </div>
+                {(payload?.carMake || payload?.carModel || payload?.engineSize) && (
+                    <div style={{ fontSize: 13, color: INK, marginTop: 6 }}>
+                        السيارة: <b>{[payload.carMake, payload.carModel].filter(Boolean).join(' ') || '—'}</b>
+                        {payload.engineSize ? <> — المحرك: <b>{payload.engineSize}</b></> : null}
+                    </div>
+                )}
+                {(payload?.receptionistName || payload?.accountantName) && (
+                    <div style={{ fontSize: 12, color: MUTED, marginTop: 4 }}>
+                        {payload.receptionistName ? <>الاستقبال: <b style={{ color: INK }}>{payload.receptionistName}</b></> : null}
+                        {payload.receptionistName && payload.accountantName ? ' — ' : ''}
+                        {payload.accountantName ? <>المحاسب: <b style={{ color: INK }}>{payload.accountantName}</b></> : null}
+                    </div>
+                )}
             </div>
 
             {/* Products */}
