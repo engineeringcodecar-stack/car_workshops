@@ -194,6 +194,13 @@ export default function WorkOrderDetailPage() {
     const removeTechnician = (i: number) => setTechnicians(prev => prev.length > 1 ? prev.filter((_, idx) => idx !== i) : prev);
     const updateTechnician = (i: number, field: keyof TechEntry, value: string) =>
         setTechnicians(prev => prev.map((t, idx) => idx === i ? { ...t, [field]: value } : t));
+    // Picked from a list (no free typing, so one person is never spelled two ways): the branch's
+    // accounts plus the names the admin keeps in the suggestion lists. A name saved earlier that
+    // is no longer on either list still shows, marked as old, so editing never drops it.
+    const listName = (n: unknown) => String(typeof n === 'object' && n !== null ? (n as any).name ?? '' : n ?? '').trim();
+    const nameOptions = (fromStaff: string[], fromList: unknown[]) =>
+        Array.from(new Set([...fromStaff, ...fromList.map(listName)].filter(Boolean))).sort((a, b) => a.localeCompare(b, 'ar'));
+
     // Derived: only technicians that actually have a name, and their joined label for legacy displays.
     const validTechs = technicians.filter(t => t.name.trim());
     const techNameJoined = validTechs.map(t => t.name.trim()).join(' + ');
@@ -248,9 +255,13 @@ export default function WorkOrderDetailPage() {
     ]);
 
     // Suggestion lists (technicians, supervisors, bay numbers)
+    // Names on this order's branch accounts: technicians, and the floor supervisors.
+    const [staffNames, setStaffNames] = useState<{ technicians: string[]; supervisors: string[] }>({ technicians: [], supervisors: [] });
     const [suggLists, setSuggLists] = useState<Record<string, string[]>>({
         technicianNames: [], supervisorNames: [], bayNumbers: []
     });
+    const techOptions = nameOptions(staffNames.technicians, suggLists.technicianNames);
+    const supervisorOptions = nameOptions(staffNames.supervisors, suggLists.supervisorNames);
     // The editable form fields are initialized from the DB only ONCE (first load). Realtime/refetch
     // must not overwrite what the supervisor is currently typing, or unsaved details vanish.
     const formInitializedRef = useRef(false);
@@ -352,6 +363,14 @@ export default function WorkOrderDetailPage() {
                         setSuggLists(prev => ({ ...prev, ...m }));
                     }
                 });
+            let staffQuery = supabase.from('employees').select('name, role').is('archived_at', null)
+                .in('role', ['Technician', 'Supervisor', 'BranchManager']);
+            if (data.branch_id) staffQuery = staffQuery.eq('branch_id', data.branch_id);
+            staffQuery.then(({ data: staff }) => {
+                const rows = (staff || []) as { name: string | null; role: string }[];
+                const names = (roles: string[]) => rows.filter(r => roles.includes(r.role) && r.name?.trim()).map(r => r.name!.trim());
+                setStaffNames({ technicians: names(['Technician']), supervisors: names(['Supervisor', 'BranchManager']) });
+            });
             }
             
             let currentLiveSeconds = (data.elapsed_time || 0) * 60;
@@ -917,17 +936,15 @@ export default function WorkOrderDetailPage() {
                         <div className="space-y-3">
                             <div>
                                 <label className="text-xs font-bold text-muted-foreground block mb-1">اسم المشرف</label>
-                                <input
-                                    type="text"
-                                    list="wo-supervisor-list"
+                                <select
                                     value={supervisorName}
                                     onChange={(e) => setSupervisorName(e.target.value)}
-                                    placeholder="أدخل اسم المشرف..."
                                     className="w-full bg-card border border-border rounded-xl p-2.5 text-sm text-foreground focus:border-blue-500 focus:outline-none transition-colors font-ibm"
-                                />
-                                <datalist id="wo-supervisor-list">
-                                    {suggLists.supervisorNames.map((n, i) => <option key={i} value={typeof n === 'object' && n !== null ? (n as any).name : n} />)}
-                                </datalist>
+                                >
+                                    <option value="">اختر المشرف...</option>
+                                    {supervisorName.trim() && !supervisorOptions.includes(supervisorName.trim()) && <option value={supervisorName}>{supervisorName} (اسم قديم)</option>}
+                                    {supervisorOptions.map(n => <option key={n} value={n}>{n}</option>)}
+                                </select>
                             </div>
                             
                             <div>
@@ -942,14 +959,16 @@ export default function WorkOrderDetailPage() {
                                     {technicians.map((t, i) => (
                                         <div key={i} className="bg-muted/40 border border-border rounded-xl p-2.5 space-y-2">
                                             <div className="flex gap-2 items-center">
-                                                <input
-                                                    type="text"
-                                                    list="wo-tech-list"
+                                                <select
                                                     value={t.name}
                                                     onChange={(e) => updateTechnician(i, 'name', e.target.value)}
-                                                    placeholder={`اسم الفني ${i + 1}...`}
-                                                    className="flex-1 bg-card border border-border rounded-xl p-2.5 text-sm text-foreground focus:border-blue-500 focus:outline-none transition-colors font-ibm"
-                                                />
+                                                    className="flex-1 min-w-0 bg-card border border-border rounded-xl p-2.5 text-sm text-foreground focus:border-blue-500 focus:outline-none transition-colors font-ibm"
+                                                >
+                                                    <option value="">{`اختر الفني ${i + 1}...`}</option>
+                                                    {t.name.trim() && !techOptions.includes(t.name.trim()) && <option value={t.name}>{t.name} (اسم قديم)</option>}
+                                                    {techOptions.filter(n => n === t.name.trim() || !technicians.some((o, j) => j !== i && o.name.trim() === n))
+                                                        .map(n => <option key={n} value={n}>{n}</option>)}
+                                                </select>
                                                 {technicians.length > 1 && (
                                                     <button type="button" onClick={() => removeTechnician(i)}
                                                         className="shrink-0 p-2 rounded-lg bg-rose-500/10 text-rose-500 hover:bg-rose-500/20 transition-colors" title="إزالة الفني">
@@ -975,9 +994,9 @@ export default function WorkOrderDetailPage() {
                                         </div>
                                     ))}
                                 </div>
-                                <datalist id="wo-tech-list">
-                                    {suggLists.technicianNames.map((n, i) => <option key={i} value={typeof n === 'object' && n !== null ? (n as any).name : n} />)}
-                                </datalist>
+                                {techOptions.length === 0 && (
+                                    <p className="text-[11px] text-amber-500 mt-1">لا يوجد فنيون مسجلون لهذا الفرع. أضفهم من الإعدادات (حساب بدور فني أو قائمة أسماء الفنيين).</p>
+                                )}
                                 <p className="text-[10px] text-muted-foreground mt-1">لكل فني تقييم أداء خاص به. اضغط "حفظ التفاصيل فقط" لحفظ التغييرات.</p>
                             </div>
                             

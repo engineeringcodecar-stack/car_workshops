@@ -8,6 +8,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2, ArrowRight, CheckCircle2, Printer } from "lucide-react";
 import { showError } from "@/lib/alerts";
 import { useContracts } from "@/lib/contracts";
+import { useTechnicianNames } from "@/lib/staffNames";
 import ContractBanner from "@/components/ContractBanner";
 import {
     INSPECTION_SECTIONS, INSPECTION_STATUSES, emptyInspection, InspectionStatus,
@@ -38,6 +39,7 @@ export default function InspectionForm({
     const [engineSize, setEngineSize] = useState("");
     const [odometer, setOdometer] = useState("");
     const [technician, setTechnician] = useState("");
+    const technicianOptions = useTechnicianNames(selectedBranchId);
     // جهة التعاقد: "" = ordinary customer, else the contract this inspection belongs to.
     // Only set when opened from the contracts tab (?contract=<id>); never picked here.
     const searchParams = useSearchParams();
@@ -268,7 +270,11 @@ export default function InspectionForm({
                     <Field label="رقم اللوحة"><input className="input-field" value={plateNumber} onChange={e => setPlateNumber(e.target.value)} placeholder="—" /></Field>
                     <Field label="حجم المحرك" required><input className="input-field" value={engineSize} onChange={e => setEngineSize(e.target.value)} placeholder="2.5L" /></Field>
                     <Field label="عداد المسافة"><input className="input-field text-right" dir="ltr" inputMode="numeric" value={withCommas(odometer)} onChange={e => setOdometer(digitsOnly(e.target.value))} placeholder="0" /></Field>
-                    <Field label="الفني المسؤول"><input className="input-field" value={technician} onChange={e => setTechnician(e.target.value)} placeholder="—" /></Field>
+                    <Field label="الفني المسؤول"><select className="input-field" value={technician} onChange={e => setTechnician(e.target.value)}>
+                        <option value="">اختر الفني...</option>
+                        {technician.trim() && !technicianOptions.includes(technician.trim()) && <option value={technician}>{technician} (اسم قديم)</option>}
+                        {technicianOptions.map(n => <option key={n} value={n}>{n}</option>)}
+                    </select></Field>
                     <ContractBanner className="col-span-2 md:col-span-4" label="فحص شامل" contracts={contracts} contractId={contractId} />
                 </div>
 
