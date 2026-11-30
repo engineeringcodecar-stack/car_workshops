@@ -28,7 +28,7 @@ const ACTIONS: Record<string, { label: string; cls: string }> = {
     reopen: { label: "إعادة فتح أمر", cls: "bg-sky-500/15 text-sky-400 border-sky-500/30" },
     restore: { label: "استرجاع أمر ملغى", cls: "bg-sky-500/15 text-sky-400 border-sky-500/30" },
     edit: { label: "تعديل", cls: "bg-violet-500/15 text-violet-400 border-violet-500/30" },
-    create: { label: "حساب جديد", cls: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30" },
+    create: { label: "إضافة", cls: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30" },
 };
 
 const TABLES: Record<string, string> = {
@@ -54,8 +54,14 @@ const FIELDS: Record<string, string> = {
     permission_reports: "صلاحية التقارير", permission_employees: "صلاحية إدارة الموظفين", permission_inventory_prices: "صلاحية أسعار الشراء",
     report_number: "رقم الأمر", order_type: "النوع", created_at: "تاريخ الإنشاء", completed_at: "تاريخ الانتهاء", notes: "ملاحظات",
     item_code: "الكود", murabba_id: "كود المربع", category: "الصنف", title: "العنوان", label: "البند", make: "الشركة", model: "الموديل",
-    plate_number: "رقم اللوحة",
+    plate_number: "رقم اللوحة", grandTotal: "مجموع الفاتورة", products: "المنتجات", max_discount_percent: "سقف الخصم %",
+    full_name: "الاسم الكامل", job_title: "العنوان الوظيفي", employee_code: "رقم الموظف", hire_date: "تاريخ التعيين",
+    wage_type: "نوع الأجر", wage_rate: "الأجر", required_monthly_hours: "الساعات الشهرية المطلوبة", employee_id: "الموظف",
+    date: "اليوم", check_in: "الدخول", check_out: "الخروج", calculated_hours: "الساعات", attendance_status: "حالة الدوام",
+    note: "ملاحظة", contract_id: "العقد", base_unit: "الوحدة الأساسية",
 };
+// Fields that only identify a record; not worth a line in the short preview.
+const PREVIEW_SKIP = new Set(["employee_id", "contract_id", "id"]);
 // Fields of a deleted record worth showing at a glance (the full record stays under «كل البيانات»).
 const DELETED_SHOWN = ["report_number", "order_type", "status", "total_price", "created_at", "completed_at", "name", "phone", "username", "role",
     "make", "model", "plate_number", "item_code", "murabba_id", "category", "quantity", "sell_price", "purchase_price", "amount", "paid_at", "title", "label", "notes"];
@@ -76,6 +82,22 @@ function show(v: unknown, field?: string): string {
     if (/_at$/.test(field || "") && !isNaN(Date.parse(s))) return fmtTime(s);
     if (/^-?\d+(\.\d+)?$/.test(s) && !/(phone|code|murabba|username|report_number)/.test(field || "")) return Number(s).toLocaleString("en-US");
     return s;
+}
+
+function Preview({ e, branches }: { e: Entry; branches: Record<string, string> }) {
+    const c = e.changes || {};
+    if (e.action === "delete") return null;
+    const val = (k: string, v: unknown) => (k === "branch_id" && typeof v === "string" ? branches[v] || v : show(v, k));
+    const keys = Object.keys(c).filter(k => !PREVIEW_SKIP.has(k));
+    if (keys.length === 0) return null;
+    const parts = keys.slice(0, 3).map(k => {
+        if (e.action === "create") return `${FIELDS[k] || k}: ${val(k, c[k])}`;
+        const d = (c[k] || {}) as { old?: unknown; new?: unknown };
+        return `${FIELDS[k] || k}: ${val(k, d.old)} ← ${val(k, d.new)}`;
+    });
+    return <span className="basis-full text-xs text-foreground/80 break-words" dir="rtl">
+        {parts.join("  •  ")}{keys.length > 3 ? `  •  +${keys.length - 3}` : ""}
+    </span>;
 }
 
 function Details({ e, branches }: { e: Entry; branches: Record<string, string> }) {
@@ -232,6 +254,7 @@ export default function OversightPage() {
                             <span className="text-xs text-muted-foreground shrink-0 pt-0.5">{TABLES[e.table_name] || e.table_name}</span>
                             <span className="flex-1 min-w-[12rem] text-sm font-bold break-words">{e.summary || "—"}{e.via === "cascade" && <span className="font-normal text-xs text-muted-foreground"> (انحذف ويه حذف السجل الأصلي)</span>}</span>
                             {isOpen ? <ChevronUp size={16} className="text-muted-foreground shrink-0" /> : <ChevronDown size={16} className="text-muted-foreground shrink-0" />}
+                            {!isOpen && <Preview e={e} branches={branchNames} />}
                             <span className="basis-full text-xs text-muted-foreground">
                                 <b className="text-foreground">{e.actor_name || "النظام"}</b>{e.actor_role ? ` (${ROLES[e.actor_role] || e.actor_role})` : ""} • {fmtTime(e.at)}{e.branch_name ? ` • ${e.branch_name}` : ""}
                             </span>
