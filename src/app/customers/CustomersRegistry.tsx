@@ -16,6 +16,7 @@ import { INSPECTION_SECTIONS } from "@/lib/comprehensiveInspection";
 import { normalizeBookletCode } from "@/lib/booklet";
 import { useContracts, invoiceMoney } from "@/lib/contracts";
 import { toLatinDigits } from "@/lib/format";
+import { normalizeIraqiPhone, phoneProblem } from "@/lib/validate";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import * as XLSX from 'xlsx';
@@ -599,7 +600,9 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
         e.preventDefault();
         // Store phones one way (Latin digits, no spaces) so search and the UNIQUE
         // check see "٠٧٧٠ ١٢٣" and "0770123" as the same number.
-        const cleanPhone = toLatinDigits(phone).replace(/\s+/g, "");
+        const phoneIssue = phoneProblem(phone);
+        if (phoneIssue) { showError("رقم الهاتف غير صحيح", phoneIssue); return; }
+        const cleanPhone = normalizeIraqiPhone(phone);
         const { error } = await supabase.from('clients').insert([{ name, phone: cleanPhone, email }]);
         if (!error) {
             setIsAddModalOpen(false);
