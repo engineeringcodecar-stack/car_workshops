@@ -6,20 +6,14 @@ import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { PrintableInspectionReport } from "@/components/PrintableInspectionReport";
+import SaleInvoice from "@/components/SaleInvoice";
+import { invoiceLines } from "@/lib/invoiceLines";
 
 // Numeric date DD/MM/YYYY (no month names — easier to scan than "٢٦ يوليو").
 const fmtDate = (d: string | Date) => {
     const x = new Date(d);
     const p = (n: number) => String(n).padStart(2, '0');
     return `${p(x.getDate())}/${p(x.getMonth() + 1)}/${x.getFullYear()}`;
-};
-
-type ReportServiceResult = {
-    id: string;
-    category: string;
-    status: string;
-    notes: string | null;
-    service_price: number | null;
 };
 
 type UsedPartResult = {
@@ -44,8 +38,10 @@ type JoinedReport = {
     estimated_duration?: number;
     elapsed_time?: number;
     start_time?: string;
+    order_type?: string;
     selected_services?: any;
     notes?: string;
+    branches?: { name: string } | { name: string }[] | null;
     vehicles: {
         make: string;
         model: string;
@@ -56,6 +52,14 @@ type JoinedReport = {
         };
     } | null;
     receptionist?: { name: string };
+};
+
+const payloadOf = (o: { selected_services?: any }) => (Array.isArray(o.selected_services) ? o.selected_services[0] : o.selected_services);
+
+// Customer of an order: the car's owner, or the name typed on a direct sale.
+const customerName = (r: JoinedReport) => {
+    const c = Array.isArray(r.vehicles?.clients) ? r.vehicles?.clients[0] : r.vehicles?.clients;
+    return c?.name || (r.order_type === 'sale' ? String(payloadOf(r)?.customerName || '').trim() : '') || 'عميل نقدي';
 };
 
 const isAccounted = (o: any) => {
@@ -70,7 +74,6 @@ export default function ReportsPage() {
 
     const [reports, setReports] = useState<JoinedReport[]>([]);
     const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
-    const [reportServices, setReportServices] = useState<ReportServiceResult[]>([]);
     const [usedParts, setUsedParts] = useState<UsedPartResult[]>([]);
 
     const [loading, setLoading] = useState(true);
@@ -83,6 +86,8 @@ export default function ReportsPage() {
     const PAGE_SIZE = 12;
 
     const selectedReport = reports.find(r => r.id === selectedReportId);
+    const isSale = selectedReport?.order_type === 'sale';
+    const selectedLines = selectedReport ? invoiceLines(selectedReport) : [];
 
     useEffect(() => {
         const timer = setTimeout(() => setDebouncedSearch(searchTerm), 500);
@@ -131,6 +136,7 @@ export default function ReportsPage() {
                         start_time,
                         selected_services,
                         notes,
+                        branches(name),
                         vehicles(
                             make,
                             model,
@@ -201,22 +207,12 @@ export default function ReportsPage() {
             setLoadingDetails(true);
             try {
                 // Independent queries — fetch both in parallel.
-                const [
-                    { data, error },
-                    { data: partsData, error: partsErr }
-                ] = await Promise.all([
-                    supabase
-                        .from('report_services')
-                        .select('*')
-                        .eq('report_id', selectedReportId),
-                    supabase
-                        .from('used_parts')
-                        .select('id, quantity, unit_price, total_price, inventory(name, item_code)')
-                        .eq('report_id', selectedReportId)
-                ]);
-
-                if (error) throw error;
-                if (data) setReportServices(data);
+                // Billable lines come from the order itself (invoiceLines); used_parts holds
+                // parts issued by the old stock module on older orders only.
+                const { data: partsData, error: partsErr } = await supabase
+                    .from('used_parts')
+                    .select('id, quantity, unit_price, total_price, inventory(name, item_code)')
+                    .eq('report_id', selectedReportId);
 
                 if (partsErr) throw partsErr;
                 if (partsData) setUsedParts(partsData as unknown as UsedPartResult[]);
@@ -266,14 +262,14 @@ export default function ReportsPage() {
                 </div>
                 <button 
                     onClick={() => {
-                        document.title = `Inspection_Report_${selectedReport?.report_number || ""}`;
+                        document.title = `${isSale ? 'Sale_Invoice' : 'Inspection_Report'}_${selectedReport?.report_number || ""}`;
                         window.print();
                     }}
                     disabled={!selectedReport}
                     className="btn-primary flex items-center gap-2 shadow-[0_0_20px_rgba(225,29,72,0.3)] disabled:opacity-50 print:hidden"
                 >
                     <Printer size={18} />
-                    طباعة التقرير (A4)
+                    {isSale ? 'طباعة فاتورة البيع (A4)' : 'طباعة التقرير (A4)'}
                 </button>
             </div>
 
@@ -331,7 +327,7 @@ export default function ReportsPage() {
                                         <div className="flex items-center gap-2 mt-1 pr-2">
                                             <User size={16} className="text-rose-400 shrink-0" />
                                             <span className="font-bold text-foreground text-sm truncate">
-                                                {(Array.isArray(report.vehicles?.clients) ? report.vehicles?.clients[0]?.name : report.vehicles?.clients?.name) || 'عميل نقدي'}
+                                                {customerName(report)}
                                             </span>
                                         </div>
                                         <div className="flex items-center gap-2 pr-2 text-xs text-muted-foreground">
@@ -382,30 +378,31 @@ export default function ReportsPage() {
                         <div className="flex flex-col gap-8">
                             {/* Cost Breakdown UI Block */}
                             <div className="bg-card rounded-2xl p-6 border border-border shadow-inner">
-                                <h3 className="text-xl font-bold text-foreground mb-4 border-b border-border pb-2">تفاصيل الفاتورة - {selectedReport.total_price} IQD</h3>
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                    {/* Labor Costs */}
+                                <h3 className="text-xl font-bold text-foreground mb-4 border-b border-border pb-2">تفاصيل الفاتورة — {Number(selectedReport.total_price || 0).toLocaleString('en-US')} د.ع</h3>
+                                <div className={`grid grid-cols-1 ${usedParts.length > 0 ? 'md:grid-cols-2' : ''} gap-6`}>
+                                    {/* Lines of the order (services, materials, or the products of a sale) */}
                                     <div>
-                                        <h4 className="text-muted-foreground font-bold mb-3 text-sm">أجور اليد والخدمات المنفذة</h4>
-                                        <div className="space-y-2 max-h-48 overflow-y-auto pr-2">
-                                            {reportServices.filter(s => s.service_price && s.service_price > 0).length === 0 ? (
-                                                <p className="text-xs text-muted-foreground">لا توجد أجور مسجلة.</p>
-                                            ) : reportServices.filter(s => s.service_price && s.service_price > 0).map(s => (
-                                                <div key={s.id} className="flex justify-between items-center text-sm border-b border-border pb-1">
-                                                    <span className="text-muted-foreground">{s.category}</span>
-                                                    <span className="text-rose-400 font-mono font-bold">{s.service_price} IQD</span>
+                                        <h4 className="text-muted-foreground font-bold mb-3 text-sm">{isSale ? 'المنتجات المباعة' : 'الخدمات والمواد'}</h4>
+                                        <div className="space-y-2 max-h-64 overflow-y-auto pr-2">
+                                            {selectedLines.length === 0 ? (
+                                                <p className="text-xs text-muted-foreground">{isSale ? 'لا توجد منتجات في هذه الفاتورة.' : 'لا توجد بنود مسعّرة.'}</p>
+                                            ) : selectedLines.map((l, i) => (
+                                                <div key={i} className="flex justify-between items-center gap-3 text-sm border-b border-border pb-1">
+                                                    <div className="flex flex-col min-w-0">
+                                                        <span className="text-foreground truncate">{l.label}</span>
+                                                        {l.qty !== undefined && <span className="text-xs text-muted-foreground" dir="ltr">{l.qty.toLocaleString('en-US')} × {(l.unitPrice ?? 0).toLocaleString('en-US')}</span>}
+                                                    </div>
+                                                    <span className="text-rose-400 font-mono font-bold shrink-0" dir="ltr">{l.price.toLocaleString('en-US')} د.ع</span>
                                                 </div>
                                             ))}
                                         </div>
                                     </div>
 
-                                    {/* Parts Costs */}
-                                    <div>
+                                    {/* Parts issued by the old stock module (older orders only) */}
+                                    {usedParts.length > 0 && <div>
                                         <h4 className="text-muted-foreground font-bold mb-3 text-sm">قطع المخزن المستخدمة</h4>
                                         <div className="space-y-2 max-h-48 overflow-y-auto pr-2">
-                                            {usedParts.length === 0 ? (
-                                                <p className="text-xs text-muted-foreground">لم يتم صرف أي قطع لهذا التقرير.</p>
-                                            ) : usedParts.map(p => (
+                                            {usedParts.map(p => (
                                                 <div key={p.id} className="flex justify-between items-center text-sm border-b border-border pb-1">
                                                     <div className="flex flex-col">
                                                         <span className="text-muted-foreground">{p.inventory.name}</span>
@@ -415,7 +412,7 @@ export default function ReportsPage() {
                                                 </div>
                                             ))}
                                         </div>
-                                    </div>
+                                    </div>}
                                 </div>
                             </div>
 
@@ -425,18 +422,18 @@ export default function ReportsPage() {
                                 reception / work-order previews) and let it scroll in its own box. */}
                             <div className="overflow-x-auto print:hidden">
                                 <div className="shadow-2xl mx-auto min-w-[794px] w-[210mm] bg-[#f8fafc] text-slate-900 rounded-lg overflow-hidden flex justify-center py-4 print-preview-doc">
-                                    <PrintableInspectionReport
+                                    {isSale ? <SaleInvoice report={selectedReport} /> : <PrintableInspectionReport
                                         report={selectedReport}
-                                    />
+                                    />}
                                 </div>
                             </div>
 
                             {/* Native Print Container (Hidden in browser, Absolute top layer in print) */}
                             <div className="hidden print:block fixed inset-0 bg-white w-full h-full z-[99999] m-0 p-0 overflow-visible">
                                 <div className="flex flex-col items-center w-full">
-                                    <PrintableInspectionReport 
+                                    {isSale ? <SaleInvoice report={selectedReport} /> : <PrintableInspectionReport
                                         report={selectedReport}
-                                    />
+                                    />}
                                 </div>
                             </div>
                         </div>
