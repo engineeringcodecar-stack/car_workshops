@@ -7,6 +7,7 @@ import { useSearchParams, useRouter } from "next/navigation";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { useAuth } from "@/lib/AuthProvider";
 import { discountProblem, useDiscountCap } from "@/lib/discount";
+import { normalizeIraqiPhone, phoneProblem, vehicleProblem, UNKNOWN } from "@/lib/validate";
 import { supabase } from "@/lib/supabase";
 import { normalizeBookletCode } from "@/lib/booklet";
 import {
@@ -303,7 +304,12 @@ function sumExtraEntries(selected: unknown): number {
 
 // Phones are matched/stored as typed digits only: Arabic-Indic -> Latin, no spaces or
 // dashes (a leading "+" stays), so the same number always hits the unique clients.phone.
-const normalizePhone = (value: string): string => toLatinDigits(value).replace(/[\s-]/g, "");
+// A valid Iraqi mobile is stored as 07XXXXXXXXX (+964 / spaces removed); anything else is
+// only cleaned, so an old customer saved another way is still found.
+const normalizePhone = (value: string): string => {
+    const iraqi = normalizeIraqiPhone(value);
+    return /^07\d{9}$/.test(iraqi) ? iraqi : toLatinDigits(value).replace(/[\s-]/g, "");
+};
 
 // Estimated minutes per service that needs work (reception's starting estimate).
 const SERVICE_ESTIMATED_MINUTES: Record<string, number> = {
@@ -1007,6 +1013,10 @@ export default function SectorReception({
             setError("يرجى تعبئة الحقول المطلوبة (اسم، هاتف، نوع السيارة، حجم المحرك)");
             return;
         }
+        // A returning customer keeps the number on file; a new one must give a valid mobile.
+        const fieldIssue = (!selectedClientId ? phoneProblem(phone) : null)
+            || vehicleProblem({ engineSize, model, odometer, tireSize });
+        if (fieldIssue) { setError(fieldIssue); return; }
         const tire = parseTireSize(tireSize);
         if (!isSale && (!tire.width || !tire.aspect || !tire.diameter)) {
             setError("يرجى إدخال حجم الإطار كاملاً (العرض / الارتفاع / القطر) — إجباري.");
@@ -1492,7 +1502,10 @@ export default function SectorReception({
                             </div>
                             <div className="space-y-2">
                                 <label className="text-sm font-medium text-muted-foreground">حجم المحرك <span className="text-rose-500">*</span></label>
-                                <input type="text" placeholder="2.5L" className="input-field" value={engineSize} onChange={e => setEngineSize(e.target.value)} />
+                                <div className="flex gap-2">
+                                    <input type="text" placeholder="2.5L" className="input-field flex-1 min-w-0" value={engineSize} onChange={e => setEngineSize(e.target.value)} />
+                                    <button type="button" onClick={() => setEngineSize(UNKNOWN)} className={`shrink-0 px-3 rounded-xl border text-xs font-bold transition-colors ${engineSize === UNKNOWN ? 'bg-amber-500/15 border-amber-500/50 text-amber-400' : 'bg-card border-border text-muted-foreground hover:border-amber-500/50'}`}>{UNKNOWN}</button>
+                                </div>
                             </div>
                             <div className="space-y-2">
                                 <label className="text-sm font-medium text-muted-foreground">عداد السيارة</label>

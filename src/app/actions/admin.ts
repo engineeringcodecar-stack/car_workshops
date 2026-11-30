@@ -1,6 +1,7 @@
 "use server";
 
 import type { SupabaseClient, User } from "@supabase/supabase-js";
+import { normalizeIraqiPhone, phoneProblem } from "@/lib/validate";
 import { Database, UserRole } from "@/lib/types";
 import { requireAdmin, requireUserManager } from "@/lib/supabase-server";
 import { sanitizePageKeys } from "@/lib/pages";
@@ -32,6 +33,23 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  */
 const cleanBranchId = (value?: string | null): string | null =>
     value && UUID_RE.test(value.trim()) ? value.trim() : null;
+
+/**
+ * Employee phone (optional): when given it must be an Iraqi mobile, stored as 07XXXXXXXXX,
+ * and not already on another active account.
+ */
+async function checkEmployeePhone(supabaseAdmin: SupabaseClient<Database>, raw: string | undefined, exceptAuthId?: string):
+    Promise<{ ok: true; value: string | null } | { ok: false; error: string }> {
+    if (!String(raw ?? "").trim()) return { ok: true, value: null };
+    const issue = phoneProblem(String(raw));
+    if (issue) return { ok: false, error: issue };
+    const phone = normalizeIraqiPhone(String(raw));
+    let q = supabaseAdmin.from('employees').select('name, auth_id').eq('phone', phone).is('archived_at', null).limit(1);
+    if (exceptAuthId) q = q.neq('auth_id', exceptAuthId);
+    const { data } = await q;
+    if (data && data.length > 0) return { ok: false, error: `رقم الهاتف مسجّل على حساب آخر (${data[0].name || 'موظف'}).` };
+    return { ok: true, value: phone };
+}
 
 /** Discount ceiling in percent: empty = none; otherwise a number from 0 to 100. */
 function parseDiscountCap(value: unknown): { ok: true; value: number | null } | { ok: false; error: string } {
@@ -78,6 +96,8 @@ export async function createEmployeeAccount(formData: {
 
     const cap = parseDiscountCap(formData.max_discount_percent);
     if (!cap.ok) return { success: false, error: cap.error };
+    const phoneCheck = await checkEmployeePhone(supabaseAdmin, formData.phone);
+    if (!phoneCheck.ok) return { success: false, error: phoneCheck.error };
 
     try {
         const cleanUsername = formData.username.trim().toLowerCase();
@@ -109,7 +129,7 @@ export async function createEmployeeAccount(formData: {
                 name: formData.name,
                 username: cleanUsername,
                 role: formData.role,
-                phone: formData.phone,
+                phone: phoneCheck.value,
                 // A branch-scoped manager always creates accounts in their own branch.
                 branch_id: scopeBranch ?? cleanBranchId(formData.branch_id),
                 permission_dashboard: formData.permission_dashboard ?? true,
@@ -165,7 +185,7 @@ export async function updateEmployeeAccount(
 
     const { data: target, error: targetError } = await supabaseAdmin
         .from("employees")
-        .select("role, branch_id")
+        .select("role, branch_id, phone")
         .eq("auth_id", authId)
         .maybeSingle();
     if (targetError) return { success: false, error: targetError.message };
@@ -199,6 +219,12 @@ export async function updateEmployeeAccount(
 
     const cap = parseDiscountCap(formData.max_discount_percent);
     if (!cap.ok) return { success: false, error: cap.error };
+    // A number saved before this check existed is kept as it is until someone changes it.
+    const phoneUnchanged = String(formData.phone ?? "").trim() === String(target?.phone ?? "").trim();
+    const phoneCheck: { ok: true; value: string | null } | { ok: false; error: string } = phoneUnchanged
+        ? { ok: true, value: target?.phone ?? null }
+        : await checkEmployeePhone(supabaseAdmin, formData.phone, authId);
+    if (!phoneCheck.ok) return { success: false, error: phoneCheck.error };
 
     try {
         const cleanUsername = formData.username.trim().toLowerCase();
@@ -226,12 +252,12 @@ export async function updateEmployeeAccount(
             .update(keepAccess ? {
                 name: formData.name,
                 username: cleanUsername,
-                phone: formData.phone,
+                phone: phoneCheck.value,
             } : {
                 name: formData.name,
                 username: cleanUsername,
                 role: formData.role,
-                phone: formData.phone,
+                phone: phoneCheck.value,
                 branch_id: scopeBranch ?? cleanBranchId(formData.branch_id),
                 permission_dashboard: formData.permission_dashboard ?? true,
                 permission_reception: formData.permission_reception ?? true,
