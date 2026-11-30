@@ -33,6 +33,15 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const cleanBranchId = (value?: string | null): string | null =>
     value && UUID_RE.test(value.trim()) ? value.trim() : null;
 
+/** Discount ceiling in percent: empty = none; otherwise a number from 0 to 100. */
+function parseDiscountCap(value: unknown): { ok: true; value: number | null } | { ok: false; error: string } {
+    const raw = String(value ?? "").trim();
+    if (raw === "") return { ok: true, value: null };
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 0 || n > 100) return { ok: false, error: "نسبة الخصم المسموحة يجب أن تكون بين 0 و 100." };
+    return { ok: true, value: n };
+}
+
 // Admin Server Action to securely instantiate employees with usernames and permissions
 export async function createEmployeeAccount(formData: {
     name: string;
@@ -48,6 +57,7 @@ export async function createEmployeeAccount(formData: {
     permission_reports?: boolean;
     permission_employees?: boolean;
     permission_inventory_prices?: boolean;
+    max_discount_percent?: string | number | null;
     allowed_pages?: string[];
 }) {
     // SECURITY: server actions are public POST endpoints — verify the caller may
@@ -65,6 +75,9 @@ export async function createEmployeeAccount(formData: {
     if (formData.role === "Owner" && callerRole !== "Owner") {
         return { success: false, error: "إنشاء حساب بصلاحية المالك مسموح للمالك فقط." };
     }
+
+    const cap = parseDiscountCap(formData.max_discount_percent);
+    if (!cap.ok) return { success: false, error: cap.error };
 
     try {
         const cleanUsername = formData.username.trim().toLowerCase();
@@ -106,6 +119,7 @@ export async function createEmployeeAccount(formData: {
                 permission_reports: formData.permission_reports ?? true,
                 permission_employees: formData.permission_employees ?? false,
                 permission_inventory_prices: isAdmin && (formData.permission_inventory_prices ?? false),
+                ...(isAdmin && cap.value !== null ? { max_discount_percent: cap.value } : {}),
                 allowed_pages: formData.allowed_pages ? sanitizePageKeys(formData.allowed_pages) : null
             });
 
@@ -141,6 +155,7 @@ export async function updateEmployeeAccount(
         permission_reports?: boolean;
         permission_employees?: boolean;
         permission_inventory_prices?: boolean;
+        max_discount_percent?: string | number | null;
         allowed_pages?: string[];
     }
 ) {
@@ -182,6 +197,9 @@ export async function updateEmployeeAccount(
         }
     }
 
+    const cap = parseDiscountCap(formData.max_discount_percent);
+    if (!cap.ok) return { success: false, error: cap.error };
+
     try {
         const cleanUsername = formData.username.trim().toLowerCase();
         const dummyEmail = `${cleanUsername}@workshop.local`;
@@ -221,7 +239,7 @@ export async function updateEmployeeAccount(
                 permission_customers: formData.permission_customers ?? true,
                 permission_reports: formData.permission_reports ?? true,
                 permission_employees: formData.permission_employees ?? false,
-                ...(isAdmin ? { permission_inventory_prices: formData.permission_inventory_prices ?? false } : {}),
+                ...(isAdmin ? { permission_inventory_prices: formData.permission_inventory_prices ?? false, max_discount_percent: cap.value } : {}),
                 allowed_pages: formData.allowed_pages ? sanitizePageKeys(formData.allowed_pages) : null
             })
             .eq('auth_id', authId);

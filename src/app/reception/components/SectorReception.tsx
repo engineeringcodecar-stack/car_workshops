@@ -6,6 +6,7 @@ import { useBranchStock, stockHits, linkStock, unlinkIfRenamed, hasStockLink, wi
 import { useSearchParams, useRouter } from "next/navigation";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { useAuth } from "@/lib/AuthProvider";
+import { discountProblem, useDiscountCap } from "@/lib/discount";
 import { supabase } from "@/lib/supabase";
 import { normalizeBookletCode } from "@/lib/booklet";
 import {
@@ -274,6 +275,12 @@ function sumMultiProduct(details: Record<string, any>): number {
 // Net order total: line prices minus the discount (never below 0). extrasTotal is what the
 // workshop floor appended after reception (selected_services[1..]); it was added to
 // total_price on its own, so it sits outside the discount.
+// Line prices before the discount (the floor's later extras sit outside the discount).
+function grossOfLines(services: Record<string, { price: string }>, customServices: { price: string }[]): number {
+    return Object.values(services).reduce((acc, svc) => acc + (parseFloat(svc.price) || 0), 0)
+        + customServices.reduce((acc, svc) => acc + (parseFloat(svc.price) || 0), 0);
+}
+
 function computeNetTotal(
     services: Record<string, ServiceEntry>,
     customServices: { price: string }[],
@@ -566,6 +573,7 @@ export default function SectorReception({
     const [bayNumber, setBayNumber] = useState("");
     const [totalPrice, setTotalPrice] = useState("");
     const [discount, setDiscount] = useState("");
+    const discountCap = useDiscountCap();
     const [amountReceived, setAmountReceived] = useState("");
 
     // ---------- UI States ----------
@@ -1061,6 +1069,8 @@ export default function SectorReception({
         try {
             // Engine size is mandatory. Step 1 already asks for it; this covers any other way in.
             if (!engineSize.trim()) throw new Error('حجم المحرك مطلوب. ارجع إلى بيانات السيارة وأدخله.');
+            const discountIssue = discountProblem(parseFloat(discount) || 0, grossOfLines(services, customServices), discountCap);
+            if (discountIssue) throw new Error(discountIssue);
             let branchId = null, employeeId = null;
             if (user?.id) {
                 const { data: emp } = await supabase.from('employees').select('id, branch_id').eq('auth_id', user.id).maybeSingle();
@@ -2209,6 +2219,7 @@ export default function SectorReception({
                                 <div>
                                     <label className="text-xs text-rose-400 font-bold block mb-1">الخصم (د.ع)</label>
                                     <input type="text" inputMode="numeric" className="input-field bg-rose-950/30 text-rose-300 font-bold border-rose-500/30" placeholder="0" value={withCommas(discount)} onChange={e => setDiscount(digitsOnly(e.target.value))} />
+                                    {(() => { const dp = discountProblem(parseFloat(discount) || 0, grossOfLines(services, customServices), discountCap); return dp ? <p role="alert" className="text-[11px] font-bold text-rose-400 mt-1">{dp}</p> : null; })()}
                                 </div>
                                 <div>
                                     <label className="text-xs text-muted-foreground block mb-1">الواصل (د.ع)</label>
