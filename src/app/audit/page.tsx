@@ -4,32 +4,13 @@ import { useEffect, useState, useMemo, useRef } from "react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { discountProblem, useDiscountCap } from "@/lib/discount";
+import { invoiceLines } from "@/lib/invoiceLines";
 import { showSuccess, showError, showConfirm } from "@/lib/alerts";
 import { withCommas, digitsOnly } from "@/lib/format";
 import {
     ClipboardCheck, Loader2, Car, User, Receipt, ChevronDown, ChevronUp,
     CheckCircle2, Wallet, Percent, HandCoins, Plus, Printer, Trash2, Clock, RotateCcw,
 } from "lucide-react";
-
-// Service key → Arabic label (mirrors the reception/customers service set).
-const SERVICE_LABELS: Record<string, string> = {
-    engineOil: 'زيت المحرك', oilFilter: 'فلتر زيت المحرك', airFilter: 'فلتر الهواء',
-    acFilter: 'فلتر التبريد', brakeFluid: 'زيت المكابح', coolant: 'ماء الراديتر',
-    battery: 'البطارية', engineBelts: 'قايش المحرك',
-    brakePads: 'دسكات السيارة', sparkPlugs: 'شمعات الاحتراق',
-    gearboxOil: 'زيت كير', gearboxHydraulic: 'هايدروليك الكير', gearboxFilter: 'فلتر الكير',
-    wipers: 'مساحات زجاج', windshieldFluid: 'سائل غسيل جام',
-    battery2: 'البطارية فحص دوري', batteryFilter: 'فلتر البطارية',
-    engineFlash: 'فلاش المحرك', engineCeramic: 'سيراميك محرك',
-    linerCleaner: 'منظف بطانة (جكجكة)', oilLeakPreventer: 'مانع تسريب زيت',
-    smokePreventer: 'مانع دخان', gearboxFlash: 'فلاش كير',
-    gearboxCeramic: 'سيراميك كير', gearboxAntiSlip: 'مانع انزلاق كير',
-    acCleaner: 'منظف دورة تبريد', injectorCleaner: 'منظف بخاخات',
-    fuelSystemCleaner: 'منظف نظام وقود', octaneBooster: 'محسن أوكتان',
-    additives: 'معالجات ومحسنات', cleaners: 'منظفات وأساسيات',
-    transOil: 'زيت ناقل الحركة', differentialOil: 'زيت الدبل / البكك',
-    maintenanceUnits: 'وحدات الصيانة'
-};
 
 type Order = any;
 
@@ -279,27 +260,6 @@ export default function AuditPage() {
     }, [closedOrders]);
 
     // Build the invoice line-items for an order (original services + services added during work).
-    const invoiceLines = (o: Order): { label: string; price: number; added: boolean; note?: string }[] => {
-        const payload = Array.isArray(o.selected_services) ? o.selected_services[0] : o.selected_services;
-        const lines: { label: string; price: number; added: boolean; note?: string }[] = [];
-        const services = payload?.services || {};
-        Object.entries(services as Record<string, any>).forEach(([k, v]) => {
-            if (!v || v.status === 'جيد' || v.status === 'سليم' || num(v.price) === 0) return;
-            lines.push({ label: SERVICE_LABELS[k] || k, price: num(v.price), added: v.addedDuringWork === true });
-        });
-        (payload?.customServices || []).forEach((c: any) => {
-            if (!c?.label && !c?.name || num(c.price) === 0) return;
-            lines.push({ label: c.label || c.name, price: num(c.price), added: c.addedDuringWork === true });
-        });
-        // Extra service entries appended to selected_services (custom services added live).
-        (Array.isArray(o.selected_services) ? o.selected_services.slice(1) : []).forEach((s: any) => {
-            if (s?.is_paper_v2_format) return;
-            if (!s?.name || num(s.price) === 0) return;
-            lines.push({ label: s.name, price: num(s.price), added: s.addedDuringWork === true, note: s.details });
-        });
-        return lines;
-    };
-
     const vehicleOf = (o: Order) => (Array.isArray(o.vehicles) ? o.vehicles[0] : o.vehicles);
     const clientOf = (o: Order) => { const v = vehicleOf(o); return v ? (Array.isArray(v.clients) ? v.clients[0] : v.clients) : null; };
     const pricingOf = (o: Order) => (Array.isArray(o.selected_services) ? o.selected_services[0] : o.selected_services)?.pricing || {};
