@@ -135,7 +135,12 @@ export async function POST(request: Request) {
             let data: any;
             try {
                 data = await callGemini(reqBody, apiKey, deadline);
-            } catch {
+            } catch (e: unknown) {
+                const code = e instanceof Error ? e.message : "";
+                if (code === "gemini-401" || code === "gemini-403") {
+                    console.error("gemini error:", code);
+                    return Response.json({ error: "مفتاح المساعد الذكي مرفوض أو منتهي. على مدير النظام تجديد مفتاح GEMINI_API_KEY في إعدادات Vercel." }, { status: 502 });
+                }
                 return Response.json({ error: "المساعد مشغول مؤقتاً، جرّب بعد لحظات." }, { status: 503 });
             }
             const parts: any[] = data?.candidates?.[0]?.content?.parts || [];
