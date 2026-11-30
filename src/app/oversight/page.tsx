@@ -36,7 +36,7 @@ const TABLES: Record<string, string> = {
     employees: "حسابات الموظفين", branches: "الفروع", contracts: "العقود", contract_payments: "دفعات العقود",
     hr_employees: "الموارد البشرية", hr_attendance: "الحضور", sales_plans: "خطة المبيعات", sales_plan_items: "بنود الخطة",
     employee_targets: "أهداف الموظفين", employee_tasks: "المهام", service_complaints: "الشكاوى",
-    documents_archive: "المستندات", suggestion_lists: "قوائم الاقتراحات",
+    documents_archive: "المستندات", suggestion_lists: "قوائم الاقتراحات", parts_requests: "طلبات قطع الغيار",
 };
 
 const ROLES: Record<string, string> = {

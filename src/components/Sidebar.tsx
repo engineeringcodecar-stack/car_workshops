@@ -29,10 +29,12 @@ import {
     Target,
     UserRound,
     ShieldAlert,
+    PackageSearch,
 } from "lucide-react";
 import ThemeToggle from "./ThemeToggle";
 import NotificationBell from "./NotificationBell";
 import { PAGE_KEY_BY_HREF } from "@/lib/pages";
+import { isPartsBranchName } from "@/lib/partsRequests";
 
 const LOGO_BG = "bg-gradient-to-br from-rose-500 via-red-500 to-rose-700";
 const ACCENT_BTN = "bg-rose-600 hover:bg-rose-500 text-white";
@@ -58,13 +60,19 @@ export function Sidebar() {
     const [isMobileOpen, setIsMobileOpen] = useState(false);
     const [branches, setBranches] = useState<{id: string, name: string}[]>([]);
 
+    // Every account needs the branch names: the parts-branch tab depends on the active branch.
     useEffect(() => {
-        if (employeeRole === 'Owner' || employeeRole === 'Admin') {
-            supabase.from('branches').select('id, name').then(({data}) => {
-                if (data) setBranches(data);
-            });
-        }
+        if (!employeeRole) return;
+        supabase.from('branches').select('id, name').then(({data}) => {
+            if (data) setBranches(data);
+        });
     }, [employeeRole]);
+    const isAdminRole = employeeRole === 'Owner' || employeeRole === 'Admin';
+    // طلبات قطع الغيار: only while the active branch is the spare-parts branch (with no branch
+    // picked, an admin sees it when such a branch exists).
+    const partsTabVisible = employeeBranchId
+        ? isPartsBranchName(branches.find(b => b.id === employeeBranchId)?.name)
+        : isAdminRole && branches.some(b => isPartsBranchName(b.name));
 
     // Open tasks badge on «مهامي», refreshed on every page change.
     const [openTasks, setOpenTasks] = useState(0);
@@ -101,6 +109,7 @@ export function Sidebar() {
                 // المساعد الذكي مخفي مؤقتاً من القائمة (الكود جاهز — يُعاد تفعيله بإزالة التعليق).
                 // { href: "/assistant", label: "المساعد الذكي", icon: <Sparkles size={20} />, roles: ["Owner", "Admin"] },
                 { href: "/reception", label: "الاستقبال وأوامر العمل", icon: <ClipboardList size={20} /> },
+                { href: "/parts-requests", label: "طلبات قطع الغيار", icon: <PackageSearch size={20} /> },
                 { href: "/suggestions", label: "إدارة الاقتراحات", icon: <FileSpreadsheet size={20} /> },
                 { href: "/inventory", label: "المخزن الموحد (تجريبي)", icon: <Package size={20} />, roles: ["Owner", "Admin"] },
                 // { href: "/services", label: "الفحص والصيانة", icon: <Hammer size={20} />, roles: ["Owner", "Admin", "Supervisor"] },
@@ -175,6 +184,14 @@ export function Sidebar() {
             if (item.href.startsWith('/my/')) return !!employeeId;
             // A technician account sees only its own pages.
             if (employeeRole === 'Technician') return false;
+            if (item.href === '/parts-requests') {
+                if (!partsTabVisible) return false;
+                if (isAdminRole) return true;
+                // Whoever works the parts counter (reception) follows its requests too.
+                return Array.isArray(allowedPages)
+                    ? allowedPages.includes('parts-requests') || allowedPages.includes('reception')
+                    : !!permissionReception;
+            }
 
             // Owner and Admin always see every tab.
             if (employeeRole === 'Owner' || employeeRole === 'Admin') return true;

@@ -8,6 +8,7 @@ export type AppPage = { key: string; href: string; label: string };
 export const APP_PAGES: AppPage[] = [
     { key: 'dashboard', href: '/dashboard', label: 'لوحة التحكم الرئيسية' },
     { key: 'reception', href: '/reception', label: 'الاستقبال وأوامر العمل' },
+    { key: 'parts-requests', href: '/parts-requests', label: 'طلبات قطع الغيار (فرع قطع الغيار)' },
     { key: 'suggestions', href: '/suggestions', label: 'إدارة الاقتراحات' },
     { key: 'work-orders', href: '/work-orders', label: 'ساحة الورشة (العمل الحي)' },
     { key: 'audit', href: '/audit', label: 'التدقيق والمحاسبة' },
@@ -48,7 +49,7 @@ export function legacyAllowedPages(role: string | null, flags: {
 }): string[] {
     const out: string[] = [];
     if (flags.permission_dashboard ?? true) out.push('dashboard');
-    if (flags.permission_reception ?? true) out.push('reception');
+    if (flags.permission_reception ?? true) out.push('reception', 'parts-requests');
     out.push('suggestions');
     if (flags.permission_work_orders ?? true) out.push('work-orders');
     if (role === 'Supervisor' || role === 'BranchManager' || (flags.permission_reception ?? true) || (flags.permission_work_orders ?? true)) out.push('audit');
