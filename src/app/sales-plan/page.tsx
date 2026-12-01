@@ -1,5 +1,6 @@
 "use client";
 
+import { SERVICE_GROUPS, SERVICE_LABEL } from "@/lib/serviceCatalog";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, Plus, Target, Trash2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
@@ -15,7 +16,7 @@ type StaffRow = { id: string; name: string; role: string; permission_reception: 
 const worksReception = (e: StaffRow) => e.role === "Receptionist" || (e.role === "Supervisor" && (Array.isArray(e.allowed_pages) ? e.allowed_pages.includes("reception") : !!e.permission_reception));
 
 // Work-order services that can carry a monthly target (cars that got the service).
-const SERVICES: Record<string, string> = { engineOil: "تبديل زيت المحرك", oilFilter: "فلتر زيت المحرك", airFilter: "فلتر الهواء", acFilter: "فلتر التبريد", brakeFluid: "زيت المكابح", coolant: "ماء الراديتر", battery: "البطارية", engineBelts: "قايش المحرك", brakePads: "دسكات السيارة", sparkPlugs: "شمعات الاحتراق", gearboxHydraulic: "هايدروليك الكير", differentialOil: "زيت الدفرنس", tires: "الإطارات", carWash: "غسل السيارة" };
+// One list of services with reception (src/lib/serviceCatalog.ts), so a target counts what the order records.
 const errorText = (e: any) => String(e?.message || e || "حدث خطأ غير معروف");
 const fmt = (n: number) => Number(n || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
 const thisMonth = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
@@ -108,7 +109,7 @@ export default function SalesPlanPage() {
         const product = stock.find(s => s.id === form.inventory_id);
         if (form.kind === "product" && !product) return showError("اختر المادة", "اختر مادة من مخزن الفرع.");
         const row = form.kind === "service"
-            ? { plan_id: plan.id, kind: "service", service_key: form.service_key, label: SERVICES[form.service_key], unit: form.unit.trim() || "سيارة", target_qty: qty }
+            ? { plan_id: plan.id, kind: "service", service_key: form.service_key, label: SERVICE_LABEL[form.service_key] || form.service_key, unit: form.unit.trim() || "سيارة", target_qty: qty }
             : { plan_id: plan.id, kind: "product", inventory_id: product!.id, label: product!.name, unit: form.unit.trim() || product!.base_unit || "قطعة", target_qty: qty };
         const { error } = await (supabase as any).from("sales_plan_items").insert(row);
         if (error) return showError("لم تتم الإضافة", errorText(error));
@@ -152,7 +153,7 @@ export default function SalesPlanPage() {
             {plan && canEdit && <form onSubmit={addItem} className="glass-card p-5 rounded-2xl grid md:grid-cols-[auto_1fr_8rem_8rem_auto] gap-3 items-end">
                 <label className="text-sm">النوع<select className="input-field w-full mt-1" value={form.kind} onChange={e => { const kind = e.target.value as "service" | "product"; setForm(f => ({ ...f, kind, unit: kind === "service" ? "سيارة" : "" })); }}><option value="service">خدمة (عدد سيارات)</option><option value="product">مادة من المخزن</option></select></label>
                 {form.kind === "service"
-                    ? <label className="text-sm">الخدمة<select className="input-field w-full mt-1" value={form.service_key} onChange={e => setForm(f => ({ ...f, service_key: e.target.value }))}>{Object.entries(SERVICES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+                    ? <label className="text-sm">الخدمة<select className="input-field w-full mt-1" value={form.service_key} onChange={e => setForm(f => ({ ...f, service_key: e.target.value }))}>{SERVICE_GROUPS.map(g => <optgroup key={g.title} label={g.title}>{g.items.map(x => <option key={x.key} value={x.key}>{x.label}</option>)}</optgroup>)}</select></label>
                     : <label className="text-sm">المادة<div className="flex gap-2 mt-1"><input className="input-field w-40" placeholder="بحث" value={stockSearch} onChange={e => setStockSearch(e.target.value)} /><select className="input-field flex-1" value={form.inventory_id} onChange={e => { const s = stock.find(x => x.id === e.target.value); setForm(f => ({ ...f, inventory_id: e.target.value, unit: s?.base_unit || "قطعة" })); }}><option value="">— اختر ({stock.length} مادة) —</option>{stockMatches.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div></label>}
                 <label className="text-sm">الهدف الشهري<input type="number" min="0" step="any" className="input-field w-full mt-1" value={form.target_qty} onChange={e => setForm(f => ({ ...f, target_qty: e.target.value }))} /></label>
                 <label className="text-sm">الوحدة<input className="input-field w-full mt-1" value={form.unit} onChange={e => setForm(f => ({ ...f, unit: e.target.value }))} /></label>

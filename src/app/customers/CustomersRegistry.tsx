@@ -259,7 +259,6 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
     const [editEmail, setEditEmail] = useState("");
     const [isEditingInfo, setIsEditingInfo] = useState(false);
 
-    const [backingUp, setBackingUp] = useState(false);
 
     useEffect(() => {
         fetchBranches();
@@ -1204,66 +1203,6 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
         }
     };
 
-    const backupDatabase = async () => {
-        setBackingUp(true);
-        try {
-            showSuccess("جاري التحضير", "بدأت عملية النسخ الاحتياطي للبيانات. يرجى الانتظار...");
-
-            // Page through every table — a single select('*') is capped at 1000 rows,
-            // so the old backup silently truncated the big tables (and ignored fetch
-            // errors), producing a "successful" but incomplete backup file.
-            const fetchAllRows = async (table: 'clients' | 'vehicles' | 'inspection_reports' | 'branches' | 'employees', select: string) => {
-                const rows: any[] = [];
-                const PAGE = 1000;
-                for (let from = 0; from < 1000000; from += PAGE) {
-                    const { data, error } = await supabase.from(table).select(select).range(from, from + PAGE - 1);
-                    if (error) throw new Error(`فشل تحميل جدول ${table}: ${error.message}`);
-                    rows.push(...(data || []));
-                    if (!data || data.length < PAGE) break;
-                }
-                return rows;
-            };
-
-            const [clientsRows, vehiclesRows, reportsRows, branchesRows, employeesRows] = await Promise.all([
-                fetchAllRows('clients', '*'),
-                fetchAllRows('vehicles', '*'),
-                fetchAllRows('inspection_reports', '*'),
-                fetchAllRows('branches', 'id, name, address, created_at'),
-                fetchAllRows('employees', 'id, name, username, role, branch_id, phone, created_at')
-            ]);
-
-            const backupObj = {
-                backup_version: "1.0",
-                backup_date: new Date().toISOString(),
-                data: {
-                    clients: clientsRows,
-                    vehicles: vehiclesRows,
-                    inspection_reports: reportsRows,
-                    branches: branchesRows,
-                    employees: employeesRows
-                }
-            };
-
-            const jsonString = JSON.stringify(backupObj, null, 2);
-            const blob = new Blob([jsonString], { type: "application/json" });
-            const url = URL.createObjectURL(blob);
-            const link = document.createElement("a");
-            link.href = url;
-            link.download = `auto_workshop_backup_${new Date().toISOString().slice(0, 10)}.json`;
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            URL.revokeObjectURL(url);
-
-            showSuccess("مكتمل", "تم تحميل نسخة احتياطية كاملة من البيانات بنجاح!");
-        } catch (err: any) {
-            console.error("Backup error:", err);
-            showError("خطأ", err?.message || "فشلت عملية النسخ الاحتياطي للبيانات.");
-        } finally {
-            setBackingUp(false);
-        }
-    };
-
     // Access guards (placed after all hooks so the Rules of Hooks are respected).
     if (authLoading) {
         return (
@@ -1293,7 +1232,8 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                     <div>
                         <h1 className="text-3xl font-display font-bold text-foreground mb-2 flex items-center gap-3">
                             {contract ? <Landmark className="text-amber-400" size={32} /> : <User className="text-rose-500" size={32} />}
-                            {contract ? `عقود ${contract.name}` : "سجل العملاء والمركبات الشامل"}
+                            {contract ? "العقود" : "سجل العملاء والمركبات الشامل"}
+                            {contract && <span className="text-base font-bold rounded-xl px-3 py-1 bg-amber-500/10 text-amber-400 border border-amber-500/30">{contract.name}</span>}
                         </h1>
                         <p className="text-muted-foreground">
                             {contract
@@ -1330,15 +1270,6 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                         >
                             <Download size={18} /> <span className="hidden sm:inline">تقرير الإطارات</span>
                         </button>
-                        <button
-                            onClick={backupDatabase}
-                            disabled={backingUp}
-                            className="bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white px-5 py-2.5 rounded-xl text-sm font-bold transition-colors flex items-center gap-2"
-                            title="نسخة احتياطية كاملة للموقع بصيغة JSON"
-                        >
-                            {backingUp ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />}
-                            <span className="hidden sm:inline">نسخة احتياطية كاملة</span>
-                        </button>
                     </div>
                 </div>
 
@@ -1368,6 +1299,7 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                             {branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
                         </select>
                     </div>
+                    {!contract && <>
                     <div className="w-full sm:w-auto">
                         <label className="block text-xs font-bold text-muted-foreground mb-1.5">نوع الزائر</label>
                         <select
@@ -1392,6 +1324,7 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                             {driverRoutes.map(r => <option key={r} value={r}>خط: {r}</option>)}
                         </select>
                     </div>
+                    </>}
                     <div className="w-full sm:w-auto">
                         <label className="block text-xs font-bold text-muted-foreground mb-1.5">من تاريخ</label>
                         <div className="relative">
