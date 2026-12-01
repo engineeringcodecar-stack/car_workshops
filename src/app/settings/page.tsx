@@ -486,12 +486,12 @@ export default function SettingsPage() {
                             <summary className="cursor-pointer font-bold text-foreground">طريقة الربط (مرة واحدة)</summary>
                             <ol className="list-decimal pr-5 mt-3 space-y-1.5 text-muted-foreground leading-relaxed">
                                 <li>افتح الشيت في Google Sheets، ثم Extensions ← Apps Script.</li>
-                                <li>امسح الموجود والصق سكريبت النظام (زر النسخ تحت)، ثم احفظ.</li>
+                                <li>لا تمسح Code.gs الموجود: اضغط + بجانب Files ← Script، سمّه sync، والصق فيه سكريبت النظام (زر النسخ تحت)، ثم احفظ.</li>
                                 <li>Deploy ← New deployment ← النوع Web app، و Execute as: Me، و Who has access: Anyone، ثم Deploy ووافق على الصلاحيات.</li>
                                 <li>انسخ رابط Web app (ينتهي بـ /exec) والصقه في الخانة فوق.</li>
                                 <li>اضغط «اختبار الاتصال»، وإذا نجح فعّل المزامنة واحفظ.</li>
                             </ol>
-                            <p className="mt-2 text-xs text-muted-foreground">كل طلب يُكتب في صف واحد بورقة «أوامر العمل»، وتعديل الطلب يحدّث صفه نفسه.</p>
+                            <p className="mt-2 text-xs text-muted-foreground">كل طلب يُكتب في ورقة فرعه («القطاع» أو «الصناعية»، وغيرهما ورقة باسم الفرع) تحت نفس الأعمدة، وتعديل الطلب يحدّث صفه نفسه. رفع ملف الأكسل من القائمة يمسح الورقة ويعيد كتابتها، فلا داعي له بعد تشغيل المزامنة.</p>
                             <button type="button" onClick={copySheetScript}
                                 className="mt-3 px-4 py-2 rounded-xl border border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/10 font-bold">
                                 {scriptCopied ? "تم النسخ ✓" : "نسخ سكريبت الشيت"}
