@@ -6,8 +6,9 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { showError, showSuccess } from "@/lib/alerts";
 import { phoneProblem, normalizeIraqiPhone } from "@/lib/validate";
-import { PRIORITIES, type Priority } from "@/lib/partsRequests";
-import { X, Loader2, Search, PackageCheck, Zap, BarChart3, Clock, FilePlus2 } from "lucide-react";
+import { PRIORITIES, type Priority, type PartsRequest } from "@/lib/partsRequests";
+import { PRIORITY_STYLE } from "@/components/PartsRequestBits";
+import { X, Loader2, Search, PackageCheck, FilePlus2 } from "lucide-react";
 
 export type StockHit = { id: string; name: string; item_code: string | null; quantity: number };
 
@@ -22,12 +23,6 @@ export async function searchStock(branchId: string, text: string): Promise<Stock
     return (data || []) as StockHit[];
 }
 
-const PRIORITY_STYLE: Record<Priority, { icon: React.ReactNode; on: string }> = {
-    "عاجل": { icon: <Zap size={15} />, on: "bg-rose-500/15 border-rose-500/60 text-rose-400" },
-    "متوسط": { icon: <BarChart3 size={15} />, on: "bg-amber-500/15 border-amber-500/60 text-amber-400" },
-    "مؤجل": { icon: <Clock size={15} />, on: "bg-zinc-500/20 border-zinc-400/60 text-zinc-300" },
-};
-
 export type RequestDraft = {
     part_name?: string; part_number?: string; inventory_id?: string | null; quantity?: number;
     customer_name?: string; customer_phone?: string; car?: string; source_report_id?: string | null;
@@ -37,7 +32,7 @@ export default function PartsRequestModal({ branchId, initial, onClose, onSaved 
     branchId: string;
     initial?: RequestDraft;
     onClose: () => void;
-    onSaved?: () => void;
+    onSaved?: (row: PartsRequest) => void;
 }) {
     const [partName, setPartName] = useState(initial?.part_name || "");
     const [partNumber, setPartNumber] = useState(initial?.part_number || "");
@@ -75,16 +70,16 @@ export default function PartsRequestModal({ branchId, initial, onClose, onSaved 
         }
         setSaving(true);
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- parts_requests is newer than the generated types
-        const { error } = await (supabase as any).from("parts_requests").insert({
+        const { data: row, error } = await (supabase as any).from("parts_requests").insert({
             branch_id: branchId, part_name: partName.trim(), part_number: partNumber.trim() || null, inventory_id: inventoryId,
             quantity: n, priority, customer_name: customerName.trim() || null,
             customer_phone: customerPhone.trim() ? normalizeIraqiPhone(customerPhone) : null,
             car: car.trim() || null, note: note.trim() || null, source_report_id: initial?.source_report_id || null,
-        });
+        }).select("*").single();
         setSaving(false);
         if (error) { showError("تعذّر تسجيل الطلب", error.message); return; }
         showSuccess("تم تسجيل الاحتياج", "سيظهر في طلبات قطع الغيار للمتابعة.");
-        onSaved?.();
+        onSaved?.(row as PartsRequest);
         onClose();
     };
 

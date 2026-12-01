@@ -2,7 +2,8 @@
 
 // أمر عمل فرع قطع الغيار: a parts sale with the customer's details and car, picked from the
 // branch stock (deducted by save_inventory_sale like any direct sale). A part that is not in
-// stock is recorded as a need in طلبات قطع الغيار instead.
+// stock is recorded as a need in طلبات قطع الغيار instead, tied to this order so reception sees
+// how far it got (ordered, arrived, customer told, delivered).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
@@ -14,6 +15,8 @@ import { normalizeIraqiPhone, phoneProblem, UNKNOWN } from "@/lib/validate";
 import type { Json } from "@/lib/types";
 import SaleInvoice from "@/components/SaleInvoice";
 import PartsRequestModal, { cleanSearch, type RequestDraft } from "@/components/PartsRequestModal";
+import { StatusChip } from "@/components/PartsRequestBits";
+import { requestCode, type PartsRequest } from "@/lib/partsRequests";
 import {
     ArrowRight, Search, Plus, Minus, Trash2, Package, FilePlus2, Receipt, Printer, Save, Loader2,
     CheckCircle2, ShoppingCart, User, Car,
@@ -59,6 +62,7 @@ export default function PartsSaleForm({ branches, selectedBranchId, onClose }: {
     const [hits, setHits] = useState<StockItem[]>([]);
     const [searching, setSearching] = useState(false);
     const [need, setNeed] = useState<RequestDraft | null>(null);
+    const [linked, setLinked] = useState<PartsRequest[]>([]); // requests of this order (or made while filling it)
     const [saving, setSaving] = useState(false);
     const [editReport, setEditReport] = useState<{ id: string; accountedAt: string | null } | null>(null);
     const [done, setDone] = useState<{ id: string; number: number | null; at: string } | null>(null);
@@ -114,6 +118,9 @@ export default function PartsSaleForm({ branches, selectedBranchId, onClose }: {
             });
             setLines(loaded);
             setStock(s);
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- parts_requests is newer than the generated types
+            const { data: reqs } = await (supabase as any).from("parts_requests").select("*").eq("source_report_id", data.id).is("deleted_at", null).order("created_at");
+            if (!cancelled) setLinked((reqs || []) as PartsRequest[]);
         })();
         return () => { cancelled = true; };
     }, [editId]);
@@ -212,6 +219,12 @@ export default function PartsSaleForm({ branches, selectedBranchId, onClose }: {
             const saved = Array.isArray(data) ? data[0] : data;
             if (!saved?.id) throw new Error("لم يرجع النظام رقم الفاتورة.");
             if (!editReport) dropDraft();
+            const loose = linked.filter(r => !r.source_report_id).map(r => r.id);
+            if (loose.length) {
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any -- parts_requests is newer than the generated types
+                const { error: linkError } = await (supabase as any).from("parts_requests").update({ source_report_id: saved.id }).in("id", loose);
+                if (!linkError) setLinked(prev => prev.map(r => loose.includes(r.id) ? { ...r, source_report_id: saved.id } : r));
+            }
             setDone({ id: saved.id, number: saved.report_number ?? null, at: accountedAt });
             showSuccess("تم تأكيد البيع", `فاتورة #${saved.report_number ?? ""}`);
             setTimeout(() => window.print(), 300);
@@ -223,7 +236,7 @@ export default function PartsSaleForm({ branches, selectedBranchId, onClose }: {
     };
 
     const resetForNew = () => {
-        setDone(null); setEditReport(null); setCustomerName(""); setCustomerPhone(""); setCarMake(""); setCarModel("");
+        setDone(null); setEditReport(null); setLinked([]); setCustomerName(""); setCustomerPhone(""); setCarMake(""); setCarModel("");
         setEngineSize(""); setReceptionistId(employeeId || ""); setAccountantId(""); setLines([]); setDiscount(""); setStock({});
         router.replace("/reception?sale=1");
     };
@@ -248,6 +261,7 @@ export default function PartsSaleForm({ branches, selectedBranchId, onClose }: {
                             <h2 className="text-3xl font-bold mb-2">تم تأكيد البيع</h2>
                             <p className="text-muted-foreground">فاتورة <span className="font-bold text-rose-400" dir="ltr">#{done.number}</span> • الإجمالي <span className="font-bold text-emerald-400">{fmt(total)} د.ع</span></p>
                         </div>
+                        {linked.length > 0 && <LinkedRequests rows={linked} />}
                         <div className="flex flex-wrap justify-center gap-3">
                             <button onClick={() => window.print()} className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-2"><Printer size={18} /> طباعة الفاتورة</button>
                             <button onClick={resetForNew} className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold flex items-center gap-2"><ShoppingCart size={18} /> بيع جديد</button>
@@ -401,6 +415,7 @@ export default function PartsSaleForm({ branches, selectedBranchId, onClose }: {
                             </div>
                             <button onClick={() => openNeed()} className="px-6 py-3 rounded-xl border border-border bg-card hover:border-amber-500/60 font-bold flex items-center justify-center gap-2 shrink-0"><FilePlus2 size={20} /> تسجيل احتياج</button>
                         </div>
+                        {linked.length > 0 && <LinkedRequests rows={linked} />}
                     </section>
                 </div>
 
@@ -424,7 +439,23 @@ export default function PartsSaleForm({ branches, selectedBranchId, onClose }: {
                 </aside>
             </div>
 
-            {need && branchId && <PartsRequestModal branchId={branchId} initial={need} onClose={() => setNeed(null)} />}
+            {need && branchId && <PartsRequestModal branchId={branchId} initial={need} onClose={() => setNeed(null)} onSaved={row => row && setLinked(prev => [...prev, row])} />}
+        </div>
+    );
+}
+
+/** The parts this order is waiting for, with how far each request got. */
+function LinkedRequests({ rows }: { rows: PartsRequest[] }) {
+    return (
+        <div className="rounded-2xl border border-border bg-muted/10 p-4 space-y-2 text-right">
+            <p className="text-sm font-bold flex items-center gap-2"><FilePlus2 size={16} className="text-amber-400" /> قطع مطلوبة لهذا الأمر ({rows.length})</p>
+            {rows.map(r => (
+                <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 text-sm border-t border-border/50 pt-2">
+                    <span className="min-w-0"><span className="text-xs text-muted-foreground me-2" dir="ltr">{requestCode(r.request_number)}</span><b>{r.part_name}</b> × {fmt(Number(r.quantity) || 0)}</span>
+                    <StatusChip status={r.status} />
+                </div>
+            ))}
+            <p className="text-xs text-muted-foreground">تُتابع من «طلبات قطع الغيار».</p>
         </div>
     );
 }
