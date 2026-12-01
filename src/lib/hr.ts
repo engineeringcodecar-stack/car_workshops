@@ -16,6 +16,8 @@ export type HrEmployee = {
     wage_rate: number;
     required_monthly_hours: number;
     created_at: string;
+    /** The login account (public.employees) this record belongs to; undefined until 20261205 runs. */
+    account_id?: string | null;
 };
 
 export type HrAttendance = {

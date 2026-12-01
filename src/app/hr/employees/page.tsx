@@ -256,6 +256,7 @@ export default function HrEmployeesPage() {
                                         <Avatar photo={emp.photo} name={emp.full_name} size="w-16 h-16 text-xl" />
                                         <div className="min-w-0">
                                             <h3 className="text-lg font-bold text-foreground truncate">{emp.full_name}</h3>
+                                            {emp.account_id !== undefined && <p className={`text-[11px] font-bold ${emp.account_id ? "text-cyan-400" : "text-muted-foreground/70"}`}>{emp.account_id ? "له حساب دخول" : "بدون حساب دخول"}</p>}
                                             <p className="text-xs text-muted-foreground font-mono" dir="ltr">{emp.employee_code}</p>
                                             <div className="flex flex-wrap items-center gap-2 mt-1.5">
                                                 <span className={`text-[11px] px-2 py-0.5 rounded border font-bold ${EMP_STATUS_STYLE[emp.status]}`}>{EMP_STATUS_LABEL[emp.status]}</span>
