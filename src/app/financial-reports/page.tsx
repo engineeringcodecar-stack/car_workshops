@@ -58,7 +58,10 @@ export default function ReportsPage() {
         || (Array.isArray(allowedPages) && allowedPages.includes("financial-reports"));
     const [activeTab, setActiveTab] = useState<ReportType>('revenue');
     const [loading, setLoading] = useState(false);
-    const [dateRange, setDateRange] = useState({ start: '', end: '' });
+    const [dateRange, setDateRange] = useState(() => {
+        const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Baghdad' });
+        return { start: today.slice(0, 8) + '01', end: today };
+    });
     const [reportData, setReportData] = useState<any[]>([]);
     
     const [analyticsData, setAnalyticsData] = useState<{
@@ -134,7 +137,7 @@ export default function ReportsPage() {
                 }));
                 mergedRevenue.push(...rows2.map((r: any) => ({
                     id: 'POS-' + r.id,
-                    type: 'مبيعات مباشرة (POS)',
+                    type: 'بيع مباشر',
                     client: 'مبيعات شباك',
                     details: `دفع: ${r.payment_method}`,
                     status: 'مكتمل',
@@ -355,7 +358,7 @@ export default function ReportsPage() {
                 'الخدمات والتفاصيل': row.services,
                 'الحالة': row.status,
                 'الإجمالي (د.ع)': row.total_price,
-                'التاريخ': new Date(row.created_at).toLocaleDateString('en-US')
+                'التاريخ': new Date(row.created_at).toLocaleDateString('en-GB')
             }));
             ws = XLSX.utils.json_to_sheet(formattedData);
         } else {
@@ -367,7 +370,7 @@ export default function ReportsPage() {
                 'الحالة': row.status,
                 'الصافي (د.ع)': row.total_price,
                 'المحصل (د.ع)': row.received,
-                'التاريخ': new Date(row.created_at).toLocaleDateString('en-US')
+                'التاريخ': new Date(row.created_at).toLocaleDateString('en-GB')
             }));
             ws = XLSX.utils.json_to_sheet(formattedData);
         }
@@ -422,7 +425,7 @@ export default function ReportsPage() {
                             التقارير المالية والإحصائيات
                         </h1>
                         <p className="text-muted-foreground">
-                            استخراج تقارير الإيرادات الشاملة (ورشة + POS) وتتبع العمليات بضغطة زر
+                            إيرادات الورشة والبيع المباشر، وأوامر العمل، والملخص التحليلي للفترة
                         </p>
                     </div>
                 </div>
@@ -485,21 +488,47 @@ export default function ReportsPage() {
                             </h2>
                             {activeTab === 'analytics' && (
                                 <button onClick={() => window.print()} className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg transition-colors flex items-center gap-2 text-sm font-bold shadow-sm print:hidden">
-                                    <Printer size={16} /> طباعة الملخص (PDF)
+                                    <Printer size={16} /> طباعة الملخص
                                 </button>
                             )}
                             {activeTab !== 'analytics' && (
                                 <button onClick={downloadExcel} disabled={reportData.length === 0} className="px-4 py-2 bg-background border border-border hover:bg-muted text-foreground rounded-lg transition-colors flex items-center gap-2 text-sm font-bold disabled:opacity-50 shadow-sm print:hidden">
-                                    <Download size={16} /> تصدير نسخة Excel (.xlsx)
+                                    <Download size={16} /> تصدير Excel
                                 </button>
                             )}
                         </div>
 
+                        {/* Totals first: the answer before the rows */}
+                        {reportData.length > 0 && (
+                            <div className="p-4 border-b border-border bg-muted/30 flex flex-wrap justify-between items-center gap-3 px-6">
+                                <span className="text-muted-foreground text-sm font-bold">إجمالي السجلات المستخرجة: <span className="text-foreground font-mono text-lg">{reportData.length}</span></span>
+                                {activeTab === 'revenue' && (
+                                    <span className="text-muted-foreground text-sm font-bold flex flex-wrap items-center gap-3">
+                                        إجمالي الصافي:
+                                        <span className="text-foreground font-mono text-lg">
+                                            {reportData.reduce((acc, row) => acc + (Number(row.total_price) || 0), 0).toLocaleString("en-US")} <span className="text-sm">د.ع</span>
+                                        </span>
+                                        الإجمالي المحصل:
+                                        <span className="text-emerald-500 font-black font-mono text-2xl bg-emerald-500/10 px-4 py-1 rounded-xl border border-emerald-500/20">
+                                            {reportData.reduce((acc, row) => acc + (Number(row.received) || 0), 0).toLocaleString("en-US")} <span className="text-sm">د.ع</span>
+                                        </span>
+                                    </span>
+                                )}
+                                {activeTab === 'work-orders' && (
+                                    <span className="text-muted-foreground text-sm font-bold flex flex-wrap items-center gap-3">
+                                        مجموع المبالغ:
+                                        <span className="text-emerald-500 font-black font-mono text-2xl bg-emerald-500/10 px-4 py-1 rounded-xl border border-emerald-500/20">
+                                            {reportData.reduce((acc, row) => acc + (Number(row.total_price) || 0), 0).toLocaleString("en-US")} <span className="text-sm">د.ع</span>
+                                        </span>
+                                    </span>
+                                )}
+                            </div>
+                        )}
                         <div className="flex-1 p-0 overflow-x-auto custom-scrollbar relative print:overflow-visible print:bg-white print:text-black print:p-4">
                             {(reportData.length === 0 && activeTab !== 'analytics') && !loading && (
                                 <div className="absolute inset-0 flex flex-col items-center justify-center text-muted-foreground space-y-3">
                                     <FileText size={48} className="text-muted-foreground opacity-30" />
-                                    <p className="font-bold">قم بتحديد الفلتر الزمني واضغط "توليد التقرير" لجلب البيانات.</p>
+                                    <p className="font-bold">اختر الفترة واضغط «توليد التقرير».</p>
                                 </div>
                             )}
 
@@ -603,7 +632,7 @@ export default function ReportsPage() {
                                     )
                                 )
                             ) : reportData.length > 0 && (
-                                <table className="w-full text-right border-collapse text-sm">
+                                <table className="w-full min-w-[860px] text-right border-collapse text-sm">
                                     <thead className="bg-muted sticky top-0 border-b border-border z-10">
                                         <tr>
                                             {activeTab === 'inventory' ? (
@@ -671,14 +700,14 @@ export default function ReportsPage() {
                                                                 {row.status}
                                                             </span>
                                                         </td>
-                                                        <td className="p-3 font-mono font-bold text-emerald-500 text-left">{row.total_price.toLocaleString()}</td>
+                                                        <td className="p-3 font-mono font-bold text-emerald-500 text-left whitespace-nowrap">{row.total_price.toLocaleString("en-US")}</td>
                                                     </>
                                                 ) : (
                                                     <>
                                                         <td className="p-4 font-mono text-xs text-muted-foreground w-20">#{row.id}</td>
                                                         <td className="p-4">
-                                                            <span className={`px-2 py-1 rounded text-[10px] font-bold border flex items-center gap-1 w-max ${row.type.includes('POS') ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20' : 'bg-blue-500/10 text-blue-600 border-blue-500/20'}`}>
-                                                                {row.type.includes('POS') ? <ShoppingCart size={12}/> : <Wrench size={12} />} {row.type}
+                                                            <span className={`px-2 py-1 rounded text-[10px] font-bold border flex items-center gap-1 w-max ${row.type === 'بيع مباشر' ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20' : 'bg-blue-500/10 text-blue-600 border-blue-500/20'}`}>
+                                                                {row.type === 'بيع مباشر' ? <ShoppingCart size={12}/> : <Wrench size={12} />} {row.type}
                                                             </span>
                                                         </td>
                                                         <td className="p-4">
@@ -690,9 +719,9 @@ export default function ReportsPage() {
                                                                 {row.status}
                                                             </span>
                                                         </td>
-                                                        <td className="p-4 text-muted-foreground font-mono text-xs text-center">{new Date(row.created_at).toLocaleDateString('en-GB')}</td>
-                                                        <td className="p-4 font-mono font-bold text-muted-foreground text-left">{row.total_price.toLocaleString()}</td>
-                                                        <td className="p-4 font-mono font-bold text-lg text-emerald-500 text-left">{row.received.toLocaleString()}</td>
+                                                        <td className="p-4 text-muted-foreground font-mono text-xs text-center whitespace-nowrap">{new Date(row.created_at).toLocaleDateString('en-GB')}</td>
+                                                        <td className="p-4 font-mono font-bold text-muted-foreground text-left whitespace-nowrap">{row.total_price.toLocaleString("en-US")}</td>
+                                                        <td className="p-4 font-mono font-bold text-lg text-emerald-500 text-left whitespace-nowrap">{row.received.toLocaleString("en-US")}</td>
                                                     </>
                                                 )}
                                             </tr>
@@ -702,32 +731,6 @@ export default function ReportsPage() {
                             )}
                         </div>
                         
-                        {/* Summary Bar */}
-                        {reportData.length > 0 && (
-                            <div className="p-4 border-t border-border bg-muted/30 rounded-b-2xl flex justify-between items-center px-6">
-                                <span className="text-muted-foreground text-sm font-bold">إجمالي السجلات المستخرجة: <span className="text-foreground font-mono text-lg">{reportData.length}</span></span>
-                                {activeTab === 'revenue' && (
-                                    <span className="text-muted-foreground text-sm font-bold flex items-center gap-3">
-                                        إجمالي الصافي:
-                                        <span className="text-foreground font-mono text-lg">
-                                            {reportData.reduce((acc, row) => acc + (Number(row.total_price) || 0), 0).toLocaleString()} <span className="text-sm">د.ع</span>
-                                        </span>
-                                        الإجمالي المحصل:
-                                        <span className="text-emerald-500 font-black font-mono text-2xl bg-emerald-500/10 px-4 py-1 rounded-xl border border-emerald-500/20">
-                                            {reportData.reduce((acc, row) => acc + (Number(row.received) || 0), 0).toLocaleString()} <span className="text-sm">د.ع</span>
-                                        </span>
-                                    </span>
-                                )}
-                                {activeTab === 'work-orders' && (
-                                    <span className="text-muted-foreground text-sm font-bold flex items-center gap-3">
-                                        مجموع المبالغ:
-                                        <span className="text-emerald-500 font-black font-mono text-2xl bg-emerald-500/10 px-4 py-1 rounded-xl border border-emerald-500/20">
-                                            {reportData.reduce((acc, row) => acc + (Number(row.total_price) || 0), 0).toLocaleString()} <span className="text-sm">د.ع</span>
-                                        </span>
-                                    </span>
-                                )}
-                            </div>
-                        )}
                     </div>
                 </div>
 

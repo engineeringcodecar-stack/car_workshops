@@ -1,5 +1,6 @@
 "use client";
 
+import { carsCount } from "@/lib/format";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { useAuth } from "@/lib/AuthProvider";
 import {
@@ -223,7 +224,7 @@ export default function Home() {
                     generatedAlerts.push({
                         icon: Activity, color: "text-rose-500", bg: "bg-rose-500/10", border: "border-rose-500/50",
                         title: "تأخير في الصيانة",
-                        desc: `يوجد ${delayedOrders} مركبات متأخرة عن الوقت المقدر!`,
+                        desc: `يوجد ${carsCount(delayedOrders, "مركبة")} متأخرة عن الوقت المقدر!`,
                         time: "عاجل"
                     });
                 }

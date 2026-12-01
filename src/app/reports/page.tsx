@@ -408,7 +408,7 @@ export default function ReportsPage() {
                                                         <span className="text-muted-foreground">{p.inventory.name}</span>
                                                         <span className="text-xs text-muted-foreground">الكمية: {p.quantity} × {p.unit_price}</span>
                                                     </div>
-                                                    <span className="text-emerald-400 font-mono font-bold">{p.total_price} IQD</span>
+                                                    <span className="text-emerald-400 font-mono font-bold">{Number(p.total_price || 0).toLocaleString("en-US")} د.ع</span>
                                                 </div>
                                             ))}
                                         </div>

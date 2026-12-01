@@ -1,5 +1,6 @@
 "use client";
 
+import MonthPicker from "@/components/MonthPicker";
 import { SERVICE_GROUPS, SERVICE_LABEL } from "@/lib/serviceCatalog";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, Plus, Target, Trash2 } from "lucide-react";
@@ -139,7 +140,7 @@ export default function SalesPlanPage() {
                 <div><h1 className="text-2xl font-bold">خطة المبيعات الشهرية</h1><p className="text-muted-foreground text-sm">الهدف يتقسم بالتساوي على موظفي الاستقبال بالفرع (ومن عنده استقبال من المشرفين)، والسستم يكتب لكل واحد مهامه اليومية تلقائياً.</p></div></div>
             <div className="flex flex-wrap gap-2">
                 <select className="input-field" value={branchId} onChange={e => setBranchId(e.target.value)} disabled={!isAdmin && !!employeeBranchId}>{branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
-                <input type="month" className="input-field" value={month} onChange={e => e.target.value && setMonth(e.target.value)} />
+                <MonthPicker value={month} onChange={setMonth} />
             </div>
         </header>
 
