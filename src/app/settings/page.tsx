@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
-import { Settings, Users, Building2, MapPin, Save, MessageCircle, Plus, Loader2, X, AlertCircle } from "lucide-react";
+import { Settings, Users, Building2, MapPin, Save, MessageCircle, Plus, Loader2, X, AlertCircle, FileSpreadsheet, PlugZap, Copy, CircleCheck, ChevronDown, Clock } from "lucide-react";
 import { useAuth } from "@/lib/AuthProvider";
 import { supabase } from "@/lib/supabase";
 import { createEmployeeAccount, updateEmployeeAccount, deleteEmployeeAccount, saveGoogleSheetsSettings, testGoogleSheetsConnection } from "@/app/actions/admin";
@@ -410,32 +410,35 @@ export default function SettingsPage() {
                 </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
                 {/* Branches Settings */}
-                <div className="glass-card p-6 rounded-2xl relative overflow-hidden group">
-                    <h2 className="text-xl font-bold text-foreground mb-6 flex items-center gap-2 border-b border-rose-500/20 pb-4">
-                        <Building2 className="text-rose-400" size={24} />
-                        إعدادات الفروع (Branches)
-                    </h2>
-                    
-                    <div className="space-y-4 max-h-[300px] overflow-y-auto pr-2 custom-scrollbar">
+                <div className="glass-card p-6 rounded-2xl flex flex-col">
+                    <div className="flex items-center justify-between gap-3 mb-5 border-b border-rose-500/20 pb-4">
+                        <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
+                            <Building2 className="text-rose-400" size={24} />
+                            الفروع
+                        </h2>
+                        <span className="text-xs text-muted-foreground bg-muted/40 border border-border rounded-full px-2.5 py-1">{branches.length} فرع</span>
+                    </div>
+
+                    <div className="space-y-3 max-h-[340px] overflow-y-auto custom-scrollbar flex-1">
                         {branches.map((branch) => (
-                            <div key={branch.id} className="p-4 bg-card/50 border border-border hover:border-rose-500/30 transition-colors rounded-xl flex items-center justify-between">
-                                <div className="flex items-center gap-3">
-                                    <div className="p-2 bg-rose-500/10 rounded-lg text-rose-500">
-                                        <MapPin size={20} />
+                            <div key={branch.id} className="p-3.5 bg-card/50 border border-border hover:border-rose-500/30 transition-colors rounded-xl flex items-center justify-between gap-3">
+                                <div className="flex items-center gap-3 min-w-0">
+                                    <div className="p-2 bg-rose-500/10 rounded-lg text-rose-500 shrink-0">
+                                        <MapPin size={18} />
                                     </div>
-                                    <div>
-                                        <h4 className="text-foreground font-bold">{branch.name}</h4>
-                                        <p className="text-xs text-muted-foreground">{branch.address || 'عنوان غير مسجل'}</p>
+                                    <div className="min-w-0">
+                                        <h4 className="text-foreground font-bold truncate">{branch.name}</h4>
+                                        <p className="text-xs text-muted-foreground truncate">{branch.address || 'عنوان غير مسجل'}</p>
                                     </div>
                                 </div>
-                                <div className="flex items-center gap-2">
-                                    <button onClick={() => handleEditBranchClick(branch)} className="p-1.5 hover:bg-blue-500/10 hover:text-blue-400 text-muted-foreground rounded transition-colors" title="تعديل الفرع">
-                                        <Settings size={14} />
+                                <div className="flex items-center gap-1 shrink-0">
+                                    <button onClick={() => handleEditBranchClick(branch)} className="p-2 hover:bg-blue-500/10 hover:text-blue-400 text-muted-foreground rounded-lg transition-colors" title="تعديل الفرع" aria-label={`تعديل ${branch.name}`}>
+                                        <Settings size={16} />
                                     </button>
-                                    <button onClick={() => handleDeleteBranch(branch.id, branch.name)} className="p-1.5 hover:bg-rose-500/10 hover:text-rose-500 text-muted-foreground rounded transition-colors" title="حذف الفرع">
-                                        <X size={14} />
+                                    <button onClick={() => handleDeleteBranch(branch.id, branch.name)} className="p-2 hover:bg-rose-500/10 hover:text-rose-500 text-muted-foreground rounded-lg transition-colors" title="حذف الفرع" aria-label={`حذف ${branch.name}`}>
+                                        <X size={16} />
                                     </button>
                                 </div>
                             </div>
@@ -443,113 +446,136 @@ export default function SettingsPage() {
                         {branches.length === 0 && (
                             <p className="text-center text-muted-foreground text-sm py-4">لا توجد فروع مضافة بعد.</p>
                         )}
-                        <button onClick={() => setIsBranchModalOpen(true)} className="w-full py-3 rounded-xl border border-dashed border-border text-muted-foreground hover:bg-muted hover:text-foreground transition-colors text-sm font-medium hover:border-rose-500/50">
-                            + إضافة فرع جديد للنظام
-                        </button>
                     </div>
+                    <button onClick={() => setIsBranchModalOpen(true)} className="mt-4 w-full py-3 rounded-xl border border-dashed border-border text-muted-foreground hover:bg-muted hover:text-foreground transition-colors text-sm font-medium hover:border-rose-500/50 flex items-center justify-center gap-2">
+                        <Plus size={16} /> إضافة فرع جديد
+                    </button>
                 </div>
 
                 {/* Google Sheets Integration */}
-                <div className="glass-card p-6 rounded-2xl relative overflow-hidden group">
-                    <h2 className="text-xl font-bold text-foreground mb-6 flex items-center gap-2 border-b border-emerald-500/20 pb-4">
-                        <span className="text-emerald-400">📊</span>
-                        ربط Google Sheets للمزامنة التلقائية
-                    </h2>
-                    
-                    <div className="space-y-5">
-                        <div className="flex items-center justify-between">
-                            <span className="text-sm font-medium text-muted-foreground">تفعيل المزامنة التلقائية للبيانات:</span>
+                <div className="glass-card p-6 rounded-2xl flex flex-col">
+                    <div className="flex items-center justify-between gap-3 mb-5 border-b border-emerald-500/20 pb-4">
+                        <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
+                            <FileSpreadsheet className="text-emerald-400" size={24} />
+                            مزامنة Google Sheets
+                        </h2>
+                        <span className={`text-xs font-bold rounded-full px-2.5 py-1 border flex items-center gap-1.5 ${syncEnabled && webhookUrl.trim() ? "text-emerald-400 border-emerald-500/30 bg-emerald-500/10" : "text-muted-foreground border-border bg-muted/40"}`}>
+                            <span className={`w-1.5 h-1.5 rounded-full ${syncEnabled && webhookUrl.trim() ? "bg-emerald-400" : "bg-muted-foreground"}`} />
+                            {syncEnabled && webhookUrl.trim() ? "مفعّلة" : "متوقفة"}
+                        </span>
+                    </div>
+
+                    <div className="space-y-4 flex-1">
+                        <div className="flex items-center justify-between gap-4 p-3.5 rounded-xl border border-border bg-card/50">
+                            <div>
+                                <p className="text-sm font-bold text-foreground" id="sheets-sync-label">المزامنة التلقائية</p>
+                                <p className="text-xs text-muted-foreground mt-0.5">كل أمر عمل أو بيع يُنسخ إلى الشيت عند حفظه.</p>
+                            </div>
                             <button
+                                type="button"
+                                role="switch"
+                                aria-checked={syncEnabled}
+                                aria-labelledby="sheets-sync-label"
                                 onClick={() => setSyncEnabled(!syncEnabled)}
-                                className={`w-12 h-6 rounded-full p-1 transition-colors duration-200 focus:outline-none ${syncEnabled ? 'bg-emerald-600' : 'bg-muted border border-border'}`}
+                                className={`relative inline-flex shrink-0 items-center w-11 h-6 rounded-full p-0.5 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${syncEnabled ? 'bg-emerald-600' : 'bg-muted ring-1 ring-inset ring-border'}`}
                             >
-                                <div className={`w-4 h-4 rounded-full bg-white transition-transform duration-200 ${syncEnabled ? 'translate-x-6' : 'translate-x-0'}`} />
+                                <span className={`block w-5 h-5 rounded-full bg-white shadow transition-transform duration-200 ${syncEnabled ? 'ltr:translate-x-5 rtl:-translate-x-5' : 'translate-x-0'}`} />
                             </button>
                         </div>
+
                         <div className="space-y-2">
-                            <label className="text-sm font-medium text-muted-foreground ml-1">رابط الويب هوك الخاص بـ Google Web App (Webhook URL)</label>
-                            <input 
-                                type="text" 
+                            <label htmlFor="sheets-url" className="text-sm font-medium text-muted-foreground">رابط سكريبت الشيت (Web app)</label>
+                            <input
+                                id="sheets-url"
+                                type="text"
                                 value={webhookUrl}
                                 onChange={e => { setWebhookUrl(e.target.value); setSheetTest(null); }}
                                 placeholder="https://script.google.com/macros/s/.../exec"
-                                className="input-field text-left"
+                                className="input-field text-left text-sm"
                                 dir="ltr"
+                                spellCheck={false}
                             />
                         </div>
+
                         {sheetTest && (
-                            <p className={`text-sm rounded-xl px-3 py-2 border ${sheetTest.ok ? "text-emerald-400 border-emerald-500/30 bg-emerald-500/10" : "text-rose-400 border-rose-500/30 bg-rose-500/10"}`}>
-                                {sheetTest.text}
+                            <p role="status" className={`text-sm rounded-xl px-3 py-2.5 border flex items-start gap-2 ${sheetTest.ok ? "text-emerald-400 border-emerald-500/30 bg-emerald-500/10" : "text-rose-400 border-rose-500/30 bg-rose-500/10"}`}>
+                                {sheetTest.ok ? <CircleCheck size={16} className="mt-0.5 shrink-0" /> : <AlertCircle size={16} className="mt-0.5 shrink-0" />}
+                                <span>{sheetTest.text}</span>
                             </p>
                         )}
-                        <details className="rounded-xl border border-border bg-muted/20 p-3 text-sm">
-                            <summary className="cursor-pointer font-bold text-foreground">طريقة الربط (مرة واحدة)</summary>
-                            <ol className="list-decimal pr-5 mt-3 space-y-1.5 text-muted-foreground leading-relaxed">
-                                <li>افتح الشيت في Google Sheets، ثم Extensions ← Apps Script.</li>
-                                <li>لا تمسح Code.gs الموجود: اضغط + بجانب Files ← Script، سمّه sync، والصق فيه سكريبت النظام (زر النسخ تحت)، ثم احفظ.</li>
-                                <li>Deploy ← New deployment ← النوع Web app، و Execute as: Me، و Who has access: Anyone، ثم Deploy ووافق على الصلاحيات.</li>
-                                <li>انسخ رابط Web app (ينتهي بـ /exec) والصقه في الخانة فوق.</li>
-                                <li>اضغط «اختبار الاتصال»، وإذا نجح فعّل المزامنة واحفظ.</li>
-                            </ol>
-                            <p className="mt-2 text-xs text-muted-foreground">كل طلب يُكتب في ورقة فرعه («القطاع» أو «الصناعية»، وغيرهما ورقة باسم الفرع) تحت نفس الأعمدة، وتعديل الطلب يحدّث صفه نفسه. رفع ملف الأكسل من القائمة يمسح الورقة ويعيد كتابتها، فلا داعي له بعد تشغيل المزامنة.</p>
-                            <button type="button" onClick={copySheetScript}
-                                className="mt-3 px-4 py-2 rounded-xl border border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/10 font-bold">
-                                {scriptCopied ? "تم النسخ ✓" : "نسخ سكريبت الشيت"}
-                            </button>
+
+                        <details className="group rounded-xl border border-border bg-muted/20 text-sm">
+                            <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden flex items-center justify-between gap-2 p-3.5 font-bold text-foreground">
+                                طريقة الربط (مرة واحدة)
+                                <ChevronDown size={16} className="text-muted-foreground transition-transform group-open:rotate-180" />
+                            </summary>
+                            <div className="px-3.5 pb-3.5">
+                                <ol className="list-decimal ps-5 space-y-1.5 text-muted-foreground leading-relaxed">
+                                    <li>افتح الشيت، ثم <span dir="ltr" className="inline-block text-foreground/90">Extensions → Apps Script</span>.</li>
+                                    <li>لا تمسح <span dir="ltr" className="inline-block text-foreground/90">Code.gs</span> الموجود. اضغط + بجانب <span dir="ltr" className="inline-block text-foreground/90">Files</span> واختر <span dir="ltr" className="inline-block text-foreground/90">Script</span>، سمّه <span dir="ltr" className="inline-block text-foreground/90">sync</span>، والصق فيه سكريبت النظام ثم احفظ.</li>
+                                    <li><span dir="ltr" className="inline-block text-foreground/90">Deploy → New deployment</span>، والنوع <span dir="ltr" className="inline-block text-foreground/90">Web app</span>.</li>
+                                    <li><span dir="ltr" className="inline-block text-foreground/90">Execute as: Me</span> و <span dir="ltr" className="inline-block text-foreground/90">Who has access: Anyone</span>، ثم <span dir="ltr" className="inline-block text-foreground/90">Deploy</span> ووافق على الصلاحيات.</li>
+                                    <li>انسخ رابط <span dir="ltr" className="inline-block text-foreground/90">Web app</span>، وآخره كلمة <span dir="ltr" className="inline-block text-foreground/90">exec</span>، والصقه في الخانة فوق.</li>
+                                    <li>اضغط «اختبار الاتصال»، وإذا نجح فعّل المزامنة واحفظ.</li>
+                                </ol>
+                                <p className="mt-3 text-xs text-muted-foreground leading-relaxed">كل طلب يُكتب في ورقة فرعه («القطاع» أو «الصناعية»، وغيرهما ورقة باسم الفرع) تحت نفس الأعمدة، وتعديل الطلب يحدّث صفه نفسه. رفع ملف الأكسل من القائمة يمسح الورقة ويعيد كتابتها، فلا داعي له بعد تشغيل المزامنة.</p>
+                                <button type="button" onClick={copySheetScript}
+                                    className="mt-3 px-4 py-2 rounded-xl border border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/10 font-bold text-sm flex items-center gap-2">
+                                    {scriptCopied ? <CircleCheck size={16} /> : <Copy size={16} />}
+                                    {scriptCopied ? "تم النسخ" : "نسخ سكريبت الشيت"}
+                                </button>
+                            </div>
                         </details>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-5">
                         <button
                             onClick={handleTestGoogle}
                             disabled={isTestingGoogle || !isAdmin || !webhookUrl.trim()}
                             title={isAdmin ? undefined : "متاح للمالك أو مدير النظام فقط"}
-                            className="w-full py-2.5 rounded-xl border border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/10 transition flex items-center justify-center gap-2 font-bold disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="py-2.5 rounded-xl border border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/10 transition flex items-center justify-center gap-2 font-bold disabled:opacity-50 disabled:cursor-not-allowed"
                         >
-                            {isTestingGoogle ? <Loader2 className="animate-spin" size={18} /> : null}
+                            {isTestingGoogle ? <Loader2 className="animate-spin" size={18} /> : <PlugZap size={18} />}
                             اختبار الاتصال
                         </button>
-                        <button 
+                        <button
                             onClick={handleSaveGoogleSettings}
                             disabled={isSavingGoogle || !isAdmin}
                             title={isAdmin ? undefined : "متاح للمالك أو مدير النظام فقط"}
-                            className="w-full py-2.5 rounded-xl bg-emerald-600 text-white hover:bg-emerald-500 transition flex items-center justify-center gap-2 font-bold font-ibm disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="py-2.5 rounded-xl bg-emerald-600 text-white hover:bg-emerald-500 transition flex items-center justify-center gap-2 font-bold disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                             {isSavingGoogle ? <Loader2 className="animate-spin" size={18} /> : <Save size={18} />}
-                            حفظ إعدادات المزامنة
+                            حفظ الإعدادات
                         </button>
                     </div>
                 </div>
 
-                {/* WhatsApp Integration API */}
-                <div className="glass-card p-6 rounded-2xl relative overflow-hidden group">
-                    <h2 className="text-xl font-bold text-foreground mb-6 flex items-center gap-2 border-b border-blue-500/20 pb-4">
-                        <MessageCircle className="text-blue-400" size={24} />
-                        ربط واتساب API (WhatsApp)
-                    </h2>
-                    
-                    <div className="space-y-5">
-                        <div className="space-y-2">
-                            <label className="text-sm font-medium text-muted-foreground ml-1">مفتاح الربط (API Key)</label>
-                            <input 
-                                type="password" 
-                                placeholder="************************"
-                                className="input-field text-left"
-                                dir="ltr"
-                            />
-                        </div>
-                        <div className="space-y-2">
-                            <label className="text-sm font-medium text-muted-foreground ml-1">رسالة الترحيب الآلية</label>
-                            <textarea 
-                                placeholder="مرحباً [الاسم]، تم استلام سيارتك [النوع] وجاري العمل عليها..."
-                                className="input-field min-h-[100px] text-sm resize-none"
-                            />
-                        </div>
-                        <button className="w-full py-2.5 rounded-xl bg-muted text-foreground hover:bg-muted/80 transition flex items-center justify-center gap-2 border border-border">
-                            <Save size={18} /> حفظ إعدادات الرسائل
-                        </button>
+                {/* WhatsApp: not wired to anything yet, so the card says so instead of pretending to save. */}
+                <div className="glass-card p-6 rounded-2xl lg:col-span-2">
+                    <div className="flex items-center justify-between gap-3 mb-4 border-b border-blue-500/20 pb-4">
+                        <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
+                            <MessageCircle className="text-blue-400" size={24} />
+                            ربط واتساب API
+                        </h2>
+                        <span className="text-xs font-bold rounded-full px-2.5 py-1 border text-amber-400 border-amber-500/30 bg-amber-500/10 flex items-center gap-1.5">
+                            <Clock size={12} /> قريباً
+                        </span>
                     </div>
+                    <p className="text-sm text-muted-foreground mb-4">إرسال رسالة تلقائية للزبون عند استلام سيارته. هذا الربط لم يُفعّل بعد، والحقول أدناه للعرض فقط.</p>
+                    <fieldset disabled className="grid grid-cols-1 md:grid-cols-2 gap-4 opacity-60">
+                        <div className="space-y-2">
+                            <label className="text-sm font-medium text-muted-foreground">مفتاح الربط (API Key)</label>
+                            <input type="password" placeholder="************************" className="input-field text-left" dir="ltr" />
+                        </div>
+                        <div className="space-y-2">
+                            <label className="text-sm font-medium text-muted-foreground">رسالة الترحيب الآلية</label>
+                            <textarea placeholder="مرحباً [الاسم]، تم استلام سيارتك [النوع] وجاري العمل عليها..." className="input-field text-sm resize-none" rows={2} />
+                        </div>
+                    </fieldset>
                 </div>
 
                 {/* Users Management */}
-                <div className="glass-card p-6 rounded-2xl md:col-span-2">
+                <div className="glass-card p-6 rounded-2xl lg:col-span-2">
                     <h2 className="text-xl font-bold text-foreground mb-6 flex items-center gap-2 border-b border-border pb-4">
                         <Users className="text-cyan-500" size={24} />
                         إدارة المستخدمين النشطين
