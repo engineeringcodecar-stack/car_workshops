@@ -4,6 +4,7 @@ import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { normalizeIraqiPhone, phoneProblem } from "@/lib/validate";
 import { Database, UserRole } from "@/lib/types";
 import { requireAdmin, requireUserManager } from "@/lib/supabase-server";
+import { isAppsScriptUrl, postToSheet, sheetProblemText } from "@/lib/sheetsPost";
 import { sanitizePageKeys } from "@/lib/pages";
 
 // Roles a non-admin user-manager (branch manager, or a holder of the «الموظفون» permission)
@@ -404,24 +405,33 @@ export async function listAppUsers() {
     }
 }
 
-// Google Sheets sync settings. Customer data is POSTed to this URL from every
-// browser, so only the Owner/Admin may change it (the table is read-only to browsers).
+const NOT_APPS_SCRIPT = "الرابط ليس رابط Google Apps Script. انسخ رابط «Web app» من النشر (Deploy) وينتهي بـ /exec، مثل: https://script.google.com/macros/s/.../exec";
+
+/** «اختبار الاتصال»: sends a test message to the sheet's script and says what went wrong. */
+export async function testGoogleSheetsConnection(webhookUrl: string) {
+    const guard = await requireAdmin();
+    if (!guard.ok) return { success: false, error: guard.error };
+    const url = String(webhookUrl ?? "").trim();
+    if (!isAppsScriptUrl(url)) return { success: false, error: NOT_APPS_SCRIPT };
+    const res = await postToSheet(url, { test: true });
+    if (!res.ok) return { success: false, error: sheetProblemText(res) };
+    const name = typeof res.data.spreadsheet === "string" ? res.data.spreadsheet : "";
+    return { success: true, spreadsheet: name };
+}
+
+// Google Sheets sync settings. The server sends every order to this URL, so only the
+// Owner/Admin may change it (the table is read-only to browsers).
 export async function saveGoogleSheetsSettings(webhookUrl: string, syncEnabled: boolean) {
     const guard = await requireAdmin();
     if (!guard.ok) return { success: false, error: guard.error };
     const { supabaseAdmin } = guard;
 
     const url = String(webhookUrl ?? "").trim();
-    if (url) {
-        let parsed: URL | null = null;
-        try { parsed = new URL(url); } catch { /* invalid */ }
-        if (!parsed || parsed.protocol !== "https:") {
-            return { success: false, error: "رابط الويب هوك يجب أن يكون رابط https صالحاً." };
-        }
-        // Google Apps Script web app: https://script.google.com/macros/s/<id>/exec
-        if (parsed.hostname !== "script.google.com" || !/^\/(a\/macros\/[^/]+|macros)\/s\/[\w-]+\/exec$/.test(parsed.pathname)) {
-            return { success: false, error: "الرابط ليس رابط Google Apps Script. انسخ رابط «Web app» من النشر (Deploy) وينتهي بـ /exec، مثل: https://script.google.com/macros/s/.../exec" };
-        }
+    if (url && !isAppsScriptUrl(url)) return { success: false, error: NOT_APPS_SCRIPT };
+    // Turning the sync on with an address that does not answer would lose every order quietly.
+    if (url && syncEnabled === true) {
+        const res = await postToSheet(url, { test: true });
+        if (!res.ok) return { success: false, error: `لم يتم الحفظ: ${sheetProblemText(res)}` };
     }
 
     try {
