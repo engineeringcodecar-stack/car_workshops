@@ -2,11 +2,12 @@
 
 import { useState, useEffect } from "react";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
-import { Settings, Users, Building2, MapPin, Save, MessageCircle, Plus, Loader2, X, AlertCircle, FileSpreadsheet, PlugZap, Copy, CircleCheck, ChevronDown, Clock } from "lucide-react";
+import { Settings, Users, Building2, MapPin, Save, MessageCircle, Plus, Loader2, X, AlertCircle, FileSpreadsheet, PlugZap, Copy, CircleCheck, ChevronDown, Clock, DatabaseBackup } from "lucide-react";
 import { useAuth } from "@/lib/AuthProvider";
 import { supabase } from "@/lib/supabase";
 import { createEmployeeAccount, updateEmployeeAccount, deleteEmployeeAccount, saveGoogleSheetsSettings, testGoogleSheetsConnection } from "@/app/actions/admin";
 import { SHEETS_APPS_SCRIPT } from "@/lib/sheetsAppsScript";
+import { downloadFullBackup } from "@/lib/backup";
 import { UserRole } from "@/lib/types";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
 import { APP_PAGES, legacyAllowedPages, DEFAULT_NEW_EMPLOYEE_PAGES } from "@/lib/pages";
@@ -17,6 +18,7 @@ export default function SettingsPage() {
     // Owner/Admin. Staff who only carry the "الموظفون" permission flag can manage
     // accounts, but not admin-level ones — mirrors requireUserManager() on the server.
     const isAdmin = employeeRole === 'Owner' || employeeRole === 'Admin';
+    const [backingUp, setBackingUp] = useState(false);
     // A branch manager (or any non-admin account manager with a branch) manages only the
     // accounts of their own branch — the server actions enforce the same.
     const canManageUsers = isAdmin || employeeRole === 'BranchManager' || !!permissionEmployees;
@@ -549,6 +551,25 @@ export default function SettingsPage() {
                         </button>
                     </div>
                 </div>
+
+                {/* Full backup (moved here from the customers page). */}
+                {isAdmin && (
+                    <div className="glass-card p-6 rounded-2xl lg:col-span-2 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div>
+                            <h2 className="text-xl font-bold text-foreground flex items-center gap-2"><DatabaseBackup className="text-purple-400" size={24} /> نسخة احتياطية كاملة</h2>
+                            <p className="text-sm text-muted-foreground mt-1">ملف واحد فيه كل العملاء والسيارات وأوامر العمل والفروع والموظفين. احفظه في مكان آمن.</p>
+                        </div>
+                        <button onClick={async () => {
+                                setBackingUp(true);
+                                try { const r = await downloadFullBackup(); showSuccess("تم تحميل النسخة", `${r.clients.toLocaleString("en-US")} عميل، ${r.orders.toLocaleString("en-US")} أمر عمل.`); }
+                                catch (err) { showError("فشل النسخ الاحتياطي", err instanceof Error ? err.message : String(err)); }
+                                finally { setBackingUp(false); }
+                            }} disabled={backingUp}
+                            className="shrink-0 px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white font-bold flex items-center justify-center gap-2">
+                            {backingUp ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />} تحميل النسخة
+                        </button>
+                    </div>
+                )}
 
                 {/* WhatsApp: not wired to anything yet, so the card says so instead of pretending to save. */}
                 <div className="glass-card p-6 rounded-2xl lg:col-span-2">

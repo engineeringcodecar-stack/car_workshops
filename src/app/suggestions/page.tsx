@@ -297,7 +297,7 @@ export default function SuggestionsPage() {
     }, [activeGroups]);
 
     // Track active Group ID
-    const [activeGroupId, setActiveGroupId] = useState<string>("engine");
+    const [activeGroupId, setActiveGroupId] = useState<string>(UNIFIED_GROUP.id);
     const [expandedCategory, setExpandedCategory] = useState<string | null>("oilBrands");
 
     // Automatically switch active tab if it's no longer available for this branch
@@ -541,10 +541,10 @@ export default function SuggestionsPage() {
                         <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-rose-500 to-pink-600 flex items-center justify-center shadow-lg shadow-rose-500/20">
                             <FileSpreadsheet className="text-white" size={24} />
                         </div>
-                        إدارة الاقتراحات (قاعدة البيانات)
+                        قوائم المواد والخدمات
                     </h1>
                     <p className="text-muted-foreground mt-2 text-sm">
-                        تحكم بـ 33 قائمة للاقتراحات تظهر في شاشة الاستقبال وأوامر العمل.
+                        {activeCategoryMeta.length} قائمة تظهر اقتراحاتها في الاستقبال وأوامر العمل — اختر التبويب ثم افتح القائمة.
                     </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
