@@ -150,7 +150,7 @@ export default function AssistantWidget() {
         <div dir="rtl" className="font-ibm print:hidden">
             {/* لوحة الشات */}
             {open && (
-                <div className="fixed bottom-24 left-4 z-[60] w-[calc(100vw-2rem)] sm:w-[24rem] h-[70vh] max-h-[34rem] flex flex-col glass-card border border-rose-500/25 rounded-3xl shadow-2xl shadow-black/40 overflow-hidden">
+                <div className="print:hidden fixed bottom-4 left-2 sm:left-12 z-[60] w-[calc(100vw-1rem)] sm:w-[24rem] h-[70vh] max-h-[34rem] flex flex-col glass-card border border-rose-500/25 rounded-3xl shadow-2xl shadow-black/40 overflow-hidden">
                     {/* الرأس */}
                     <div className="shrink-0 flex items-center justify-between px-4 py-3 border-b border-border bg-rose-600/10">
                         <div className="flex items-center gap-2">
@@ -265,13 +265,14 @@ export default function AssistantWidget() {
                 </div>
             )}
 
-            {/* الفقاعة العائمة */}
+            {/* الفقاعة: لسان صغير على حافة الشاشة حتى لا يغطي أزرار الصفحات (التالي، تبويبات التدقيق) */}
             <button
                 onClick={() => setOpen((v) => !v)}
                 aria-label="المساعد الذكي"
-                className="fixed bottom-5 left-5 z-[60] w-14 h-14 rounded-full bg-gradient-to-br from-rose-500 via-red-500 to-rose-700 text-white shadow-lg shadow-rose-900/40 flex items-center justify-center hover:scale-105 active:scale-95 transition-transform"
+                title="المساعد الذكي"
+                className="print:hidden fixed left-0 top-1/2 -translate-y-1/2 z-[60] w-8 h-14 hover:w-10 rounded-r-2xl bg-gradient-to-br from-rose-500 via-red-500 to-rose-700 text-white shadow-lg shadow-rose-900/40 flex items-center justify-center transition-all opacity-80 hover:opacity-100"
             >
-                {open ? <X size={24} /> : <Sparkles size={24} />}
+                {open ? <X size={18} /> : <Sparkles size={18} />}
             </button>
         </div>
     );

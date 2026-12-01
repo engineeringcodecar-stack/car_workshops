@@ -1,5 +1,6 @@
 "use client";
 
+import { useBranchFilter } from "@/lib/useBranchFilter";
 import { useEffect, useState, useMemo, useRef } from "react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
@@ -64,7 +65,7 @@ export default function AuditPage() {
     // Per-order accounting inputs, keyed by order id.
     const [inputs, setInputs] = useState<Record<string, { discount: string; received: string }>>({});
     const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
-    const [selectedBranchId, setSelectedBranchId] = useState<string>("");
+    const [selectedBranchId, setSelectedBranchId] = useBranchFilter(); // the sidebar's branch
     // Monotonic fetch token: a fetch for the OLD date/branch that resolves late must not
     // overwrite the state written by a newer fetch (latest-wins).
     const fetchToken = useRef(0);
@@ -463,7 +464,7 @@ export default function AuditPage() {
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
                     {/* Branch Dropdown */}
-                    {branches.length > 0 && (employeeRole === 'Owner' || !employeeBranchId) && (
+                    {branches.length > 0 && (employeeRole === 'Owner' || employeeRole === 'Admin') && (
                         <div className="flex items-center gap-2 bg-card border border-border rounded-xl px-4 py-2">
                             <span className="text-xs font-bold text-muted-foreground">الفرع:</span>
                             <select

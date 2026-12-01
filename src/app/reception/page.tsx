@@ -68,7 +68,7 @@ const orderView = (o: any) => {
 function ReceptionContainer() {
     const searchParams = useSearchParams();
     const router = useRouter();
-    const { employeeBranchId, employeeRole, permissionReception, loading: authLoading } = useAuth();
+    const { employeeBranchId, setEmployeeBranchId, employeeRole, permissionReception, loading: authLoading } = useAuth();
     const editId = searchParams.get('edit');
     const saleParam = searchParams.get('sale');
     const inspectionParam = searchParams.get('inspection'); // vehicleId to inspect (from customer file)
@@ -76,6 +76,8 @@ function ReceptionContainer() {
     // Contract (عقد) orders are only ever started from the contracts tab, which links here with
     // ?contract=<id>. The forms read it themselves and tag the order; reception staff never pick it.
     const contractParam = searchParams.get('contract');
+    const newParam = searchParams.get('new');   // «أمر عمل جديد» from other pages -> /reception?new=1
+    const openParam = searchParams.get('open'); // the global search -> /reception?open=<orderId>
     const [isWizardOpen, setIsWizardOpen] = useState(false);
     // When true the wizard opens as a direct product sale ("بيع منتج") instead of a work order.
     const [wizardSaleMode, setWizardSaleMode] = useState(false);
@@ -112,6 +114,7 @@ function ReceptionContainer() {
     // out lands on the branch the order was just filed under rather than كل الفروع.
     const setWizardBranch = (id: string) => {
         setSelectedBranchId(id);
+        if (isBranchAdmin) setEmployeeBranchId(id || null);
         if (id) setLastRealBranchId(id);
         try { localStorage.setItem("receptionBranchId", id); } catch {}
     };
@@ -149,7 +152,7 @@ function ReceptionContainer() {
             setInspectionMode(true);
             setEditIsSale(null);
             setIsWizardOpen(true);
-        } else if (vehicleParam || contractParam) {
+        } else if (vehicleParam || contractParam || newParam) {
             // Barcode scan flow -> /reception?vehicle=<vehicleId>: open a NEW work order
             // with the customer's known info prefilled (the form reads the param itself).
             // Same for "إنشاء ورقة عمل" from the contracts tab -> /reception?contract=<id>.
@@ -162,7 +165,7 @@ function ReceptionContainer() {
             setInspectionMode(false);
             setEditIsSale(null);
         }
-    }, [editId, saleParam, inspectionParam, vehicleParam, contractParam]);
+    }, [editId, saleParam, inspectionParam, vehicleParam, contractParam, newParam]);
 
     // Fetch branches on mount
     useEffect(() => {
@@ -189,16 +192,12 @@ function ReceptionContainer() {
                 return;
             }
 
-            // Owner/Admin: restore the branch they last chose here so it survives
-            // navigation/reload. A stored empty string means they chose كل الفروع.
+            // Owner/Admin: the branch picked in the sidebar (none = كل الفروع), like every page.
             let restored: string | null = null;
             try { restored = localStorage.getItem("receptionBranchId"); } catch {}
-            const storedBranch = restored && data.some(b => b.id === restored) ? restored : null;
-            // Only Owner/Admin start wide; anyone else keeps opening on a single branch.
-            const wantsAll = isAdmin && (restored === "" || (restored === null && !employeeBranchId));
-            const concrete = storedBranch || employeeBranchId || data[0].id;
-            setSelectedBranchId(wantsAll ? "" : concrete);
-            setLastRealBranchId(concrete);
+            const lastFiled = restored && data.some(b => b.id === restored) ? restored : null;
+            setSelectedBranchId(employeeBranchId || "");
+            setLastRealBranchId(employeeBranchId || lastFiled || data[0].id);
         });
     }, [employeeBranchId, employeeRole]);
 
@@ -392,6 +391,27 @@ function ReceptionContainer() {
         }, 300);
         return () => clearTimeout(handle);
     }, [searchTerm, selectedBranchId, employeeBranchId, listBranchId]);
+
+    useEffect(() => {
+        if (!openParam) return;
+        let cancelled = false;
+        supabase.from('inspection_reports').select('id, order_type, branch_id').eq('id', openParam).maybeSingle().then(({ data }) => {
+            if (cancelled) return;
+            if (!data) { router.replace('/reception'); return; }
+            const o = data as { id: string; order_type?: string | null; branch_id?: string | null };
+            if (o.order_type === 'sale') { router.replace(`/reception?edit=${o.id}`); return; }
+            setPreviewReportId(o.id); setPreviewMode('full');
+            // Drop ?open= without a router navigation (that remounts the page and loses the preview).
+            window.history.replaceState(null, '', '/reception');
+        });
+        return () => { cancelled = true; };
+    }, [openParam, router]);
+
+    // A row opens its order: the preview for a work order, the form for a sale.
+    const openRow = (o: { id: string; branch_id?: string | null }, isSale: boolean) => {
+        if (isSale) { rememberScroll(); if (o.branch_id) setSelectedBranchId(o.branch_id); router.push(`/reception?edit=${o.id}`); return; }
+        setPreviewReportId(o.id); setPreviewMode('full');
+    };
 
     // Fetch preview details
     useEffect(() => {
@@ -639,6 +659,7 @@ function ReceptionContainer() {
                                     // "" (كل الفروع) is remembered too, but the wizard keeps
                                     // the last concrete branch to file new orders under.
                                     if (id) setLastRealBranchId(id);
+                                    if (isBranchAdmin) setEmployeeBranchId(id || null);
                                     try { localStorage.setItem("receptionBranchId", id); } catch {}
                                     setPage(1);
                                 }}
@@ -654,7 +675,7 @@ function ReceptionContainer() {
                             onClick={() => { rememberScroll(); setWizardSaleMode(false); setIsWizardOpen(true); }}
                             className="w-full sm:w-auto justify-center px-6 py-3.5 sm:py-3 bg-rose-600 hover:bg-rose-500 text-white font-bold rounded-2xl shadow-lg shadow-rose-500/20 transition-all flex items-center gap-2 text-sm"
                         >
-                            <UserPlus size={18} /> إنشاء كرت فحص جديد
+                            <UserPlus size={18} /> أمر عمل جديد
                         </button>
                         <button
                             onClick={() => { rememberScroll(); setWizardSaleMode(true); setIsWizardOpen(true); }}
@@ -700,43 +721,43 @@ function ReceptionContainer() {
                             <table className="w-full text-right border-collapse">
                                 <thead>
                                     <tr className="bg-muted/40 text-muted-foreground text-xs font-bold border-b border-border/50">
-                                        <th className="p-4">رقم الكرت</th>
-                                        <th className="p-4">العميل</th>
-                                        <th className="p-4">رقم الهاتف</th>
-                                        <th className="p-4">المركبة</th>
-                                        <th className="p-4">لوحة السيارة</th>
-                                        <th className="p-4">الحالة</th>
-                                        <th className="p-4">التاريخ</th>
-                                        <th className="p-4 text-center">الإجراءات</th>
+                                        <th className="p-3 xl:p-4">رقم الكرت</th>
+                                        <th className="p-3 xl:p-4">العميل</th>
+                                        <th className="p-3 xl:p-4">المركبة</th>
+                                        <th className="p-3 xl:p-4">الحالة</th>
+                                        <th className="p-3 xl:p-4">التاريخ</th>
+                                        <th className="p-3 xl:p-4 text-center">الإجراءات</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-border/30 text-sm">
                                     {filteredOrders.map((o: any) => {
                                         const v = orderView(o);
                                         return (
-                                            <tr key={o.id} className="hover:bg-muted/20 transition-colors">
-                                                <td className="p-4 font-mono font-bold text-rose-400">
-                                                    <span className="inline-flex items-center gap-2">
+                                            <tr key={o.id} onClick={() => openRow(o, v.isSale)} className="hover:bg-muted/20 transition-colors cursor-pointer" title={v.isSale ? "فتح البيع" : "فتح أمر العمل"}>
+                                                <td className="p-3 xl:p-4 font-mono font-bold text-rose-400">
+                                                    <span className="inline-flex items-center gap-2 whitespace-nowrap">
                                                         #{o.report_number}
                                                         {v.isSale && (
                                                             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">بيع منتج</span>
                                                         )}
                                                     </span>
                                                 </td>
-                                                <td className="p-4 font-bold">{v.name}</td>
-                                                <td className="p-4 text-muted-foreground font-mono">{v.phone}</td>
-                                                <td className="p-4 font-bold">
-                                                    {v.isSale ? <span className="text-emerald-400">{v.item}</span> : v.item}
+                                                <td className="p-3 xl:p-4">
+                                                    <p className="font-bold">{v.name}</p>
+                                                    {v.phone && <p className="text-muted-foreground font-mono text-xs mt-0.5" dir="ltr">{v.phone}</p>}
                                                 </td>
-                                                <td className="p-4 font-mono text-xs">{v.plate}</td>
-                                                <td className="p-4">
+                                                <td className="p-3 xl:p-4">
+                                                    <p className="font-bold">{v.isSale ? <span className="text-emerald-400">{v.item}</span> : v.item}</p>
+                                                    {!v.isSale && v.plate && <p className="font-mono text-xs text-muted-foreground mt-0.5">{v.plate}</p>}
+                                                </td>
+                                                <td className="p-3 xl:p-4">
                                                     <span className={`px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap ${v.statusClass}`}>
                                                         {v.statusLabel}
                                                     </span>
                                                 </td>
-                                                <td className="p-4 text-muted-foreground text-xs font-mono">{v.date}</td>
-                                                <td className="p-4 text-center">
-                                                    <div className="flex gap-2 justify-center">{renderActions(o, v.isSale)}</div>
+                                                <td className="p-3 xl:p-4 text-muted-foreground text-xs font-mono whitespace-nowrap">{v.date}</td>
+                                                <td className="p-3 xl:p-4 text-center" onClick={e => e.stopPropagation()}>
+                                                    <div className="flex gap-1.5 xl:gap-2 justify-center">{renderActions(o, v.isSale)}</div>
                                                 </td>
                                             </tr>
                                         );
@@ -752,7 +773,7 @@ function ReceptionContainer() {
                                 const v = orderView(o);
                                 return (
                                     <div key={o.id} className="p-4 space-y-3">
-                                        <div className="flex items-start justify-between gap-3">
+                                        <div className="flex items-start justify-between gap-3 cursor-pointer" onClick={() => openRow(o, v.isSale)}>
                                             <div className="min-w-0">
                                                 <div className="flex items-center gap-2 flex-wrap">
                                                     <span className="font-mono font-bold text-rose-400">#{o.report_number}</span>

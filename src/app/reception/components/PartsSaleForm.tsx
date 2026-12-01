@@ -4,6 +4,7 @@
 // branch stock (deducted by save_inventory_sale like any direct sale). A part that is not in
 // stock is recorded as a need in طلبات قطع الغيار instead, tied to this order so reception sees
 // how far it got (ordered, arrived, customer told, delivered).
+import { useUnsavedGuard } from "@/lib/useUnsavedGuard";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
@@ -69,6 +70,7 @@ export default function PartsSaleForm({ branches, selectedBranchId, onClose }: {
     const [draft, setDraft] = useState<Draft | null>(null);
     const searchRef = useRef<HTMLInputElement>(null);
     const discountCap = useDiscountCap();
+    const mayLeave = useUnsavedGuard(!done && (lines.length > 0 || !!customerName.trim()));
 
     // A draft saved on this device (browser storage is only readable after the page is on screen).
     useEffect(() => {
@@ -280,7 +282,7 @@ export default function PartsSaleForm({ branches, selectedBranchId, onClose }: {
     return (
         <div className="p-5 md:p-8 space-y-6 font-ibm animate-fade-in" dir="rtl">
             <div className="flex items-center gap-4">
-                <button onClick={onClose} className="p-2 bg-muted hover:bg-rose-500 hover:text-white rounded-xl border border-border transition-colors" title="رجوع إلى السجل"><ArrowRight size={24} /></button>
+                <button onClick={async () => { if (await mayLeave()) onClose(); }} className="p-2 bg-muted hover:bg-rose-500 hover:text-white rounded-xl border border-border transition-colors" title="رجوع إلى السجل"><ArrowRight size={24} /></button>
                 <div>
                     <h1 className="text-2xl md:text-3xl font-bold flex items-center gap-3"><Package className="text-rose-500" size={30} /> {editReport ? "تعديل فاتورة قطع غيار" : "بيع قطع غيار"}</h1>
                     <p className="text-muted-foreground text-sm mt-1">{branch?.name || ""} — القطع تُخصم من مخزن الفرع عند تأكيد البيع.</p>

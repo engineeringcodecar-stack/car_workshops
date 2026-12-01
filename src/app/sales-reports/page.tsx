@@ -1,5 +1,6 @@
 "use client";
 
+import { useBranchFilter } from "@/lib/useBranchFilter";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { BarChart3, CalendarDays, Loader2, Package, TrendingDown, TrendingUp, Users, Wrench } from "lucide-react";
@@ -34,7 +35,7 @@ export default function SalesReportsPage() {
     const authorized = isAdmin || employeeRole === "Supervisor" || employeeRole === "BranchManager" || !!allowedPages?.includes("sales-reports");
     const [from, setFrom] = useState(() => dateInput(new Date(Date.now() - 29 * 86400000)));
     const [to, setTo] = useState(() => dateInput(new Date()));
-    const [branch, setBranch] = useState("");
+    const [branch, setBranch] = useBranchFilter(); // the sidebar's branch
     const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
     const [orders, setOrders] = useState<any[]>([]);
     const [posSales, setPosSales] = useState<any[]>([]);

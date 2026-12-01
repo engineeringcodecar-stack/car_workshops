@@ -1,5 +1,6 @@
 "use client";
 
+import { useBranchFilter } from "@/lib/useBranchFilter";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
@@ -45,7 +46,7 @@ export default function TechnicianReportPage() {
 
     const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
     // "" = كل الفروع. Follows the sidebar: on "all branches" it used to force the first branch.
-    const [selectedBranchId, setSelectedBranchId] = useState<string>("");
+    const [selectedBranchId, setSelectedBranchId] = useBranchFilter(); // the sidebar's branch
     const [branchesReady, setBranchesReady] = useState(false);
     const canPickBranch = employeeRole === "Owner" || employeeRole === "Admin" || !employeeBranchId;
     const branchName = selectedBranchId ? (branches.find((b) => b.id === selectedBranchId)?.name || "") : (branches.length === 1 ? branches[0].name : "كل الفروع");
@@ -56,7 +57,6 @@ export default function TechnicianReportPage() {
         const fetchBranches = async () => {
             const { data } = await supabase.from("branches").select("id, name");
             if (data && data.length > 0) setBranches(data);
-            setSelectedBranchId(employeeBranchId || "");
             setBranchesReady(true);
         };
         fetchBranches();

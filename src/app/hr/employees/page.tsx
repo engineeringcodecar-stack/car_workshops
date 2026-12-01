@@ -1,5 +1,6 @@
 "use client";
 
+import { useBranchFilter } from "@/lib/useBranchFilter";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
@@ -38,7 +39,7 @@ export default function HrEmployeesPage() {
     const [isModalOpen, setIsModalOpen] = useState(false);
 
     const [searchTerm, setSearchTerm] = useState("");
-    const [branchFilter, setBranchFilter] = useState("");
+    const [branchFilter, setBranchFilter] = useBranchFilter(); // the sidebar's branch
     const [statusFilter, setStatusFilter] = useState("");
 
     const monthKey = currentMonthKey();
