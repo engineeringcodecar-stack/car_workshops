@@ -5,7 +5,8 @@ import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { Settings, Users, Building2, MapPin, Save, MessageCircle, Plus, Loader2, X, AlertCircle } from "lucide-react";
 import { useAuth } from "@/lib/AuthProvider";
 import { supabase } from "@/lib/supabase";
-import { createEmployeeAccount, updateEmployeeAccount, deleteEmployeeAccount, saveGoogleSheetsSettings } from "@/app/actions/admin";
+import { createEmployeeAccount, updateEmployeeAccount, deleteEmployeeAccount, saveGoogleSheetsSettings, testGoogleSheetsConnection } from "@/app/actions/admin";
+import { SHEETS_APPS_SCRIPT } from "@/lib/sheetsAppsScript";
 import { UserRole } from "@/lib/types";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
 import { APP_PAGES, legacyAllowedPages, DEFAULT_NEW_EMPLOYEE_PAGES } from "@/lib/pages";
@@ -31,6 +32,9 @@ export default function SettingsPage() {
     const [webhookUrl, setWebhookUrl] = useState("");
     const [syncEnabled, setSyncEnabled] = useState(false);
     const [isSavingGoogle, setIsSavingGoogle] = useState(false);
+    const [isTestingGoogle, setIsTestingGoogle] = useState(false);
+    const [sheetTest, setSheetTest] = useState<{ ok: boolean; text: string } | null>(null);
+    const [scriptCopied, setScriptCopied] = useState(false);
     const [isEditModalOpen, setIsEditModalOpen] = useState(false);
     const [editingEmployeeId, setEditingEmployeeId] = useState<string | null>(null);
     const [isBranchModalOpen, setIsBranchModalOpen] = useState(false);
@@ -121,6 +125,31 @@ export default function SettingsPage() {
             showError("خطأ", "فشل حفظ إعدادات Google Sheets");
         } finally {
             setIsSavingGoogle(false);
+        }
+    };
+
+    const handleTestGoogle = async () => {
+        setIsTestingGoogle(true);
+        setSheetTest(null);
+        try {
+            const res = await testGoogleSheetsConnection(webhookUrl);
+            setSheetTest(res.success
+                ? { ok: true, text: `الاتصال يعمل${res.spreadsheet ? ` — الشيت: ${res.spreadsheet}` : ""}. احفظ الإعدادات لتبدأ المزامنة.` }
+                : { ok: false, text: res.error || "فشل الاختبار" });
+        } catch {
+            setSheetTest({ ok: false, text: "تعذّر تنفيذ الاختبار. جرّب مرة ثانية." });
+        } finally {
+            setIsTestingGoogle(false);
+        }
+    };
+
+    const copySheetScript = async () => {
+        try {
+            await navigator.clipboard.writeText(SHEETS_APPS_SCRIPT);
+            setScriptCopied(true);
+            setTimeout(() => setScriptCopied(false), 2500);
+        } catch {
+            showError("تعذّر النسخ", "انسخ السكريبت يدوياً من مربع النص.");
         }
     };
 
@@ -442,12 +471,41 @@ export default function SettingsPage() {
                             <input 
                                 type="text" 
                                 value={webhookUrl}
-                                onChange={e => setWebhookUrl(e.target.value)}
+                                onChange={e => { setWebhookUrl(e.target.value); setSheetTest(null); }}
                                 placeholder="https://script.google.com/macros/s/.../exec"
                                 className="input-field text-left"
                                 dir="ltr"
                             />
                         </div>
+                        {sheetTest && (
+                            <p className={`text-sm rounded-xl px-3 py-2 border ${sheetTest.ok ? "text-emerald-400 border-emerald-500/30 bg-emerald-500/10" : "text-rose-400 border-rose-500/30 bg-rose-500/10"}`}>
+                                {sheetTest.text}
+                            </p>
+                        )}
+                        <details className="rounded-xl border border-border bg-muted/20 p-3 text-sm">
+                            <summary className="cursor-pointer font-bold text-foreground">طريقة الربط (مرة واحدة)</summary>
+                            <ol className="list-decimal pr-5 mt-3 space-y-1.5 text-muted-foreground leading-relaxed">
+                                <li>افتح الشيت في Google Sheets، ثم Extensions ← Apps Script.</li>
+                                <li>امسح الموجود والصق سكريبت النظام (زر النسخ تحت)، ثم احفظ.</li>
+                                <li>Deploy ← New deployment ← النوع Web app، و Execute as: Me، و Who has access: Anyone، ثم Deploy ووافق على الصلاحيات.</li>
+                                <li>انسخ رابط Web app (ينتهي بـ /exec) والصقه في الخانة فوق.</li>
+                                <li>اضغط «اختبار الاتصال»، وإذا نجح فعّل المزامنة واحفظ.</li>
+                            </ol>
+                            <p className="mt-2 text-xs text-muted-foreground">كل طلب يُكتب في صف واحد بورقة «أوامر العمل»، وتعديل الطلب يحدّث صفه نفسه.</p>
+                            <button type="button" onClick={copySheetScript}
+                                className="mt-3 px-4 py-2 rounded-xl border border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/10 font-bold">
+                                {scriptCopied ? "تم النسخ ✓" : "نسخ سكريبت الشيت"}
+                            </button>
+                        </details>
+                        <button
+                            onClick={handleTestGoogle}
+                            disabled={isTestingGoogle || !isAdmin || !webhookUrl.trim()}
+                            title={isAdmin ? undefined : "متاح للمالك أو مدير النظام فقط"}
+                            className="w-full py-2.5 rounded-xl border border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/10 transition flex items-center justify-center gap-2 font-bold disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                            {isTestingGoogle ? <Loader2 className="animate-spin" size={18} /> : null}
+                            اختبار الاتصال
+                        </button>
                         <button 
                             onClick={handleSaveGoogleSettings}
                             disabled={isSavingGoogle || !isAdmin}

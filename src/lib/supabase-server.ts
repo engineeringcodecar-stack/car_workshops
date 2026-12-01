@@ -195,3 +195,14 @@ export async function requireUserManager(): Promise<UserManagerGuardResult> {
         scopeBranch: isAdmin ? null : caller.branchId,
     };
 }
+
+/**
+ * Settings the browser may not read (RLS hides them from staff), read with the service key.
+ * Only for server code that has already checked who is calling.
+ */
+export async function readProtectedSettings(keys: string[]): Promise<Record<string, string>> {
+    const admin = createSupabaseAdminClient();
+    if (!admin) return {};
+    const { data } = await admin.from("workshop_settings").select("setting_key, setting_value").in("setting_key", keys);
+    return Object.fromEntries((data || []).map((s) => [s.setting_key, s.setting_value ?? ""]));
+}
