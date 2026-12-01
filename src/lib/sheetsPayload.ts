@@ -16,6 +16,8 @@ export function buildSheetsRow(r: any) {
 
     const services   = payload?.services  || {};
     const bookletObj = payload?.booklet   || {};
+    const customLabels: string[] = (Array.isArray(payload?.customServices) ? payload.customServices : [])
+        .map((c: any) => String(c?.label || '').trim()).filter(Boolean);
 
     const isSale = r.order_type === 'sale' || payload?.is_sale === true;
     let saleOilType = "", saleOilVisc = "", saleOilLiters = "", saleExtra = "";
@@ -123,6 +125,11 @@ export function buildSheetsRow(r: any) {
         client_name: isSale ? (payload?.customerName || "عميل نقدي") : (client?.name  || "—"),
         client_phone: isSale ? (payload?.customerPhone || "—") : (client?.phone || "—"),
         car: dbCar,
+        car_make: isSale ? (payload?.carMake || "") : (vehicle?.make || ""),
+        car_model: isSale ? (payload?.carModel || "") : (vehicle?.model || ""),
+        oil_type: ((isSale ? saleOilType : oilType) || "").trim(),
+        oil_viscosity: ((isSale ? saleOilVisc : oilVisc) || "").trim(),
+        extra_services: isSale ? saleExtra : customLabels.join("، "),
         date: createdYmd,
         service_type: serviceType,
         oil_type_viscosity: dbOilTypeVisc,
