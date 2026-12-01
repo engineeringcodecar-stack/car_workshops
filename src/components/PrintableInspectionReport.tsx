@@ -342,7 +342,7 @@ export const PrintableInspectionReport = forwardRef<HTMLDivElement, PrintableIns
                             <div style={{ fontSize: '18px', fontWeight: 900, letterSpacing: '1px' }}>
                                 هندسة <span style={{ color: '#f87171' }}>السيارات</span>
                             </div>
-                            <div style={{ fontSize: '9px', color: '#94a3b8', marginTop: '1px' }}>Car Engineering Center</div>
+                            <div style={{ fontSize: '9px', color: '#94a3b8', marginTop: '1px' }}>مركز هندسة السيارات</div>
                         </div>
                     </div>
                     <div style={{ textAlign: 'left' }}>

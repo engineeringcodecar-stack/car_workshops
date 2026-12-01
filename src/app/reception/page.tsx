@@ -511,7 +511,7 @@ function ReceptionContainer() {
                         if (o.branch_id) setSelectedBranchId(o.branch_id);
                         router.push(`/reception?edit=${o.id}`);
                     }}
-                    className={`${btn} bg-rose-600/10 text-rose-400 border-rose-500/20 hover:bg-rose-600 hover:text-white`}
+                    className={`${btn} ms-3 bg-rose-600/10 text-rose-400 border-rose-500/20 hover:bg-rose-600 hover:text-white`}
                     title="تعديل أمر العمل"
                 >
                     <Edit2 size={16} />
@@ -527,7 +527,7 @@ function ReceptionContainer() {
                 )}
                 <button
                     onClick={() => handleDeleteOrder(o.id, o.report_number)}
-                    className={`${btn} bg-rose-600/10 text-rose-400 border-rose-500/20 hover:bg-rose-600 hover:text-white`}
+                    className={`${btn} ms-3 bg-rose-600/10 text-rose-400 border-rose-500/20 hover:bg-rose-600 hover:text-white`}
                     title="حذف أمر العمل"
                 >
                     <Trash2 size={16} />

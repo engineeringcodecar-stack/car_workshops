@@ -149,7 +149,7 @@ export default function EmployeeFormModal({ employee, branches, onClose, onSaved
                         </div>
                         <div>
                             <label className={labelCls}>الرقم الوظيفي <span className="text-rose-500">*</span></label>
-                            <input required value={form.employee_code} onChange={e => set("employee_code", e.target.value)} className={`${inputCls} font-mono`} placeholder="من سجل الموظفين" dir="ltr" />
+                            <input required value={form.employee_code} onChange={e => set("employee_code", e.target.value)} className={`${inputCls} font-mono placeholder:font-sans`} placeholder="من سجل الموظفين" dir="ltr" />
                         </div>
                         <div>
                             <label className={labelCls}>الاختصاص / المسمى الوظيفي</label>
@@ -164,7 +164,7 @@ export default function EmployeeFormModal({ employee, branches, onClose, onSaved
                         </div>
                         <div>
                             <label className={labelCls}>رقم الهاتف</label>
-                            <input value={form.phone} onChange={e => set("phone", e.target.value)} type="tel" className={`${inputCls} font-mono`} placeholder="رقم الهاتف" dir="ltr" />
+                            <input value={form.phone} onChange={e => set("phone", e.target.value)} type="tel" className={`${inputCls} font-mono placeholder:font-sans`} placeholder="رقم الهاتف" dir="ltr" />
                         </div>
                         <div>
                             <label className={labelCls}>تاريخ المباشرة</label>
@@ -187,11 +187,11 @@ export default function EmployeeFormModal({ employee, branches, onClose, onSaved
                         </div>
                         <div>
                             <label className={labelCls}>قيمة الأجر (د.ع) — {form.wage_type === "hourly" ? "لكل ساعة" : "لكل يوم"}</label>
-                            <input value={form.wage_rate} onChange={e => set("wage_rate", e.target.value)} type="number" min="0" step="any" className={`${inputCls} font-mono`} placeholder="0" dir="ltr" />
+                            <input value={form.wage_rate} onChange={e => set("wage_rate", e.target.value)} type="number" min="0" step="any" className={`${inputCls} font-mono placeholder:font-sans`} placeholder="المبلغ" dir="ltr" />
                         </div>
                         <div>
                             <label className={labelCls}>الساعات الشهرية المطلوبة <span className="text-rose-500">*</span></label>
-                            <input value={form.required_monthly_hours} onChange={e => set("required_monthly_hours", e.target.value)} type="number" min="0" step="any" className={`${inputCls} font-mono`} placeholder="عدد الساعات بالشهر" dir="ltr" />
+                            <input value={form.required_monthly_hours} onChange={e => set("required_monthly_hours", e.target.value)} type="number" min="0" step="any" className={`${inputCls} font-mono placeholder:font-sans`} placeholder="عدد الساعات بالشهر" dir="ltr" />
                         </div>
                     </div>
 

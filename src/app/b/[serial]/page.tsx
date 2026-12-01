@@ -543,7 +543,7 @@ export default function PublicBookletPage() {
                                             </div>
                                         </div>
                                         <p className="text-base font-bold text-emerald-500 bg-emerald-500/10 px-4 py-1.5 rounded-xl border border-emerald-500/20" dir="ltr">
-                                            {report.total_price ? report.total_price.toLocaleString() : 0} <span className="text-[10px]">IQD</span>
+                                            {report.total_price ? report.total_price.toLocaleString() : 0} <span className="text-[10px]">د.ع</span>
                                         </p>
                                     </div>
 

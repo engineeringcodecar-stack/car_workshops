@@ -1,5 +1,7 @@
 "use client";
 
+import { normalizeRoute } from "@/lib/driverRoutes";
+import { carsCount } from "@/lib/format";
 import { useBranchFilter } from "@/lib/useBranchFilter";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { useAuth } from "@/lib/AuthProvider";
@@ -191,7 +193,7 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
             .limit(ROUTE_SCAN_LIMIT);
         const pairs: { vehicle_id: string; route: string }[] = [];
         (data || []).forEach((r: any) => {
-            const route = String(r.route || '').trim();
+            const route = normalizeRoute(String(r.route || ''));
             if (r.vehicle_id && route) pairs.push({ vehicle_id: r.vehicle_id, route });
         });
         routePairsCache.current = { key: refreshTrigger, pairs };
@@ -974,7 +976,7 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                 car_model: isSale ? "—" : (vehicle?.model || "—"),
                 plate: isSale ? "—" : (vehicle?.plate_number || "—"),
                 booklet_serial: vehicle?.booklet_serial || "—",
-                created_at: new Date(r.created_at).toLocaleDateString("en-US"),
+                created_at: new Date(r.created_at).toLocaleDateString("en-GB"),
                 shift_name: shiftName || "—",
                 receptionist_name: receptionistName || "—",
                 supervisor_name: supervisorName || "—",
@@ -1737,7 +1739,7 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                                                 <div className="bg-gradient-to-br from-rose-500/5 to-rose-600/5 border border-rose-500/10 p-4 rounded-2xl flex flex-col justify-center items-center text-center">
                                                     <Car className="text-rose-400 mb-1.5" size={22} />
                                                     <span className="text-[11px] text-muted-foreground font-medium">المركبات المسجلة</span>
-                                                    <span className="text-base font-black mt-1">{selectedProfile.vehicles.length} سيارات</span>
+                                                    <span className="text-base font-black mt-1">{carsCount(selectedProfile.vehicles.length)}</span>
                                                 </div>
                                                 <div className="bg-gradient-to-br from-blue-500/5 to-blue-600/5 border border-blue-500/10 p-4 rounded-2xl flex flex-col justify-center items-center text-center">
                                                     <Wrench className="text-blue-400 mb-1.5" size={22} />
@@ -1748,7 +1750,7 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                                                     <Download className="text-emerald-400 mb-1.5" size={22} />
                                                     <span className="text-[11px] text-muted-foreground font-medium">إجمالي المبالغ المدفوعة</span>
                                                     <span className="text-base font-black mt-1 text-emerald-400 font-mono" dir="ltr">
-                                                        {selectedProfile.allReports.reduce((acc, r) => acc + paidOf(r), 0).toLocaleString()} <span className="text-[10px] font-sans">IQD</span>
+                                                        {selectedProfile.allReports.reduce((acc, r) => acc + paidOf(r), 0).toLocaleString()} <span className="text-[10px] font-sans">د.ع</span>
                                                     </span>
                                                 </div>
                                                 {(() => {
@@ -2082,7 +2084,7 @@ function VisitDetailsView({ report, isOwnerOrAdmin, onDeleteReport, onReopenRepo
 
                 <div className="flex flex-wrap items-center justify-end gap-2">
                     <p className="h-9 flex items-center text-sm font-bold text-emerald-500 bg-emerald-500/10 px-3 rounded-lg border border-emerald-500/20" dir="ltr">
-                        {report.total_price ? report.total_price.toLocaleString() : 0} <span className="text-[10px] mr-1">IQD</span>
+                        {report.total_price ? report.total_price.toLocaleString() : 0} <span className="text-[10px] mr-1">د.ع</span>
                     </p>
                     {(report.status === "completed" || report.status === "تم الانتهاء") && (
                         <button onClick={() => onReopenReport(report.id, report.report_number)} className="h-9 px-3 flex items-center gap-1.5 bg-amber-500/10 hover:bg-amber-500 hover:text-white rounded-lg text-amber-500 font-bold text-xs transition-colors border border-amber-500/30" title="إرجاع السيارة للعمل">
@@ -2101,7 +2103,7 @@ function VisitDetailsView({ report, isOwnerOrAdmin, onDeleteReport, onReopenRepo
                         <FileText size={15}/>
                     </button>
                     {isOwnerOrAdmin && (
-                        <button onClick={() => onDeleteReport(report.id, report.report_number)} className="h-9 w-9 flex items-center justify-center bg-muted hover:bg-rose-600 hover:text-white rounded-lg text-muted-foreground transition-colors border border-border" title="حذف الفاتورة">
+                        <button onClick={() => onDeleteReport(report.id, report.report_number)} className="ms-3 h-9 w-9 flex items-center justify-center bg-muted hover:bg-rose-600 hover:text-white rounded-lg text-rose-400 transition-colors border border-rose-500/30" title="حذف الفاتورة">
                             <Trash2 size={15}/>
                         </button>
                     )}

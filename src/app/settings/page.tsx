@@ -644,8 +644,8 @@ export default function SettingsPage() {
                                                     <button onClick={() => handleEditUserClick(emp)} className="text-blue-500 hover:bg-blue-500/10 p-1.5 rounded transition-colors text-xs font-bold border border-blue-500/20">تعديل</button>
                                                 )}
                                                 <a href={`/employees/${emp.id}`} className="text-cyan-400 hover:bg-cyan-500/10 p-1.5 rounded transition-colors text-xs font-bold border border-cyan-500/20">الملف</a>
-                                                {canManage(emp) && emp.id !== employeeId && (
-                                                    <button onClick={() => handleDeleteUser(emp.auth_id, emp.name, emp.role)} className="text-rose-500 hover:bg-rose-500/10 p-1.5 rounded transition-colors text-xs font-bold border border-rose-500/20">حذف</button>
+                                                {canManage(emp) && emp.id !== employeeId && emp.role !== 'Owner' && (
+                                                    <button onClick={() => handleDeleteUser(emp.auth_id, emp.name, emp.role)} className="ms-4 text-rose-500 hover:bg-rose-500/10 p-1.5 rounded transition-colors text-xs font-bold border border-rose-500/20" title="أرشفة الحساب وإيقاف دخوله">حذف</button>
                                                 )}
                                                 {!canManage(emp) && (
                                                     <span className="text-xs text-muted-foreground italic px-1">محمي</span>

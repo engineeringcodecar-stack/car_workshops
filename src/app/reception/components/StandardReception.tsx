@@ -1,5 +1,6 @@
 "use client";
 
+import { ROUTE_CITIES, ROUTE_SEP, routeCities, normalizeRoute } from "@/lib/driverRoutes";
 import { useUnsavedGuard, useScrollTopOn } from "@/lib/useUnsavedGuard";
 import { useState, useEffect, useMemo, useRef } from "react";
 import StockMaterials, { isStockLine } from "./StockMaterials";
@@ -1282,7 +1283,7 @@ export default function StandardReception({
                 receptionistName: receptionistNameToSave,
                 futureOdometer: futureOdometer || "",
                 tireSize: parseTireSize(tireSize),
-                driverRoute: driverRoute.trim(),
+                driverRoute: normalizeRoute(driverRoute),
             };
 
             const finalBranchId = selectedBranchId || branchId;
@@ -1505,7 +1506,19 @@ export default function StandardReception({
                             {isGarageBranch && (
                                 <div className="space-y-2">
                                     <label className="text-sm font-medium text-muted-foreground">خط السائق</label>
-                                    <input type="text" placeholder="مثال: بصرة - بغداد - ناصرية" className="input-field" value={driverRoute} onChange={e => setDriverRoute(e.target.value)} />
+                                    {/* Cities from a fixed list, so one line is always written the same way. */}
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        {routeCities(driverRoute).map((city, i, all) => (
+                                            <span key={`${city}-${i}`} className="inline-flex items-center gap-1 rounded-full border border-rose-500/30 bg-rose-500/10 text-rose-300 text-sm font-bold px-3 py-1">
+                                                {city}
+                                                <button type="button" aria-label={`حذف ${city}`} onClick={() => setDriverRoute(all.filter((_, j) => j !== i).join(ROUTE_SEP))} className="text-rose-300/70 hover:text-rose-200">×</button>
+                                            </span>
+                                        ))}
+                                        <select className="input-field w-auto" value="" onChange={e => { const c = e.target.value; if (c) setDriverRoute([...routeCities(driverRoute), c].join(ROUTE_SEP)); }}>
+                                            <option value="">{driverRoute.trim() ? "+ مدينة بعدها" : "اختر مدن الخط بالترتيب"}</option>
+                                            {ROUTE_CITIES.map(c => <option key={c} value={c}>{c}</option>)}
+                                        </select>
+                                    </div>
                                 </div>
                             )}
                             {branches.length > 0 && (employeeRole === 'Owner' || employeeRole === 'Admin' || !employeeBranchId) && (

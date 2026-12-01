@@ -58,3 +58,11 @@ export function withCommasDecimal(value: string | number | null | undefined): st
     const intFmt = intPart === "" ? "0" : Number(intPart).toLocaleString("en-US");
     return decPart === null ? intFmt : `${intFmt}.${decPart}`;
 }
+
+/** Arabic count of cars: «سيارة واحدة»، «سيارتان»، «3 سيارات»، «11 سيارة». */
+export function carsCount(n: number, word: "سيارة" | "مركبة" = "سيارة"): string {
+    const [one, two, few] = word === "سيارة" ? ["سيارة واحدة", "سيارتان", "سيارات"] : ["مركبة واحدة", "مركبتان", "مركبات"];
+    if (n === 1) return one;
+    if (n === 2) return two;
+    return n >= 3 && n <= 10 ? `${n} ${few}` : `${n.toLocaleString("en-US")} ${word}`;
+}
