@@ -4,6 +4,7 @@
 // the account that did it. Written by database triggers only (20261131_audit_log.sql) and read
 // through audit_log_list / audit_log_actors, which decide who sees what (Owner/Admin: all,
 // branch manager: their branch) and blank purchase prices for those not allowed to see them.
+import { useBranchFilter } from "@/lib/useBranchFilter";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
@@ -162,7 +163,8 @@ export default function OversightPage() {
     const [actor, setActor] = useState("");
     const [action, setAction] = useState("");
     const [table, setTable] = useState("");
-    const [branch, setBranch] = useState("");
+    const [branchPick, setBranch] = useBranchFilter(); // the sidebar's branch
+    const branch = isAdmin ? branchPick : "";
     const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
     const [actors, setActors] = useState<Actor[]>([]);
     const [entries, setEntries] = useState<Entry[]>([]);

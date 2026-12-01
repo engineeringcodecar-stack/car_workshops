@@ -1,5 +1,6 @@
 "use client";
 
+import { useBranchFilter } from "@/lib/useBranchFilter";
 import { type ChangeEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 import { Download, FileUp, Loader2, Package, RefreshCw, Search, ShieldAlert, Upload } from "lucide-react";
@@ -177,7 +178,7 @@ export default function InventoryPage() {
     const isAuthorized = isAdmin || !!allowedPages?.includes("inventory");
     const [branches, setBranches] = useState<Branch[]>([]);
     const [items, setItems] = useState<InventoryRow[]>([]);
-    const [selectedBranch, setSelectedBranch] = useState("");
+    const [selectedBranch, setSelectedBranch] = useBranchFilter(); // the sidebar's branch
     const [loading, setLoading] = useState(true);
     const [search, setSearch] = useState("");
     const [onlyLow, setOnlyLow] = useState(false);

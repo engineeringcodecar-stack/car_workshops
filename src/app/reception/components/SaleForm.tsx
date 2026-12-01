@@ -1,5 +1,6 @@
 "use client";
 
+import { useUnsavedGuard } from "@/lib/useUnsavedGuard";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
@@ -70,6 +71,7 @@ export default function SaleForm({
     const [discount, setDiscount] = useState("");
     const [loading, setLoading] = useState(false);
     const [done, setDone] = useState<{ id: string; number: number | null } | null>(null);
+    const mayLeave = useUnsavedGuard(!done && (!!customerName.trim() || products.some(p => p.name.trim() || p.price)));
 
     const branchName = branches.find((b) => b.id === (selectedBranchId || employeeBranchId))?.name || "";
 
@@ -349,7 +351,7 @@ export default function SaleForm({
             {/* Header */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="flex items-center gap-4">
-                    <button onClick={onClose} className="p-2 bg-muted hover:bg-rose-500 hover:text-white rounded-xl transition-colors border border-border" title="رجوع إلى السجل">
+                    <button onClick={async () => { if (await mayLeave()) onClose(); }} className="p-2 bg-muted hover:bg-rose-500 hover:text-white rounded-xl transition-colors border border-border" title="رجوع إلى السجل">
                         <ArrowRight size={24} />
                     </button>
                     <div>

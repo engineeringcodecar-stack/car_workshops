@@ -36,6 +36,7 @@ export default function MyTasksPage() {
     const complete = async (task: Task) => {
         setBusy(task.id);
         const { error } = await (supabase as any).from("employee_tasks").update({ status: "مكتملة", completed_at: new Date().toISOString() }).eq("id", task.id);
+        if (!error) window.dispatchEvent(new Event("tasks-changed")); // the badge on «مهامي»
         setBusy(null);
         if (error) return showError("تعذر تحديث المهمة", String(error.message || error));
         showSuccess("أحسنت", "تم تسجيل إنجاز المهمة.");

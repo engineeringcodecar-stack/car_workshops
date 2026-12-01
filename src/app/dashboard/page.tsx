@@ -4,7 +4,7 @@ import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { useAuth } from "@/lib/AuthProvider";
 import {
     Wrench, Car, CheckCircle2, Activity, FileText,
-    Search, Bell, Settings, Calendar, Plus, User,
+    Bell, Plus,
     TrendingUp, Clock, Loader2, ShoppingCart
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -23,7 +23,6 @@ import {
     Pie,
     Cell
 } from "recharts";
-import NotificationBell from "@/components/NotificationBell";
 
 type WorkOrder = {
     id: string;
@@ -40,7 +39,7 @@ type WorkOrder = {
 
 export default function Home() {
     const { t } = useLanguage();
-    const { employeeName, employeeRole, employeeBranchId, permissionDashboard, loading: authLoading } = useAuth();
+    const { employeeRole, employeeBranchId, permissionDashboard, loading: authLoading } = useAuth();
 
     const [stats, setStats] = useState({
         today: 0,
@@ -309,35 +308,6 @@ export default function Home() {
     return (
         <div className="min-h-screen pb-24 font-ibm bg-gradient-to-br from-[var(--color-background)] to-[var(--color-background)]" dir="rtl">
 
-            {/* 1. Header Navigation */}
-            <div className="sticky top-0 z-30 bg-card/80 backdrop-blur-xl border-b border-border px-6 py-4 flex items-center justify-between">
-                <div className="flex-1 max-w-md hidden md:flex items-center relative">
-                    <Search className="absolute right-4 text-muted-foreground" size={18} />
-                    <input
-                        type="text"
-                        placeholder="ابحث في النظام عن فاتورة أو سيارة..."
-                        className="w-full bg-card border border-border rounded-xl py-2.5 pr-11 pl-4 text-foreground placeholder-slate-500 focus:outline-none focus:border-rose-500/50 transition-colors"
-                    />
-                </div>
-
-                <div className="flex items-center gap-4 ms-auto">
-                    <NotificationBell direction="down" align="left" />
-                    <Link href="/settings" className="p-2.5 bg-card border-border hover:bg-muted rounded-xl border border-border transition-colors text-muted-foreground flex items-center justify-center">
-                        <Settings size={20} />
-                    </Link>
-                    <div className="h-8 w-[1px] bg-muted mx-2 hidden sm:block"></div>
-                    <div className="flex items-center gap-3">
-                        <div className="text-right hidden sm:block">
-                            <p className="text-sm font-bold text-foreground leading-tight">{employeeName || "المستخدم الحالي"}</p>
-                            <p className="text-xs text-rose-400">{employeeRole || "تحميل..."}</p>
-                        </div>
-                        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-rose-600 to-rose-900 border border-rose-500/30 flex items-center justify-center overflow-hidden shadow-lg shadow-rose-500/20">
-                            <User className="text-foreground" size={20} />
-                        </div>
-                    </div>
-                </div>
-            </div>
-
             <div className="p-6 md:p-8 space-y-8 max-w-[1600px] mx-auto animate-fade-in">
 
                 {/* 2. Page Title & Actions */}
@@ -350,15 +320,11 @@ export default function Home() {
                     </div>
 
                     <div className="flex items-center gap-3">
-                        <button className="px-5 py-2.5 bg-card border-border hover:bg-muted text-foreground rounded-xl border border-border transition-all font-medium flex items-center gap-2 shadow-sm">
-                            <Calendar size={18} className="text-muted-foreground" />
-                            حجز موعد
-                        </button>
-                        <Link href="/reception" className="px-5 py-2.5 bg-gradient-to-r from-rose-600 to-rose-500 hover:from-rose-500 hover:to-rose-400 text-foreground rounded-xl transition-all font-medium flex items-center gap-2 shadow-lg shadow-rose-500/25 border border-rose-500/50">
+                        <Link href="/reception?new=1" className="px-5 py-2.5 bg-gradient-to-r from-rose-600 to-rose-500 hover:from-rose-500 hover:to-rose-400 text-foreground rounded-xl transition-all font-medium flex items-center gap-2 whitespace-nowrap shadow-lg shadow-rose-500/25 border border-rose-500/50">
                             <Plus size={18} />
-                            أمر صيانة جديد
+                            أمر عمل جديد
                         </Link>
-                        <Link href="/reception?sale=1" className="px-5 py-2.5 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 text-foreground rounded-xl transition-all font-medium flex items-center gap-2 shadow-lg shadow-emerald-500/25 border border-emerald-500/50">
+                        <Link href="/reception?sale=1" className="px-5 py-2.5 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 text-foreground rounded-xl transition-all font-medium flex items-center gap-2 whitespace-nowrap shadow-lg shadow-emerald-500/25 border border-emerald-500/50">
                             <ShoppingCart size={18} />
                             بيع منتج
                         </Link>

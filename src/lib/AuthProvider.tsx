@@ -122,7 +122,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const fetchRoleOnce = async (userId: string, attempt: number, last = false): Promise<UserRole | null | "retry"> => {
         try {
-            setDebugMsg(`جلب صلاحيات المستخدم: ${userId}`);
+            setDebugMsg("جلب صلاحيات المستخدم...");
             
             // Protect against Supabase indefinite hangs (token refresh deadlock)
             const controller = new AbortController();
@@ -147,11 +147,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             }
 
             if (!data || data.length === 0) {
-                setDebugError(`fetchRole: no employee record for auth_id: ${userId}`);
+                setDebugError("fetchRole: no employee record for this account");
                 return null;
             }
 
-            setDebugMsg(`تم تحديد الصلاحية: ${data[0].role}`);
+            setDebugMsg("تم تحديد الصلاحية");
             
             // Set name manually inside fetch since we have the data
             setEmployeeName(data[0].name);
@@ -187,12 +187,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             setPermissionEmployees(data[0].permission_employees);
             // Keep sign-in functional before the inventory permission migration is applied.
             // A missing column safely means that no price access has been granted.
-            try {
-                const { data: pricePermission } = await (supabase as any).from("employees").select("permission_inventory_prices").eq("id", data[0].id).maybeSingle();
-                setPermissionInventoryPrices(!!pricePermission?.permission_inventory_prices);
-            } catch {
-                setPermissionInventoryPrices(false);
-            }
+            // Read in the background: the app does not wait for it to open.
+            Promise.resolve((supabase as any).from("employees").select("permission_inventory_prices").eq("id", data[0].id).maybeSingle())
+                .then(({ data: pricePermission }: { data: { permission_inventory_prices?: boolean } | null }) => setPermissionInventoryPrices(!!pricePermission?.permission_inventory_prices))
+                .catch(() => setPermissionInventoryPrices(false));
             const rawPages = (data[0] as any).allowed_pages;
             setAllowedPages(Array.isArray(rawPages) ? rawPages.filter((k: any) => typeof k === "string") : null);
 
@@ -237,7 +235,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const init = async () => {
             for (let attempt = 0; attempt < 3; attempt++) {
                 try {
-                    setDebugMsg(attempt === 0 ? "طلب جلسة Supabase..." : `إعادة محاولة الاتصال (${attempt})...`);
+                    setDebugMsg(attempt === 0 ? "التحقق من تسجيل الدخول..." : `إعادة محاولة الاتصال (${attempt})...`);
                     const { data: { session }, error } = await supabase.auth.getSession();
 
                     if (error) {
@@ -422,10 +420,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                                 <RefreshCw className="text-rose-400" size={28} />
                             </div>
                             <div className="text-center">
-                                <p className="text-rose-500 font-bold mb-2">حدث خطأ أثناء الاتصال</p>
-                                <div className="bg-muted/80 border border-border p-4 rounded-xl text-left text-xs text-muted-foreground font-mono mb-6 overflow-auto max-h-40 break-words">
-                                    {debugError}
-                                </div>
+                                <p className="text-rose-500 font-bold mb-2">{debugError.includes("no employee record") ? "هذا الحساب غير مربوط بموظف" : "تعذّر الاتصال بالنظام"}</p>
+                                <p className="text-muted-foreground text-sm mb-4">{debugError.includes("no employee record") ? "راجع الإدارة لربط حسابك بملف موظف." : "تحقق من الإنترنت ثم اضغط تحديث الصفحة."}</p>
+                                <details className="mb-6 text-right">
+                                    <summary className="text-xs text-muted-foreground cursor-pointer">تفاصيل للدعم الفني</summary>
+                                    <div dir="ltr" className="mt-2 bg-muted/80 border border-border p-3 rounded-xl text-left text-xs text-muted-foreground font-mono overflow-auto max-h-40 break-words">{debugError}</div>
+                                </details>
                                 <button
                                     onClick={handleEmergencyReset}
                                     className="px-6 py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-bold rounded-xl transition-colors flex items-center gap-2 mx-auto"
@@ -442,10 +442,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                             </div>
                             <div className="text-center">
                                 <p className="text-foreground font-bold mb-1">استغرق التحميل وقتاً طويلاً</p>
-                                <p className="text-muted-foreground text-sm mb-4">النظام عالق في المرحلة التالية:</p>
-                                <div className="bg-muted/80 border border-border py-2 px-4 rounded-lg text-emerald-400 font-mono text-sm mb-6 inline-block">
-                                    {debugMsg}
-                                </div>
+                                <p className="text-muted-foreground text-sm mb-6">تحقق من الإنترنت ثم حدّث الصفحة. (آخر خطوة: {debugMsg})</p>
                                 <button
                                     onClick={handleEmergencyReset}
                                     className="px-6 py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-bold rounded-xl transition-colors flex items-center gap-2 mx-auto"
@@ -457,12 +454,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                         </>
                     ) : (
                         <>
-                            <Loader2 className="animate-spin text-emerald-500 w-12 h-12" />
-                            <div className="text-center space-y-2">
-                                <p className="text-foreground font-bold">جاري تشغيل النظام...</p>
-                                <p className="text-emerald-500 text-sm font-mono bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-500/20">
-                                    {debugMsg}
-                                </p>
+                            <Loader2 className="animate-spin text-rose-500 w-10 h-10" />
+                            <div className="text-center space-y-1">
+                                <p className="text-foreground font-bold">هندسة السيارات</p>
+                                <p className="text-muted-foreground text-sm">{debugMsg || "جاري التحميل..."}</p>
                             </div>
                         </>
                     )}

@@ -1,5 +1,6 @@
 "use client";
 
+import { useUnsavedGuard, useScrollTopOn } from "@/lib/useUnsavedGuard";
 import { useState, useEffect, useMemo, useRef } from "react";
 import StockMaterials, { isStockLine } from "./StockMaterials";
 import { useBranchStock, stockHits, linkStock, unlinkIfRenamed, hasStockLink, withPackField, StockHitList, PackSelect, type StockLink } from "./serviceStock";
@@ -607,6 +608,10 @@ export default function StandardReception({
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [createdWorkOrderId, setCreatedWorkOrderId] = useState<string | null>(null);
+    // Leaving with typed data asks first; each step opens at the top of the page.
+    const formDirty = !createdWorkOrderId && (!!editReportId || step > 1 || !!(name.trim() || phone.trim() || make.trim() || plateNumber.trim()));
+    const mayLeave = useUnsavedGuard(formDirty);
+    useScrollTopOn(step);
     const [reportNumber, setReportNumber] = useState<number | null>(null);
 
     const isSectorBranch = branches.find(b => b.id === selectedBranchId)?.name === 'القطاع' || branches.find(b => b.id === selectedBranchId)?.name === 'فرع القطاع';
@@ -708,12 +713,13 @@ export default function StandardReception({
         if (!editId) return;
         const loadReport = async () => {
             const { data } = await supabase.from('inspection_reports')
-                .select(`id, status, notes, total_price, odometer_reading, odometer_unit, order_type, selected_services, branch_id, bay_number, receptionist_id, contract_id,
+                .select(`id, report_number, status, notes, total_price, odometer_reading, odometer_unit, order_type, selected_services, branch_id, bay_number, receptionist_id, contract_id,
                          vehicles(id, make, model, engine_size, plate_number, booklet_serial, clients(id, name, phone))`)
                 .eq('id', editId).single();
 
             if (data) {
                 setEditReportId(data.id);
+                setReportNumber((data as { report_number?: number | null }).report_number ?? null);
                 setIsSale((data as { order_type?: string }).order_type === 'sale');
                 setContractId((data as { contract_id?: string | null }).contract_id || "");
                 const vehicle = Array.isArray(data.vehicles) ? data.vehicles[0] : data.vehicles;
@@ -1435,15 +1441,17 @@ export default function StandardReception({
             {/* Header */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="flex items-center gap-4">
-                    <button onClick={() => { if (step > 1) setStep((step - 1) as Step); else onClose(); }} className="p-2 bg-muted hover:bg-rose-500 hover:text-white rounded-xl transition-colors border border-border" title={step > 1 ? "رجوع خطوة واحدة" : "رجوع إلى قائمة أوامر العمل"}>
+                    <button onClick={async () => { if (step > 1) setStep((step - 1) as Step); else if (await mayLeave()) onClose(); }} className="p-2 bg-muted hover:bg-rose-500 hover:text-white rounded-xl transition-colors border border-border" title={step > 1 ? "رجوع خطوة واحدة" : "رجوع إلى قائمة أوامر العمل"}>
                         <ArrowRight size={24} />
                     </button>
                     <div>
                         <h1 className="text-3xl font-display font-bold text-foreground mb-2 flex items-center gap-3">
                             <FileText className="text-rose-500" size={32} />
-                            {isSale ? "بيع منتج — هندسة السيارات" : "أمر عمل جديد — هندسة السيارات"}
+                            {editReportId
+                                ? `${isSale ? "تعديل بيع" : "تعديل أمر العمل"}${reportNumber ? ` #${reportNumber}` : ""}`
+                                : isSale ? "بيع منتج" : "أمر عمل جديد"}
                         </h1>
-                        <p className="text-muted-foreground">{isSale ? "بيع منتج مباشر للعميل (بدون اسم فني)" : "إنشاء بطاقة عمل مفصّلة مطابقة للنموذج الرسمي للورشة"}</p>
+                        <p className="text-muted-foreground">{editReportId ? "عدّل البيانات ثم احفظ — لن يتغيّر شيء قبل الحفظ." : isSale ? "بيع منتج مباشر للعميل (بدون اسم فني)" : "إنشاء بطاقة عمل مفصّلة مطابقة للنموذج الرسمي للورشة"}</p>
                     </div>
                 </div>
                 <div className="flex items-center gap-2 bg-background/40 p-2 rounded-xl border border-border">

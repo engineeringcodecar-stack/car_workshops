@@ -1,5 +1,6 @@
 "use client";
 
+import { useBranchFilter } from "@/lib/useBranchFilter";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
@@ -35,7 +36,7 @@ export default function WorkOrdersListPage() {
     // "" is a real choice here — it means كل الفروع. `branchReady` tells the two apart
     // from "we haven't resolved the branch list yet", which is why the fetch waits on
     // the flag instead of on the id being truthy.
-    const [selectedBranchId, setSelectedBranchId] = useState("");
+    const [selectedBranchId, setSelectedBranchId] = useBranchFilter(); // the sidebar's branch
     const [branchReady, setBranchReady] = useState(false);
     const [searchTerm, setSearchTerm] = useState("");
     // Debounce timer for the realtime refetch — bursts of events collapse into one silent refresh.
@@ -73,7 +74,6 @@ export default function WorkOrdersListPage() {
                 // Start on the branch the sidebar has active. With none active, Owner/Admin
                 // open on كل الفروع instead of silently landing on the first branch in the
                 // list; anyone else keeps opening on a single branch as before.
-                setSelectedBranchId(employeeBranchId || (isBranchAdmin ? "" : data[0].id));
             }
             setBranchReady(true);
         };
@@ -159,7 +159,7 @@ export default function WorkOrdersListPage() {
                     </div>
                     <div className="flex items-center gap-4">
                         {/* Branch Dropdown Select */}
-                        {branches.length > 0 && (employeeRole === 'Owner' || employeeRole === 'Admin' || !employeeBranchId) && (
+                        {branches.length > 0 && (employeeRole === 'Owner' || employeeRole === 'Admin') && (
                             <div className="flex items-center gap-2">
                                 <span className="text-xs font-bold text-muted-foreground">الفرع:</span>
                                 <select
@@ -172,7 +172,7 @@ export default function WorkOrdersListPage() {
                                 </select>
                             </div>
                         )}
-                        <Link href="/reception" className="btn-primary flex items-center gap-2 whitespace-nowrap px-6 py-2">
+                        <Link href="/reception?new=1" className="btn-primary flex items-center gap-2 whitespace-nowrap px-6 py-2">
                             <span>+</span> أمر عمل جديد
                         </Link>
                     </div>

@@ -289,6 +289,7 @@ export default function EmployeeProfilePage() {
 
     const changeTaskStatus = async (task: Task, status: string) => {
         const { error } = await (supabase as any).from("employee_tasks").update({ status, completed_at: status === "مكتملة" ? new Date().toISOString() : null }).eq("id", task.id);
+        if (!error) window.dispatchEvent(new Event("tasks-changed")); // the badge on «مهامي»
         if (error) return showError("تعذر تحديث المهمة", errorText(error));
         if (status === "مكتملة") showSuccess("أحسنت", "تم تسجيل إنجاز المهمة.");
         await fetchProfile(true);

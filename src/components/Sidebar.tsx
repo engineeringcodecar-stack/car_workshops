@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -30,7 +30,9 @@ import {
     UserRound,
     ShieldAlert,
     PackageSearch,
+    Search,
 } from "lucide-react";
+import GlobalSearch from "./GlobalSearch";
 import ThemeToggle from "./ThemeToggle";
 import NotificationBell from "./NotificationBell";
 import { PAGE_KEY_BY_HREF } from "@/lib/pages";
@@ -57,6 +59,35 @@ export function Sidebar() {
     } = useAuth();
     const { t } = useLanguage();
     const [isCollapsed, setIsCollapsed] = useState(false);
+    const [searchOpen, setSearchOpen] = useState(false);
+
+    // The collapsed state is remembered, and the page beside the menu takes the freed width
+    // (ClientBody pads <main> by --sidebar-w).
+    const [collapseRead, setCollapseRead] = useState(false);
+    useEffect(() => {
+        let cancelled = false;
+        Promise.resolve().then(() => {
+            if (cancelled) return;
+            try { if (localStorage.getItem("sidebarCollapsed") === "1") setIsCollapsed(true); } catch { /* private mode */ }
+            setCollapseRead(true);
+        });
+        return () => { cancelled = true; };
+    }, []);
+    useEffect(() => {
+        document.documentElement.style.setProperty("--sidebar-w", isCollapsed ? "72px" : "16rem");
+        if (collapseRead) try { localStorage.setItem("sidebarCollapsed", isCollapsed ? "1" : "0"); } catch { /* private mode */ }
+    }, [isCollapsed, collapseRead]);
+
+    // Ctrl+K (or «/» outside a text field) opens the search from any page.
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            const el = e.target as HTMLElement | null;
+            const typing = !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
+            if (((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") || (e.key === "/" && !typing)) { e.preventDefault(); setSearchOpen(true); }
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, []);
     const [isMobileOpen, setIsMobileOpen] = useState(false);
     const [branches, setBranches] = useState<{id: string, name: string}[]>([]);
 
@@ -74,17 +105,28 @@ export function Sidebar() {
         ? isPartsBranchName(branches.find(b => b.id === employeeBranchId)?.name)
         : isAdminRole && branches.some(b => isPartsBranchName(b.name));
 
-    // Open tasks badge on «مهامي», refreshed on every page change.
+    // Open tasks badge on «مهامي»: on every page change, when the window comes back into view,
+    // when a page says the tasks changed («tasks-changed»), and every two minutes.
     const [openTasks, setOpenTasks] = useState(0);
+    const [taskTick, setTaskTick] = useState(0);
+    const bumpTasks = useCallback(() => setTaskTick(t => t + 1), []);
+    useEffect(() => {
+        const onVisible = () => { if (document.visibilityState === "visible") bumpTasks(); };
+        window.addEventListener("tasks-changed", bumpTasks);
+        document.addEventListener("visibilitychange", onVisible);
+        const timer = setInterval(bumpTasks, 120000);
+        return () => { window.removeEventListener("tasks-changed", bumpTasks); document.removeEventListener("visibilitychange", onVisible); clearInterval(timer); };
+    }, [bumpTasks]);
     useEffect(() => {
         if (!employeeId) return;
         let cancelled = false;
         // Let the system write today's automatic sales tasks first (does nothing for non-receptionists).
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- employee_tasks / the rpc are newer than the generated types
         Promise.resolve((supabase as any).rpc('refresh_my_sales_tasks')).catch(() => null).then(() => (supabase as any).from('employee_tasks').select('id', { count: 'exact', head: true })
             .eq('employee_id', employeeId).neq('status', 'مكتملة').is('deleted_at', null)
             ).then(({ count, error }: { count: number | null; error: unknown }) => { if (!cancelled) setOpenTasks(error ? 0 : count || 0); });
         return () => { cancelled = true; };
-    }, [employeeId, pathname]);
+    }, [employeeId, pathname, taskTick]);
 
     // TODO: Update translations in dictionaries.ts, for now using hardcoded fallback or safe common keys
     // categorized navItems mimicking an ERP system like Odoo
@@ -95,58 +137,61 @@ export function Sidebar() {
     
     const navCategories: NavCategory[] = [
         {
+            title: "الرئيسية",
+            items: [
+                { href: "/dashboard", label: "لوحة التحكم", icon: <LayoutDashboard size={20} /> },
+                // المساعد الذكي مخفي مؤقتاً من القائمة (الكود جاهز — يُعاد تفعيله بإزالة التعليق).
+                // { href: "/assistant", label: "المساعد الذكي", icon: <Sparkles size={20} />, roles: ["Owner", "Admin"] },
+            ]
+        },
+        {
+            title: "العمل اليومي",
+            items: [
+                { href: "/reception", label: "الاستقبال وأوامر العمل", icon: <ClipboardList size={20} /> },
+                { href: "/parts-requests", label: "طلبات قطع الغيار", icon: <PackageSearch size={20} /> },
+                { href: "/work-orders", label: "ساحة الورشة", icon: <Wrench size={20} /> },
+                { href: "/audit", label: "التدقيق والمحاسبة", icon: <ClipboardCheck size={20} />, roles: ["Owner", "Admin", "BranchManager", "Supervisor"] },
+            ]
+        },
+        {
+            title: "العملاء",
+            items: [
+                { href: "/customers", label: "سجل العملاء والمركبات", icon: <Users size={20} /> },
+                { href: "/contracts", label: "العقود", icon: <Landmark size={20} /> },
+            ]
+        },
+        {
+            title: "المخزن",
+            items: [
+                { href: "/inventory", label: "المخزن الموحد", icon: <Package size={20} />, roles: ["Owner", "Admin"] },
+                { href: "/suggestions", label: "قوائم المواد والخدمات", icon: <FileSpreadsheet size={20} /> },
+            ]
+        },
+        {
+            title: "التقارير",
+            items: [
+                { href: "/reports", label: "الفواتير", icon: <FileText size={20} />, roles: ["Owner", "Admin", "BranchManager", "Supervisor"] },
+                { href: "/financial-reports", label: "التقارير المالية", icon: <FileSpreadsheet size={20} />, roles: ["Owner", "Admin"] },
+                { href: "/sales-reports", label: "تقارير المبيعات", icon: <TrendingUp size={20} />, roles: ["Owner", "Admin", "BranchManager", "Supervisor"] },
+                { href: "/technician-report", label: "تقرير الفنيين", icon: <Wrench size={20} />, roles: ["Owner", "Admin", "BranchManager", "Supervisor"] },
+                { href: "/sales-plan", label: "خطة المبيعات الشهرية", icon: <Target size={20} />, roles: ["Owner", "Admin", "BranchManager", "Supervisor"] },
+            ]
+        },
+        {
+            title: "الإدارة",
+            items: [
+                { href: "/hr/employees", label: "الموظفون", icon: <UserCircle size={20} />, roles: ["Owner", "Admin"] },
+                { href: "/oversight", label: "الرقابة الإدارية", icon: <ShieldAlert size={20} />, roles: ["Owner", "Admin", "BranchManager"] },
+                // { href: "/whatsapp", label: "ربط الواتساب والجدوى", icon: <MessageSquare size={20} /> },
+                { href: "/settings", label: "الإعدادات", icon: <Settings size={20} /> },
+            ]
+        },
+        {
             // Every employee's own page, opened from the session (see src/app/my).
             title: "حسابي",
             items: [
                 { href: "/my/tasks", label: "مهامي", icon: <ListTodo size={20} /> },
                 { href: "/my/profile", label: "حسابي الشخصي", icon: <UserRound size={20} /> },
-            ]
-        },
-        {
-            title: "العمليات (Operations)",
-            items: [
-                { href: "/dashboard", label: t.common.dashboard || "لوحة التحكم", icon: <LayoutDashboard size={20} /> },
-                // المساعد الذكي مخفي مؤقتاً من القائمة (الكود جاهز — يُعاد تفعيله بإزالة التعليق).
-                // { href: "/assistant", label: "المساعد الذكي", icon: <Sparkles size={20} />, roles: ["Owner", "Admin"] },
-                { href: "/reception", label: "الاستقبال وأوامر العمل", icon: <ClipboardList size={20} /> },
-                { href: "/parts-requests", label: "طلبات قطع الغيار", icon: <PackageSearch size={20} /> },
-                { href: "/suggestions", label: "إدارة الاقتراحات", icon: <FileSpreadsheet size={20} /> },
-                { href: "/inventory", label: "المخزن الموحد (تجريبي)", icon: <Package size={20} />, roles: ["Owner", "Admin"] },
-                // { href: "/services", label: "الفحص والصيانة", icon: <Hammer size={20} />, roles: ["Owner", "Admin", "Supervisor"] },
-                { href: "/work-orders", label: "ساحة الورشة (العمل الحي)", icon: <Wrench size={20} /> },
-                { href: "/audit", label: "التدقيق والمحاسبة", icon: <ClipboardCheck size={20} />, roles: ["Owner", "Admin", "BranchManager", "Supervisor"] },
-                // { href: "/status", label: "متابعة وإنجاز العمل", icon: <Activity size={20} /> }
-            ]
-        },
-        {
-            title: "العملاء والمركبات (CRM)",
-            items: [
-                { href: "/customers", label: "سجل العملاء والمركبات", icon: <Users size={20} /> },
-                { href: "/contracts", label: "العقود الحكومية", icon: <Landmark size={20} /> },
-            ]
-        },
-        {
-            title: "الموارد البشرية (HR)",
-            items: [
-                { href: "/hr/employees", label: "الموظفون", icon: <UserCircle size={20} />, roles: ["Owner", "Admin"] },
-            ]
-        },
-        {
-            title: "التقارير والتصدير",
-            items: [
-                { href: "/reports", label: "الفواتير والتقارير (PDF)", icon: <FileText size={20} />, roles: ["Owner", "Admin", "BranchManager", "Supervisor"] },
-                { href: "/technician-report", label: "تقرير الفنيين اليومي", icon: <Wrench size={20} />, roles: ["Owner", "Admin", "BranchManager", "Supervisor"] },
-                { href: "/financial-reports", label: "السجلات والدفاتر (Excel)", icon: <FileSpreadsheet size={20} />, roles: ["Owner", "Admin"] },
-                { href: "/sales-reports", label: "تقارير المبيعات والتحليل", icon: <TrendingUp size={20} />, roles: ["Owner", "Admin", "BranchManager", "Supervisor"] },
-                { href: "/sales-plan", label: "خطة المبيعات الشهرية", icon: <Target size={20} />, roles: ["Owner", "Admin", "BranchManager", "Supervisor"] },
-            ]
-        },
-        {
-            title: "النظام والإدارة",
-            items: [
-                // { href: "/whatsapp", label: "ربط الواتساب والجدوى", icon: <MessageSquare size={20} /> },
-                { href: "/settings", label: t.common.settings || "الإعدادات", icon: <Settings size={20} /> },
-                { href: "/oversight", label: "الرقابة الإدارية", icon: <ShieldAlert size={20} />, roles: ["Owner", "Admin", "BranchManager"] },
             ]
         },
         /* -- مخفية مؤقتاً لتبسيط النظام بناءً على طلب العميل --
@@ -230,6 +275,14 @@ export function Sidebar() {
         })
     })).filter(category => category.items.length > 0);
 
+    const allowedItems = authorizedCategories.flatMap(c => c.items);
+    const searchProps = {
+        open: searchOpen, onClose: () => setSearchOpen(false),
+        pages: allowedItems.map(i => ({ href: i.href, label: i.label, icon: i.icon })),
+        canOrders: allowedItems.some(i => i.href === "/reception" || i.href === "/work-orders"),
+        canCustomers: allowedItems.some(i => i.href === "/customers"),
+    };
+
     const sidebarBg = "bg-card/95 backdrop-blur-xl border-l border-border";
 
     return (
@@ -259,6 +312,7 @@ export function Sidebar() {
                     </div>
                 </div>
                 <div className="flex items-center gap-1">
+                    <button onClick={() => setSearchOpen(true)} aria-label="بحث" className="p-2 hover:bg-muted rounded-lg transition-colors text-muted-foreground"><Search size={20} /></button>
                     <NotificationBell direction="down" align="left" />
                     <button
                         onClick={() => setIsMobileOpen(!isMobileOpen)}
@@ -382,13 +436,23 @@ export function Sidebar() {
                 {/* Collapse Toggle */}
                 <button
                     onClick={() => setIsCollapsed(!isCollapsed)}
+                    aria-label={isCollapsed ? "توسيع القائمة" : "طي القائمة"}
                     className={`absolute -left-3 top-[54px] w-6 h-6 ${ACCENT_BTN} rounded-full flex items-center justify-center shadow-md shadow-rose-500/30 transition-all`}
                 >
                     {isCollapsed ? <ChevronRight size={13} /> : <ChevronLeft size={13} />}
                 </button>
 
+                {/* Search */}
+                <div className="px-3 pt-3">
+                    <button onClick={() => setSearchOpen(true)} title="بحث (Ctrl+K)"
+                        className={`w-full h-10 rounded-xl border border-border bg-background/40 hover:border-rose-500/40 text-muted-foreground text-sm flex items-center gap-2 transition-colors ${isCollapsed ? "justify-center" : "px-3"}`}>
+                        <Search size={17} />
+                        {!isCollapsed && <><span className="flex-1 text-right">بحث…</span><kbd dir="ltr" className="text-[10px] font-sans border border-border rounded px-1.5 py-0.5">Ctrl K</kbd></>}
+                    </button>
+                </div>
+
                 {/* Nav */}
-                <nav className="flex-1 p-3 mt-2 overflow-y-auto overflow-x-hidden custom-scrollbar">
+                <nav className="flex-1 p-3 mt-1 overflow-y-auto overflow-x-hidden custom-scrollbar">
                     {authorizedCategories.map((category, idx) => (
                         <div key={idx} className={`${isCollapsed ? "mb-2" : "mb-6"} last:mb-0`}>
                             {!isCollapsed ? (
@@ -444,6 +508,7 @@ export function Sidebar() {
                     </button>
                 </div>
             </aside>
+            <GlobalSearch {...searchProps} />
         </>
     );
 }

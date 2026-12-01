@@ -1,5 +1,6 @@
 "use client";
 
+import { useBranchFilter } from "@/lib/useBranchFilter";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { useAuth } from "@/lib/AuthProvider";
 import { useEffect, useRef, useState } from "react";
@@ -126,8 +127,16 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
     const [clients, setClients] = useState<ClientWithVehicles[]>([]);
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState("");
+    // Opened from the global search: /customers?q=<phone or name>.
+    useEffect(() => {
+        const q = new URLSearchParams(window.location.search).get("q");
+        if (!q) return;
+        let cancelled = false;
+        Promise.resolve().then(() => { if (!cancelled) setSearchTerm(q); });
+        return () => { cancelled = true; };
+    }, []);
     const [debouncedSearchTerm, setDebouncedSearchTerm] = useState("");
-    const [branchFilter, setBranchFilter] = useState("");
+    const [branchFilter, setBranchFilter] = useBranchFilter(); // the sidebar's branch
     const [dateFrom, setDateFrom] = useState("");
     const [dateTo, setDateTo] = useState("");
     // فلتر الزائر: متكرر (أكثر من زيارة) / زار أكثر من فرع — يُحسب على كل قاعدة البيانات.

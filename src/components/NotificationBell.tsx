@@ -35,6 +35,7 @@ export default function NotificationBell({ direction = 'down', align = 'right' }
             {/* Bell Button */}
             <button 
                 onClick={toggleDropdown}
+                aria-label="الإشعارات"
                 className="relative p-2 rounded-xl text-muted-foreground hover:text-foreground hover:bg-slate-800/40 transition-colors"
             >
                 <Bell size={22} className={unreadCount > 0 ? "animate-pulse text-amber-400" : ""} />
