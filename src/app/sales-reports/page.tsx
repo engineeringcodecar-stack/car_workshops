@@ -115,10 +115,10 @@ export default function SalesReportsPage() {
         {error && <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-amber-200 text-sm">{error}<button onClick={fetchReport} className="underline mr-3">إعادة المحاولة</button></div>}
         {loading ? <div className="glass-card p-12 rounded-2xl text-center"><Loader2 className="animate-spin inline ml-2" />جاري تحليل المبيعات والمخزون...</div> : <>
             <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-                {canSeePrices && <Kpi title="إيراد أوامر الصيانة المكتملة" value={money(analysis.maintenanceRevenue)} icon={<Wrench size={20} />} />}
-                {canSeePrices && <Kpi title="إيراد مبيعات المواد" value={money(analysis.productRevenue)} icon={<TrendingUp size={20} />} />}
-                <Kpi title="سيارات مكتملة" value={analysis.completedOrders.length.toLocaleString("en-US")} icon={<CalendarDays size={20} />} />
-                <Kpi title="مواد راكدة بلا بيع مسجل" value={analysis.dormant.length.toLocaleString("en-US")} icon={<TrendingDown size={20} />} />
+                {canSeePrices && <Kpi title="إيراد أوامر الصيانة المكتملة" value={money(analysis.maintenanceRevenue)} icon={<Wrench size={20} />} hint="مجموع فواتير أوامر الصيانة بحالة «تم الانتهاء» بالفترة." />}
+                {canSeePrices && <Kpi title="إيراد مبيعات المواد" value={money(analysis.productRevenue)} icon={<TrendingUp size={20} />} hint="بيع المنتجات من الاستقبال ونقطة البيع." />}
+                <Kpi title="سيارات مكتملة" value={analysis.completedOrders.length.toLocaleString("en-US")} icon={<CalendarDays size={20} />} hint="أوامر الصيانة المنتهية فقط؛ تقرير الفنيين يعدّ كل السيارات المستلمة، لذلك رقمه أكبر." />
+                <Kpi title="مواد راكدة بلا بيع مسجل" value={analysis.dormant.length.toLocaleString("en-US")} icon={<TrendingDown size={20} />} hint="مواد لها رصيد ولم تُبع بالفترة." />
             </section>
             <section className="grid xl:grid-cols-2 gap-5">
                 <div className="glass-card rounded-2xl overflow-hidden"><div className="p-5 border-b border-border"><h2 className="font-bold text-lg flex gap-2 items-center"><Package className="text-emerald-400" />الأكثر مبيعًا</h2><p className="text-xs text-muted-foreground mt-1">حسب الكمية من أوامر بيع المنتجات ونقطة البيع ضمن الفترة المحددة.</p></div><ProductTable rows={analysis.productList.slice(0, 10)} showPrices={canSeePrices} /></div>
@@ -131,5 +131,5 @@ export default function SalesReportsPage() {
     </div></main>;
 }
 
-function Kpi({ title, value, icon }: { title: string; value: string; icon: React.ReactNode }) { return <div className="glass-card rounded-2xl p-5"><div className="flex justify-between text-muted-foreground text-sm"><span>{title}</span>{icon}</div><div className="font-bold text-2xl mt-3">{value}</div></div>; }
+function Kpi({ title, value, icon, hint }: { title: string; value: string; icon: React.ReactNode; hint?: string }) { return <div className="glass-card rounded-2xl p-5 min-w-0"><div className="flex justify-between text-muted-foreground text-sm"><span>{title}</span>{icon}</div><div className="font-bold text-2xl mt-3 break-all">{value}</div>{hint && <p className="text-[11px] leading-snug text-muted-foreground/80 mt-1">{hint}</p>}</div>; }
 function ProductTable({ rows, showPrices }: { rows: (SaleLine & { key: string; count: number })[]; showPrices: boolean }) { return <div className="overflow-auto"><table className="w-full min-w-[440px] text-sm text-right"><thead className="bg-muted/40 text-muted-foreground"><tr><th className="p-3">المنتج</th><th className="p-3">الكمية المباعة</th>{showPrices && <th className="p-3">مجموع البيع</th>}</tr></thead><tbody>{rows.map((row, i) => <tr key={row.key} className="border-t border-border"><td className="p-3"><span className="text-muted-foreground ml-2">{i + 1}.</span>{row.name}</td><td className="p-3 font-bold">{row.qty.toLocaleString("en-US")}</td>{showPrices && <td className="p-3">{money(row.amount)}</td>}</tr>)}{rows.length === 0 && <tr><td colSpan={showPrices ? 3 : 2} className="p-7 text-center text-muted-foreground">لا توجد منتجات مباعة خلال الفترة.</td></tr>}</tbody></table></div>; }

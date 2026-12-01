@@ -332,7 +332,7 @@ export default function ReportsPage() {
                                         </div>
                                         <div className="flex items-center gap-2 pr-2 text-xs text-muted-foreground">
                                             <Car size={14} className="shrink-0" />
-                                            <span className="truncate">{report.vehicles ? `${report.vehicles.make} - ${report.vehicles.plate_number}` : 'بيع مباشر (بدون مركبة)'}</span>
+                                            <span className="truncate">{report.vehicles ? ([report.vehicles.make, report.vehicles.model, report.vehicles.plate_number].filter(x => x && String(x).trim() && String(x) !== 'null').join(' - ') || 'مركبة بدون بيانات') : 'بيع مباشر (بدون مركبة)'}</span>
                                         </div>
                                         <div className="flex justify-between items-center w-full mt-2 border-t border-border pt-2 text-xs text-muted-foreground pr-2">
                                             <span className="flex items-center gap-1 truncate"><Calendar size={12}/> {fmtDate(report.created_at)}</span>
