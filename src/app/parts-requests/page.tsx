@@ -1,52 +1,30 @@
 "use client";
 
-// طلبات قطع الغيار — the spare-parts branch's list of parts customers asked for that were not in
-// stock: follow-up (supplier search, calling the customer back) and a summary per part.
+// طلبات قطع الغيار — parts customers need that the branch does not have, followed step by step:
+// تحتاج طلب ← انطلبت من المورد ← وصلت ← تم التبليغ ← مكتمل (or مؤجل / ملغى). Each request is tied
+// to the work order it came from; the summary adds up how many of each part are wanted.
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { showError, showSuccess } from "@/lib/alerts";
 import PartsRequestModal from "@/components/PartsRequestModal";
+import { StatusChip, PriorityBadge, StepBar } from "@/components/PartsRequestBits";
 import {
-    availabilityOf, isOpenStatus, isPartsBranchName, partKey, PRIORITIES, requestCode, STATUSES,
+    availabilityOf, isOpenStatus, isPartsBranchName, partKey, PRIORITIES, PRIORITY_RANK, NEXT_STEP, requestCode, STATUSES,
     type Availability, type PartsRequest, type Priority, type RequestStatus,
 } from "@/lib/partsRequests";
 import {
-    Search, Plus, Info, FileText, Zap, Boxes, BarChart3, Clock, Package, User, Phone, PhoneCall, Check,
-    Layers, Loader2, X, Printer, ClipboardList, Archive, AlertCircle,
+    Search, Plus, FileText, Zap, Boxes, Package, User, Phone, PhoneCall, Check, Loader2, X, Printer, ClipboardList,
+    Archive, CircleAlert, PackageCheck, Link2, CirclePause, Ban, Pencil, ChevronLeft, Building2,
 } from "lucide-react";
 
 type Branch = { id: string; name: string };
-type Filter = "all" | Priority | "available" | "closed";
-
-const PRIORITY_BADGE: Record<Priority, { cls: string; icon: React.ReactNode }> = {
-    "عاجل": { cls: "bg-rose-500/15 text-rose-400 border-rose-500/40", icon: <Zap size={14} /> },
-    "متوسط": { cls: "bg-amber-500/15 text-amber-400 border-amber-500/40", icon: <BarChart3 size={14} /> },
-    "مؤجل": { cls: "bg-zinc-500/15 text-zinc-300 border-zinc-500/40", icon: <Clock size={14} /> },
-};
+type StatusFilter = "open" | RequestStatus | "all";
 
 const fmtNum = (n: number) => Number(n || 0).toLocaleString("en-US");
 const fmtTime = (iso: string) => new Date(iso).toLocaleString("ar-IQ-u-nu-latn", { timeZone: "Asia/Baghdad", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
-
-/** Card header badge: the call when made, partial stock, else the priority. */
-function headerBadge(r: PartsRequest, a: Availability) {
-    if (r.status === "تم التواصل") return { cls: "bg-emerald-500/15 text-emerald-400 border-emerald-500/40", icon: <Check size={14} />, label: "تم التواصل" };
-    if (r.status === "تم التسليم") return { cls: "bg-sky-500/15 text-sky-400 border-sky-500/40", icon: <Check size={14} />, label: "تم التسليم" };
-    if (r.status === "ملغى") return { cls: "bg-zinc-500/15 text-zinc-400 border-zinc-500/40", icon: <X size={14} />, label: "ملغى" };
-    if (a.kind === "partial") return { cls: "bg-emerald-500/10 text-emerald-300 border-emerald-500/30", icon: <Layers size={14} />, label: "متوفر جزئياً" };
-    return { ...PRIORITY_BADGE[r.priority], label: r.priority };
-}
-
-/** The centred status chip of a card. */
-function statusChip(r: PartsRequest, a: Availability) {
-    if (r.status === "تم التواصل") return { cls: "bg-emerald-500/10 text-emerald-400 border-emerald-500/40", icon: <Check size={16} />, label: "تم التواصل" };
-    if (r.status === "تم التسليم" || r.status === "ملغى") return { cls: "bg-zinc-500/10 text-zinc-300 border-zinc-500/40", icon: <Check size={16} />, label: r.status };
-    if (a.kind === "full") return { cls: "bg-emerald-500/10 text-emerald-400 border-emerald-500/40", icon: <Package size={16} />, label: "متوفرة بالمخزن" };
-    if (a.kind === "partial") return { cls: "bg-amber-500/10 text-amber-400 border-amber-500/40", icon: <Package size={16} />, label: `متوفر جزئياً (${fmtNum(a.inStock)} من ${fmtNum(r.quantity)})` };
-    if (r.priority === "مؤجل") return { cls: "bg-zinc-500/10 text-zinc-300 border-zinc-500/40", icon: <Clock size={16} />, label: "مؤجل" };
-    if (r.status === "نبحث عن مورد") return { cls: "bg-amber-500/10 text-amber-400 border-amber-500/40", icon: <Search size={16} />, label: "نبحث عن مورد" };
-    return { cls: "bg-amber-500/10 text-amber-400 border-amber-500/40", icon: <Clock size={16} />, label: "بانتظار التوفر" };
-}
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- parts_requests is newer than the generated types
+const requestsTable = () => (supabase as any).from("parts_requests");
 
 export default function PartsRequestsPage() {
     const { employeeRole, employeeBranchId, loading: authLoading } = useAuth();
@@ -61,10 +39,11 @@ export default function PartsRequestsPage() {
     // One branch selected: that branch (if it is a parts branch). All branches: every parts branch.
     const scope = activeBranch ? (isPartsBranchName(activeBranch.name) ? [activeBranch.id] : []) : partsBranches.map(b => b.id);
     const scopeKey = scope.join(",");
-    const addBranch = scope[0] || "";
+    const branchName = (id: string) => (branches || []).find(b => b.id === id)?.name || "";
 
     const [rows, setRows] = useState<PartsRequest[]>([]);
     const [stock, setStock] = useState<Record<string, number>>({});
+    const [orders, setOrders] = useState<Record<string, number | null>>({});
     const [tick, setTick] = useState(0);
     const [fetchedKey, setFetchedKey] = useState("");
     const fetchKey = `${scopeKey}|${tick}`;
@@ -75,50 +54,72 @@ export default function PartsRequestsPage() {
         if (!scopeKey) return;
         let cancelled = false;
         (async () => {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- parts_requests is newer than the generated types
-            const { data, error } = await (supabase as any).from("parts_requests").select("*")
+            const { data, error } = await requestsTable().select("*")
                 .in("branch_id", scopeKey.split(",")).is("deleted_at", null)
-                .order("created_at", { ascending: false }).limit(1000);
+                .order("created_at", { ascending: false }).limit(2000);
             if (cancelled) return;
             if (error) { setLoadError(error.message); setFetchedKey(fetchKey); return; }
             const list = (data || []) as PartsRequest[];
-            const ids = [...new Set(list.map(r => r.inventory_id).filter((x): x is string => !!x))];
-            const map: Record<string, number> = {};
-            if (ids.length) {
-                const { data: inv } = await supabase.from("inventory").select("id, quantity").in("id", ids);
-                (inv || []).forEach((i: { id: string; quantity: number | null }) => { map[i.id] = Number(i.quantity) || 0; });
-            }
+            const invIds = [...new Set(list.map(r => r.inventory_id).filter((x): x is string => !!x))];
+            const repIds = [...new Set(list.map(r => r.source_report_id).filter((x): x is string => !!x))];
+            const [inv, rep] = await Promise.all([
+                invIds.length ? supabase.from("inventory").select("id, quantity").in("id", invIds) : Promise.resolve({ data: [] }),
+                repIds.length ? supabase.from("inspection_reports").select("id, report_number").in("id", repIds) : Promise.resolve({ data: [] }),
+            ]);
             if (cancelled) return;
-            setLoadError(""); setRows(list); setStock(map); setFetchedKey(fetchKey);
+            setStock(Object.fromEntries(((inv.data || []) as { id: string; quantity: number | null }[]).map(i => [i.id, Number(i.quantity) || 0])));
+            setOrders(Object.fromEntries(((rep.data || []) as { id: string; report_number: number | null }[]).map(r => [r.id, r.report_number])));
+            setLoadError(""); setRows(list); setFetchedKey(fetchKey);
         })();
         return () => { cancelled = true; };
     }, [scopeKey, fetchKey]);
     const reload = () => setTick(t => t + 1);
 
     const [search, setSearch] = useState("");
-    const [filter, setFilter] = useState<Filter>("all");
+    const [statusFilter, setStatusFilter] = useState<StatusFilter>("open");
+    const [priorityFilter, setPriorityFilter] = useState<Priority | "">("");
+    const [branchFilter, setBranchFilter] = useState("");
+    const [inStockOnly, setInStockOnly] = useState(false);
     const [adding, setAdding] = useState(false);
-    const [contactFor, setContactFor] = useState<PartsRequest | null>(null);
+    const [notifyFor, setNotifyFor] = useState<PartsRequest | null>(null);
     const [editing, setEditing] = useState<PartsRequest | null>(null);
     const [summaryOpen, setSummaryOpen] = useState(false);
+    const [busy, setBusy] = useState("");
 
     const avail = (r: PartsRequest) => availabilityOf(r, stock);
     const open = rows.filter(r => isOpenStatus(r.status));
     const stats = {
         open: open.length,
         urgent: open.filter(r => r.priority === "عاجل").length,
-        available: open.filter(r => avail(r).kind === "full").length,
+        arrived: rows.filter(r => r.status === "وصلت").length,
+        inStock: open.filter(r => (r.status === "تحتاج طلب" || r.status === "انطلبت من المورد") && avail(r).kind === "full").length,
     };
-    const q = search.trim().replace(/\s+/g, " ");
+    const count = (f: StatusFilter) => rows.filter(r => (branchFilter ? r.branch_id === branchFilter : true) &&
+        (f === "all" ? true : f === "open" ? isOpenStatus(r.status) : r.status === f)).length;
+
+    const q = search.trim().replace(/\s+/g, " ").toLowerCase();
     const shown = rows.filter(r => {
-        if (filter === "closed") { if (isOpenStatus(r.status)) return false; }
-        else if (!isOpenStatus(r.status)) return false;
-        if (filter === "available" && avail(r).kind !== "full") return false;
-        if ((PRIORITIES as readonly string[]).includes(filter) && r.priority !== filter) return false;
+        if (statusFilter === "open" ? !isOpenStatus(r.status) : statusFilter !== "all" && r.status !== statusFilter) return false;
+        if (priorityFilter && r.priority !== priorityFilter) return false;
+        if (branchFilter && r.branch_id !== branchFilter) return false;
+        if (inStockOnly && avail(r).kind !== "full") return false;
         if (!q) return true;
-        return [r.part_name, r.part_number, r.customer_name, r.customer_phone, r.car, requestCode(r.request_number)]
-            .some(v => (v || "").toLowerCase().includes(q.toLowerCase()));
-    });
+        const order = r.source_report_id ? orders[r.source_report_id] : null;
+        return [r.part_name, r.part_number, r.customer_name, r.customer_phone, r.car, requestCode(r.request_number), order ? `#${order}` : ""]
+            .some(v => (v || "").toLowerCase().includes(q));
+    }).sort((a, b) => (PRIORITY_RANK[a.priority] ?? 9) - (PRIORITY_RANK[b.priority] ?? 9) || b.created_at.localeCompare(a.created_at));
+
+    const advance = async (r: PartsRequest) => {
+        const step = NEXT_STEP[r.status];
+        if (!step) return;
+        if (step.to === "تم التبليغ") { setNotifyFor(r); return; }
+        setBusy(r.id);
+        const { error } = await requestsTable().update({ status: step.to }).eq("id", r.id);
+        setBusy("");
+        if (error) { showError("تعذّر الحفظ", error.message); return; }
+        showSuccess(step.to, `${requestCode(r.request_number)} — ${r.part_name}`);
+        reload();
+    };
 
     if (authLoading || branches === null) {
         return <div className="min-h-screen flex items-center justify-center"><Loader2 className="animate-spin text-rose-500 w-10 h-10" /></div>;
@@ -127,37 +128,34 @@ export default function PartsRequestsPage() {
         return (
             <div className="p-8 flex items-center justify-center min-h-[50vh] font-ibm" dir="rtl">
                 <div className="glass-card p-8 rounded-2xl border border-border text-center max-w-md">
-                    <AlertCircle className="mx-auto text-amber-500 mb-4" size={44} />
+                    <CircleAlert className="mx-auto text-amber-500 mb-4" size={44} />
                     <h2 className="text-xl font-bold mb-2">هذه الشاشة لفرع قطع الغيار</h2>
                     <p className="text-muted-foreground text-sm">{partsBranches.length === 0 ? "لا يوجد فرع باسم «قطع الغيار» بعد. أضفه من الإعدادات ثم ارجع هنا." : "اختر فرع قطع الغيار من القائمة الجانبية لعرض طلباته."}</p>
                 </div>
             </div>
         );
     }
+    const addBranch = branchFilter || scope[0];
 
-    const FILTERS: { key: Filter; label: string; icon?: React.ReactNode }[] = [
+    const STATUS_TABS: { key: StatusFilter; label: string }[] = [
+        { key: "open", label: "المفتوحة" },
+        ...(["تحتاج طلب", "انطلبت من المورد", "وصلت", "تم التبليغ", "مؤجل", "مكتمل", "ملغى"] as RequestStatus[]).map(s => ({ key: s as StatusFilter, label: s })),
         { key: "all", label: "الكل" },
-        { key: "عاجل", label: "عاجل", icon: <Zap size={16} /> },
-        { key: "متوسط", label: "متوسط", icon: <BarChart3 size={16} /> },
-        { key: "مؤجل", label: "مؤجل", icon: <Clock size={16} /> },
-        { key: "available", label: "متوفرة", icon: <Package size={16} className="text-emerald-400" /> },
-        { key: "closed", label: "المنتهية", icon: <Archive size={16} /> },
     ];
 
     return (
         <>
-        <div className="p-5 md:p-8 space-y-6 font-ibm animate-fade-in print:hidden" dir="rtl">
+        <div className="p-4 md:p-8 space-y-5 font-ibm animate-fade-in print:hidden" dir="rtl">
             {/* Header */}
-            <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
                 <div>
                     <h1 className="text-3xl md:text-4xl font-display font-bold text-foreground">طلبات قطع الغيار</h1>
-                    <p className="text-muted-foreground mt-1 text-lg">احتياجات الزبائن والمتابعة</p>
-                    <p className="text-sm text-muted-foreground mt-3 flex items-center gap-1.5"><Info size={16} /> يتحدث التوفر تلقائياً للقطع المرتبطة بالمخزن.</p>
+                    <p className="text-muted-foreground mt-1">القطع اللي يحتاجها الزبائن: نطلبها، نستلمها، نبلّغ الزبون، ونسلّمها.</p>
                 </div>
-                <div className="flex flex-col sm:flex-row gap-3 lg:w-[34rem]">
+                <div className="flex flex-col sm:flex-row gap-3 lg:w-[36rem]">
                     <div className="relative flex-1">
                         <Search size={18} className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
-                        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="ابحث عن قطعة أو زبون" className="input-field w-full h-12" style={{ paddingRight: "2.75rem" }} />
+                        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="ابحث: قطعة، زبون، هاتف، رقم الأمر" className="input-field w-full h-12" style={{ paddingRight: "2.75rem" }} />
                     </div>
                     <button onClick={() => setAdding(true)} className="h-12 px-6 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold flex items-center justify-center gap-2 shadow-lg shadow-rose-600/20 shrink-0">
                         <Plus size={20} /> طلب جديد
@@ -166,35 +164,55 @@ export default function PartsRequestsPage() {
             </div>
 
             {/* Stats */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                 {[
-                    { label: "طلبات مفتوحة", value: stats.open, icon: <FileText size={24} />, tone: "bg-blue-500/15 text-blue-400" },
-                    { label: "عاجلة", value: stats.urgent, icon: <Zap size={24} />, tone: "bg-rose-500/15 text-rose-500" },
-                    { label: "متوفرة بالمخزن", value: stats.available, icon: <Boxes size={24} />, tone: "bg-emerald-500/15 text-emerald-400" },
+                    { label: "طلبات مفتوحة", value: stats.open, icon: <FileText size={22} />, tone: "bg-blue-500/15 text-blue-400", go: () => setStatusFilter("open") },
+                    { label: "عاجلة", value: stats.urgent, icon: <Zap size={22} />, tone: "bg-rose-500/15 text-rose-500", go: () => { setStatusFilter("open"); setPriorityFilter("عاجل"); } },
+                    { label: "وصلت — بلّغ الزبون", value: stats.arrived, icon: <PackageCheck size={22} />, tone: "bg-emerald-500/15 text-emerald-400", go: () => setStatusFilter("وصلت") },
+                    { label: "موجودة بالمخزن", value: stats.inStock, icon: <Boxes size={22} />, tone: "bg-teal-500/15 text-teal-400", go: () => { setStatusFilter("open"); setInStockOnly(true); } },
                 ].map(s => (
-                    <div key={s.label} className="glass-card rounded-2xl border border-border p-5 flex items-center justify-between">
-                        <div><p className="font-bold text-foreground">{s.label}</p><p className="text-3xl font-black mt-1">{fmtNum(s.value)}</p></div>
-                        <div className={`w-14 h-14 rounded-xl flex items-center justify-center ${s.tone}`}>{s.icon}</div>
-                    </div>
+                    <button key={s.label} onClick={s.go} className="glass-card rounded-2xl border border-border p-4 flex items-center justify-between text-right hover:border-rose-500/30 transition-colors">
+                        <div><p className="text-sm font-bold text-foreground">{s.label}</p><p className="text-3xl font-black mt-1 tabular-nums">{fmtNum(s.value)}</p></div>
+                        <div className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 ${s.tone}`}>{s.icon}</div>
+                    </button>
                 ))}
             </div>
 
-            {/* Filters + summary */}
-            <div className="flex flex-wrap items-center gap-2.5">
-                {FILTERS.map(f => (
-                    <button key={f.key} onClick={() => setFilter(f.key)}
-                        className={`px-5 py-2 rounded-xl border text-sm font-bold flex items-center gap-2 transition-colors ${filter === f.key ? "bg-rose-600 border-rose-600 text-white" : "bg-card border-border text-foreground hover:border-rose-500/40"}`}>
-                        {f.icon}{f.label}
+            {/* Filters */}
+            <div className="glass-card rounded-2xl border border-border p-3 md:p-4 space-y-3">
+                <div className="flex gap-1.5 overflow-x-auto custom-scrollbar pb-1">
+                    {STATUS_TABS.map(t => {
+                        const on = statusFilter === t.key;
+                        return <button key={t.key} onClick={() => setStatusFilter(t.key)}
+                            className={`px-3.5 py-2 rounded-xl text-sm font-bold whitespace-nowrap flex items-center gap-1.5 border transition-colors ${on ? "bg-rose-600 border-rose-600 text-white" : "bg-card border-border text-muted-foreground hover:text-foreground"}`}>
+                            {t.label}<span className={`text-[11px] rounded-md px-1.5 ${on ? "bg-white/20" : "bg-muted"}`}>{fmtNum(count(t.key))}</span>
+                        </button>;
+                    })}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                    <select value={priorityFilter} onChange={e => setPriorityFilter(e.target.value as Priority | "")} className="input-field h-10 w-auto min-w-[10rem] text-sm">
+                        <option value="">كل الأولويات</option>{PRIORITIES.map(p => <option key={p} value={p}>{p}</option>)}
+                    </select>
+                    {scope.length > 1 && (
+                        <select value={branchFilter} onChange={e => setBranchFilter(e.target.value)} className="input-field h-10 w-auto min-w-[10rem] text-sm">
+                            <option value="">كل فروع القطع</option>{scope.map(id => <option key={id} value={id}>{branchName(id)}</option>)}
+                        </select>
+                    )}
+                    <label className="flex items-center gap-2 text-sm px-3 h-10 rounded-xl border border-border bg-card cursor-pointer">
+                        <input type="checkbox" checked={inStockOnly} onChange={e => setInStockOnly(e.target.checked)} className="accent-rose-500 w-4 h-4" /> موجودة بالمخزن فقط
+                    </label>
+                    {(priorityFilter || branchFilter || inStockOnly || search) && (
+                        <button onClick={() => { setPriorityFilter(""); setBranchFilter(""); setInStockOnly(false); setSearch(""); }} className="text-xs text-rose-400 hover:underline px-2">مسح الفلاتر</button>
+                    )}
+                    <button onClick={() => setSummaryOpen(true)} className="ms-auto h-10 px-4 rounded-xl border border-border bg-card text-sm font-bold flex items-center gap-2 hover:border-rose-500/40">
+                        <ClipboardList size={16} className="text-rose-400" /> تقرير ملخص القطع
                     </button>
-                ))}
-                <button onClick={() => setSummaryOpen(true)} className="ms-auto px-5 py-2 rounded-xl border border-border bg-card text-sm font-bold flex items-center gap-2 hover:border-rose-500/40">
-                    <ClipboardList size={16} className="text-rose-400" /> تقرير ملخص القطع
-                </button>
+                </div>
             </div>
 
             {loadError && <p className="text-sm text-rose-400">تعذّر تحميل الطلبات: {loadError}</p>}
 
-            {/* Cards */}
+            {/* Cards, urgent first */}
             {loading ? (
                 <div className="flex justify-center py-16"><Loader2 className="animate-spin text-rose-500 w-8 h-8" /></div>
             ) : shown.length === 0 ? (
@@ -203,33 +221,40 @@ export default function PartsRequestsPage() {
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                     {shown.map(r => {
                         const a = avail(r);
-                        const hb = headerBadge(r, a);
-                        const chip = statusChip(r, a);
+                        const step = NEXT_STEP[r.status];
+                        const order = r.source_report_id ? orders[r.source_report_id] : null;
+                        const callNow = r.status === "وصلت";
                         return (
-                            <div key={r.id} className="glass-card rounded-2xl border border-border p-5 flex flex-col gap-3">
+                            <div key={r.id} className={`glass-card rounded-2xl border p-4 flex flex-col gap-3 ${callNow ? "border-emerald-500/40" : "border-border"}`}>
                                 <div className="flex items-center justify-between gap-2">
-                                    <button onClick={() => setEditing(r)} className="text-sm text-muted-foreground flex items-center gap-1.5 hover:text-foreground" title="تفاصيل الطلب">
-                                        <FileText size={16} /> <span dir="ltr">{requestCode(r.request_number)}</span>
-                                    </button>
-                                    <span className={`px-2.5 py-1 rounded-lg border text-xs font-bold flex items-center gap-1 ${hb.cls}`}>{hb.icon}{hb.label}</span>
+                                    <span className="text-xs text-muted-foreground flex items-center gap-1.5"><FileText size={14} /><span dir="ltr">{requestCode(r.request_number)}</span>
+                                        {order != null && <span className="flex items-center gap-1 text-sky-400"><Link2 size={12} />أمر #{order}</span>}</span>
+                                    <PriorityBadge priority={r.priority} />
                                 </div>
                                 <button onClick={() => setEditing(r)} className="text-right text-lg font-bold text-foreground leading-snug hover:text-rose-300">
-                                    {r.part_name}{r.car ? ` - ${r.car}` : ""}
+                                    {r.part_name}{r.car ? <span className="text-muted-foreground font-medium"> — {r.car}</span> : null}
                                 </button>
-                                <div className="space-y-1.5 text-sm">
-                                    <p className="flex items-center gap-2"><Package size={16} className="text-muted-foreground" /><span className="text-muted-foreground">الكمية:</span><span className="font-bold">{fmtNum(r.quantity)}</span></p>
-                                    <p className="flex items-center gap-2"><User size={16} className="text-muted-foreground" /><span className="text-muted-foreground">الزبون:</span><span className="font-bold">{r.customer_name || "—"}</span></p>
-                                    <p className="flex items-center gap-2"><Phone size={16} className="text-muted-foreground" /><span className="text-muted-foreground">هاتف:</span>
-                                        {r.customer_phone ? <a href={`tel:${r.customer_phone}`} dir="ltr" className="font-bold hover:text-rose-300">{r.customer_phone}</a> : <span>—</span>}</p>
+                                <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-sm">
+                                    <p className="flex items-center gap-1.5 min-w-0"><Package size={15} className="text-muted-foreground shrink-0" /><span className="text-muted-foreground">الكمية:</span><b>{fmtNum(r.quantity)}</b></p>
+                                    {scope.length > 1 && <p className="flex items-center gap-1.5 min-w-0 text-muted-foreground"><Building2 size={15} className="shrink-0" /><span className="truncate">{branchName(r.branch_id)}</span></p>}
+                                    <p className="flex items-center gap-1.5 min-w-0 col-span-2"><User size={15} className="text-muted-foreground shrink-0" /><b className="truncate">{r.customer_name || "—"}</b></p>
+                                    <p className="flex items-center gap-1.5 min-w-0 col-span-2"><Phone size={15} className="text-muted-foreground shrink-0" />
+                                        {r.customer_phone ? <a href={`tel:${r.customer_phone}`} dir="ltr" className={`font-bold hover:text-rose-300 ${callNow ? "text-emerald-400 text-base" : ""}`}>{r.customer_phone}</a> : <span>—</span>}</p>
                                 </div>
-                                <div className="flex justify-center pt-1">
-                                    <span className={`px-4 py-1.5 rounded-xl border text-sm font-bold flex items-center gap-2 ${chip.cls}`}>{chip.icon}{chip.label}</span>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <StatusChip status={r.status} />
+                                    {isOpenStatus(r.status) && a.kind === "full" && (r.status === "تحتاج طلب" || r.status === "انطلبت من المورد") && <span className="text-xs font-bold text-teal-400 flex items-center gap-1"><Boxes size={14} />موجودة بالمخزن ({fmtNum(a.inStock)})</span>}
+                                    {isOpenStatus(r.status) && a.kind === "partial" && <span className="text-xs font-bold text-amber-400">بالمخزن {fmtNum(a.inStock)} من {fmtNum(r.quantity)}</span>}
                                 </div>
-                                <div className="border-t border-border/70 pt-3 mt-auto">
-                                    <button onClick={() => setContactFor(r)} disabled={!isOpenStatus(r.status)}
-                                        className="w-full py-2.5 rounded-xl border-2 border-rose-600 text-rose-400 font-bold flex items-center justify-center gap-2 hover:bg-rose-600 hover:text-white transition-colors disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-rose-400">
-                                        <PhoneCall size={18} /> تسجيل التواصل
-                                    </button>
+                                {r.status !== "مؤجل" && r.status !== "ملغى" && <StepBar status={r.status} />}
+                                <div className="flex gap-2 mt-auto pt-1">
+                                    {step ? (
+                                        <button onClick={() => advance(r)} disabled={busy === r.id}
+                                            className={`flex-1 py-2.5 rounded-xl font-bold flex items-center justify-center gap-2 transition-colors disabled:opacity-60 ${callNow ? "bg-emerald-600 hover:bg-emerald-500 text-white" : "border-2 border-rose-600 text-rose-400 hover:bg-rose-600 hover:text-white"}`}>
+                                            {busy === r.id ? <Loader2 size={18} className="animate-spin" /> : step.to === "تم التبليغ" ? <PhoneCall size={18} /> : <ChevronLeft size={18} />} {step.label}
+                                        </button>
+                                    ) : <p className="flex-1 text-xs text-muted-foreground self-center">{r.status === "مكتمل" && r.completed_at ? `اكتمل ${fmtTime(r.completed_at)}` : r.status}</p>}
+                                    <button onClick={() => setEditing(r)} className="px-3 rounded-xl border border-border bg-card hover:border-rose-500/40 text-muted-foreground" aria-label="تعديل الطلب" title="تعديل / تأجيل / إلغاء"><Pencil size={16} /></button>
                                 </div>
                             </div>
                         );
@@ -239,9 +264,9 @@ export default function PartsRequestsPage() {
 
         </div>
             {adding && addBranch && <PartsRequestModal branchId={addBranch} onClose={() => setAdding(false)} onSaved={reload} />}
-            {contactFor && <ContactModal r={contactFor} onClose={() => setContactFor(null)} onSaved={reload} />}
-            {editing && <EditModal r={editing} a={avail(editing)} canArchive={isManager} onClose={() => setEditing(null)} onSaved={reload} />}
-            {summaryOpen && <SummaryModal rows={open} stock={stock} branchNames={(branches || []).filter(b => scope.includes(b.id)).map(b => b.name)} onClose={() => setSummaryOpen(false)} />}
+            {notifyFor && <NotifyModal r={notifyFor} onClose={() => setNotifyFor(null)} onSaved={reload} />}
+            {editing && <EditModal r={editing} a={avail(editing)} order={editing.source_report_id ? orders[editing.source_report_id] ?? null : null} canArchive={isManager} onClose={() => setEditing(null)} onSaved={reload} />}
+            {summaryOpen && <SummaryModal rows={open.filter(r => !branchFilter || r.branch_id === branchFilter)} stock={stock} branchNames={(branchFilter ? [branchFilter] : scope).map(branchName)} onClose={() => setSummaryOpen(false)} />}
         </>
     );
 }
@@ -269,50 +294,45 @@ function Shell({ title, icon, onClose, children, wide }: { title: string; icon: 
     );
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- parts_requests is newer than the generated types
-const requestsTable = () => (supabase as any).from("parts_requests");
-
-function ContactModal({ r, onClose, onSaved }: { r: PartsRequest; onClose: () => void; onSaved: () => void }) {
+/** «تبليغ الزبون»: the part arrived; call the customer and record that they were told. */
+function NotifyModal({ r, onClose, onSaved }: { r: PartsRequest; onClose: () => void; onSaved: () => void }) {
     const [note, setNote] = useState("");
-    const [outcome, setOutcome] = useState<RequestStatus>("تم التواصل");
     const [saving, setSaving] = useState(false);
     const save = async () => {
         setSaving(true);
+        const line = `${fmtTime(new Date().toISOString())}: ${note.trim() || "تم تبليغ الزبون بوصول القطعة"}`;
         const { error } = await requestsTable().update({
-            status: outcome,
-            contact_note: [note.trim() || "تم الاتصال بالزبون", r.contact_note].filter(Boolean).join("\n").slice(0, 2000),
+            status: "تم التبليغ",
+            contact_note: [line, r.contact_note].filter(Boolean).join("\n").slice(0, 2000),
         }).eq("id", r.id);
         setSaving(false);
         if (error) { showError("تعذّر الحفظ", error.message); return; }
-        showSuccess("تم تسجيل التواصل", `${requestCode(r.request_number)} — ${r.customer_name || r.part_name}`);
+        showSuccess("تم تسجيل التبليغ", `${requestCode(r.request_number)} — ${r.customer_name || r.part_name}`);
         onSaved(); onClose();
     };
     return (
-        <Shell title={`تسجيل التواصل — ${requestCode(r.request_number)}`} icon={<PhoneCall size={20} className="text-rose-500" />} onClose={onClose}>
-            <div className="rounded-2xl bg-muted/30 border border-border p-3 text-sm space-y-1">
-                <p className="font-bold">{r.part_name}{r.car ? ` - ${r.car}` : ""} × {fmtNum(r.quantity)}</p>
-                <p className="text-muted-foreground">{r.customer_name || "—"}{r.customer_phone ? <> • <a href={`tel:${r.customer_phone}`} dir="ltr" className="text-foreground font-bold">{r.customer_phone}</a></> : null}</p>
-                {r.contacted_at && <p className="text-xs text-muted-foreground">آخر تواصل: {fmtTime(r.contacted_at)}</p>}
+        <Shell title={`تبليغ الزبون — ${requestCode(r.request_number)}`} icon={<PhoneCall size={20} className="text-emerald-400" />} onClose={onClose}>
+            <div className="rounded-2xl bg-emerald-500/5 border border-emerald-500/30 p-4 space-y-2">
+                <p className="text-sm text-muted-foreground">وصلت القطعة: <b className="text-foreground">{r.part_name}</b> × {fmtNum(r.quantity)}{r.car ? ` — ${r.car}` : ""}</p>
+                <p className="text-lg font-bold flex items-center gap-2"><User size={18} className="text-muted-foreground" />{r.customer_name || "—"}</p>
+                {r.customer_phone
+                    ? <a href={`tel:${r.customer_phone}`} dir="ltr" className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-lg"><PhoneCall size={18} />{r.customer_phone}</a>
+                    : <p className="text-sm text-amber-400">لا يوجد رقم هاتف لهذا الطلب.</p>}
             </div>
             <div className="space-y-1.5">
-                <label className="text-sm font-medium text-muted-foreground">ماذا تم؟</label>
-                <textarea value={note} onChange={e => setNote(e.target.value)} rows={3} placeholder="مثال: أبلغته بوصول القطعة، يجي باچر" className="input-field resize-none" />
+                <label className="text-sm font-medium text-muted-foreground">ملاحظة التبليغ</label>
+                <textarea value={note} onChange={e => setNote(e.target.value)} rows={3} placeholder="مثال: أبلغته، يجي باچر الصبح" className="input-field resize-none" />
             </div>
-            <div className="space-y-1.5">
-                <label className="text-sm font-medium text-muted-foreground">حالة الطلب بعد التواصل</label>
-                <select value={outcome} onChange={e => setOutcome(e.target.value as RequestStatus)} className="input-field">
-                    {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
-                </select>
-            </div>
-            <button onClick={save} disabled={saving} className="w-full py-3 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-bold flex items-center justify-center gap-2 disabled:opacity-60">
-                {saving ? <Loader2 className="animate-spin" size={18} /> : <Check size={18} />} حفظ
+            {r.contact_note && <div className="rounded-2xl bg-muted/30 border border-border p-3 text-xs whitespace-pre-line text-muted-foreground max-h-32 overflow-y-auto">{r.contact_note}</div>}
+            <button onClick={save} disabled={saving} className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center justify-center gap-2 disabled:opacity-60">
+                {saving ? <Loader2 className="animate-spin" size={18} /> : <Check size={18} />} تم تبليغ الزبون
             </button>
         </Shell>
     );
 }
 
-function EditModal({ r, a, canArchive, onClose, onSaved }: { r: PartsRequest; a: Availability; canArchive: boolean; onClose: () => void; onSaved: () => void }) {
-    const [priority, setPriority] = useState<Priority>(r.priority);
+function EditModal({ r, a, order, canArchive, onClose, onSaved }: { r: PartsRequest; a: Availability; order: number | null; canArchive: boolean; onClose: () => void; onSaved: () => void }) {
+    const [priority, setPriority] = useState<Priority>((PRIORITIES as readonly string[]).includes(r.priority) ? r.priority : "متوسط");
     const [status, setStatus] = useState<RequestStatus>(r.status);
     const [qty, setQty] = useState(String(r.quantity));
     const [note, setNote] = useState(r.note || "");
@@ -330,20 +350,27 @@ function EditModal({ r, a, canArchive, onClose, onSaved }: { r: PartsRequest; a:
         if (!Number.isFinite(n) || n <= 0) { showError("تنبيه", "الكمية يجب أن تكون أكبر من صفر."); return; }
         write({ priority, status, quantity: n, note: note.trim() || null }, "تم حفظ الطلب");
     };
+    const steps: [string, string | null | undefined][] = [
+        ["سُجّل", r.created_at], ["انطلب من المورد", r.ordered_at], ["وصل", r.arrived_at], ["تم التبليغ", r.contacted_at], ["اكتمل", r.completed_at],
+    ];
     return (
         <Shell title={`${requestCode(r.request_number)} — ${r.part_name}`} icon={<FileText size={20} className="text-rose-500" />} onClose={onClose}>
+            <div className="flex flex-wrap items-center gap-2"><StatusChip status={r.status} /><PriorityBadge priority={r.priority} />
+                {order != null && <span className="text-xs text-sky-400 flex items-center gap-1"><Link2 size={13} />مرتبط بأمر العمل #{order}</span>}</div>
             <div className="grid grid-cols-2 gap-2 text-sm">
                 <p><span className="text-muted-foreground">الزبون: </span><b>{r.customer_name || "—"}</b></p>
-                <p><span className="text-muted-foreground">هاتف: </span><b dir="ltr">{r.customer_phone || "—"}</b></p>
+                <p><span className="text-muted-foreground">هاتف: </span>{r.customer_phone ? <a href={`tel:${r.customer_phone}`} dir="ltr" className="font-bold">{r.customer_phone}</a> : "—"}</p>
                 <p><span className="text-muted-foreground">السيارة: </span><b>{r.car || "—"}</b></p>
                 <p><span className="text-muted-foreground">رقم القطعة: </span><b dir="ltr">{r.part_number || "—"}</b></p>
                 <p className="col-span-2"><span className="text-muted-foreground">المخزن: </span>
                     <b>{a.kind === "unlinked" ? "غير مرتبطة بمادة في المخزن" : `المتاح ${fmtNum(a.inStock)}`}</b></p>
-                <p className="col-span-2 text-xs text-muted-foreground">سُجّل {fmtTime(r.created_at)}</p>
             </div>
+            <ol className="rounded-2xl bg-muted/20 border border-border p-3 space-y-1 text-xs">
+                {steps.map(([l, at]) => <li key={l} className={`flex justify-between gap-3 ${at ? "" : "text-muted-foreground/60"}`}><span>{at ? "●" : "○"} {l}</span><span>{at ? fmtTime(at) : "—"}</span></li>)}
+            </ol>
             {r.contact_note && (
                 <div className="rounded-2xl bg-muted/30 border border-border p-3 text-sm whitespace-pre-line">
-                    <p className="text-xs text-muted-foreground mb-1">سجل التواصل{r.contacted_at ? ` — آخره ${fmtTime(r.contacted_at)}` : ""}</p>{r.contact_note}
+                    <p className="text-xs text-muted-foreground mb-1">سجل التبليغ</p>{r.contact_note}
                 </div>
             )}
             <div className="grid grid-cols-2 gap-3">
@@ -364,14 +391,20 @@ function EditModal({ r, a, canArchive, onClose, onSaved }: { r: PartsRequest; a:
                     <input value={note} onChange={e => setNote(e.target.value)} className="input-field" />
                 </div>
             </div>
-            <div className="flex gap-2">
-                <button onClick={save} disabled={saving} className="flex-1 py-3 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-bold flex items-center justify-center gap-2 disabled:opacity-60">
-                    {saving ? <Loader2 className="animate-spin" size={18} /> : <Check size={18} />} حفظ
-                </button>
+            <button onClick={save} disabled={saving} className="w-full py-3 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-bold flex items-center justify-center gap-2 disabled:opacity-60">
+                {saving ? <Loader2 className="animate-spin" size={18} /> : <Check size={18} />} حفظ
+            </button>
+            <div className="flex flex-wrap gap-2">
+                {isOpenStatus(r.status) && r.status !== "مؤجل" && (
+                    <button onClick={() => write({ status: "مؤجل" }, "تم تأجيل الطلب")} disabled={saving} className="flex-1 py-2.5 rounded-xl border border-border bg-card hover:border-zinc-400/60 font-bold flex items-center justify-center gap-2 text-sm"><CirclePause size={16} /> تأجيل</button>
+                )}
+                {r.status !== "ملغى" && r.status !== "مكتمل" && (
+                    <button onClick={() => write({ status: "ملغى" }, "تم إلغاء الطلب")} disabled={saving} className="flex-1 py-2.5 rounded-xl border border-border bg-card hover:border-rose-500/60 hover:text-rose-400 font-bold flex items-center justify-center gap-2 text-sm"><Ban size={16} /> إلغاء الطلب</button>
+                )}
                 {canArchive && (
                     <button onClick={() => write({ deleted_at: new Date().toISOString() }, "تمت أرشفة الطلب")} disabled={saving}
-                        className="px-4 rounded-2xl border border-border bg-muted text-muted-foreground hover:text-rose-400 font-bold flex items-center gap-2" title="يخفي الطلب من القائمة ويبقى في سجل الرقابة">
-                        <Archive size={18} /> أرشفة
+                        className="px-4 py-2.5 rounded-xl border border-border bg-muted text-muted-foreground hover:text-rose-400 font-bold flex items-center gap-2 text-sm" title="يخفي الطلب من القائمة ويبقى في سجل الرقابة">
+                        <Archive size={16} /> أرشفة
                     </button>
                 )}
             </div>
@@ -382,10 +415,10 @@ function EditModal({ r, a, canArchive, onClose, onSaved }: { r: PartsRequest; a:
 type SummaryRow = { key: string; name: string; number: string; qty: number; requests: number; urgent: number; inStock: number | null };
 
 function SummaryModal({ rows, stock, branchNames, onClose }: { rows: PartsRequest[]; stock: Record<string, number>; branchNames: string[]; onClose: () => void }) {
-    const [includeContacted, setIncludeContacted] = useState(true);
+    const [includeNotified, setIncludeNotified] = useState(false);
     const list = useMemo(() => {
         const m = new Map<string, SummaryRow>();
-        rows.filter(r => includeContacted || r.status !== "تم التواصل").forEach(r => {
+        rows.filter(r => r.status !== "مؤجل" && (includeNotified || (r.status !== "تم التبليغ" && r.status !== "وصلت"))).forEach(r => {
             const k = partKey(r);
             const cur = m.get(k) || { key: k, name: r.part_name.trim(), number: r.part_number || "", qty: 0, requests: 0, urgent: 0, inStock: r.inventory_id && r.inventory_id in stock ? stock[r.inventory_id] : null };
             cur.qty += Number(r.quantity) || 0;
@@ -395,7 +428,7 @@ function SummaryModal({ rows, stock, branchNames, onClose }: { rows: PartsReques
             m.set(k, cur);
         });
         return [...m.values()].sort((x, y) => y.qty - x.qty || x.name.localeCompare(y.name, "ar"));
-    }, [rows, stock, includeContacted]);
+    }, [rows, stock, includeNotified]);
     const totalQty = list.reduce((s, x) => s + x.qty, 0);
     const printedAt = fmtTime(new Date().toISOString());
 
@@ -441,14 +474,14 @@ function SummaryModal({ rows, stock, branchNames, onClose }: { rows: PartsReques
         <>
             <Shell title="تقرير ملخص القطع المطلوبة" icon={<ClipboardList size={20} className="text-rose-500" />} onClose={onClose} wide>
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                    <p className="text-sm text-muted-foreground">الطلبات المفتوحة مجمّعة حسب القطعة — {fmtNum(list.length)} قطعة، {fmtNum(totalQty)} وحدة مطلوبة.</p>
+                    <p className="text-sm text-muted-foreground">القطع اللي لسه ما وصلت، مجمّعة حسب القطعة — {fmtNum(list.length)} قطعة، {fmtNum(totalQty)} وحدة مطلوبة.</p>
                     <div className="flex items-center gap-3">
-                        <label className="text-sm flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={includeContacted} onChange={e => setIncludeContacted(e.target.checked)} className="accent-rose-500 w-4 h-4" /> تشمل «تم التواصل»</label>
+                        <label className="text-sm flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={includeNotified} onChange={e => setIncludeNotified(e.target.checked)} className="accent-rose-500 w-4 h-4" /> تشمل اللي وصلت</label>
                         <button onClick={() => { document.title = "ملخص_طلبات_قطع_الغيار"; window.print(); }} disabled={list.length === 0}
                             className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold flex items-center gap-2 disabled:opacity-50"><Printer size={16} /> طباعة</button>
                     </div>
                 </div>
-                {list.length === 0 ? <p className="text-center text-muted-foreground py-8">لا توجد طلبات مفتوحة.</p> : <div className="overflow-x-auto">{table(false)}</div>}
+                {list.length === 0 ? <p className="text-center text-muted-foreground py-8">لا توجد قطع مطلوبة.</p> : <div className="overflow-x-auto">{table(false)}</div>}
             </Shell>
             {/* Printed sheet */}
             <div className="hidden print:block fixed inset-0 bg-white text-black z-[99999] p-8" dir="rtl" style={{ fontFamily: "'IBM Plex Sans Arabic', sans-serif" }}>
