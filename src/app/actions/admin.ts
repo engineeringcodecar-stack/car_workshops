@@ -407,12 +407,20 @@ export async function listAppUsers() {
 
 const NOT_APPS_SCRIPT = "الرابط ليس رابط Google Apps Script. انسخ رابط «Web app» من النشر (Deploy) وينتهي بـ /exec، مثل: https://script.google.com/macros/s/.../exec";
 
+/** The usual mistake is pasting the sheet's own address; say so plainly. */
+function notAppsScriptError(url: string) {
+    if (/^https:\/\/docs\.google\.com\/spreadsheets\//.test(url)) {
+        return "هذا رابط الشيت نفسه وليس رابط السكريبت. من داخل Apps Script اضغط Deploy ← New deployment ← Web app، ثم انسخ رابط «Web app» الذي يبدأ بـ https://script.google.com وينتهي بـ /exec.";
+    }
+    return NOT_APPS_SCRIPT;
+}
+
 /** «اختبار الاتصال»: sends a test message to the sheet's script and says what went wrong. */
 export async function testGoogleSheetsConnection(webhookUrl: string) {
     const guard = await requireAdmin();
     if (!guard.ok) return { success: false, error: guard.error };
     const url = String(webhookUrl ?? "").trim();
-    if (!isAppsScriptUrl(url)) return { success: false, error: NOT_APPS_SCRIPT };
+    if (!isAppsScriptUrl(url)) return { success: false, error: notAppsScriptError(url) };
     const res = await postToSheet(url, { test: true });
     if (!res.ok) return { success: false, error: sheetProblemText(res) };
     const name = typeof res.data.spreadsheet === "string" ? res.data.spreadsheet : "";
@@ -427,7 +435,7 @@ export async function saveGoogleSheetsSettings(webhookUrl: string, syncEnabled: 
     const { supabaseAdmin } = guard;
 
     const url = String(webhookUrl ?? "").trim();
-    if (url && !isAppsScriptUrl(url)) return { success: false, error: NOT_APPS_SCRIPT };
+    if (url && !isAppsScriptUrl(url)) return { success: false, error: notAppsScriptError(url) };
     // Turning the sync on with an address that does not answer would lose every order quietly.
     if (url && syncEnabled === true) {
         const res = await postToSheet(url, { test: true });
