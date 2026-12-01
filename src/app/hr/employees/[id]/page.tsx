@@ -422,6 +422,7 @@ export default function HrEmployeeProfilePage() {
                             <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">
                                 <span className="flex items-center gap-1.5"><BadgeCheck size={15} className="text-rose-400" /><span className="font-mono" dir="ltr">{emp.employee_code}</span></span>
                                 {emp.job_title && <span>{emp.job_title}</span>}
+                                {emp.account_id && <Link href={`/employees/${emp.account_id}`} className="text-cyan-400 hover:underline font-bold">حساب الدخول ←</Link>}
                                 <span className="flex items-center gap-1.5"><Building2 size={15} className="text-rose-400" />{branchName(emp.branch_id)}</span>
                                 {emp.phone && <span className="flex items-center gap-1.5"><Phone size={15} className="text-rose-400" /><span className="font-mono" dir="ltr">{emp.phone}</span></span>}
                                 {emp.hire_date && <span className="flex items-center gap-1.5"><CalendarDays size={15} className="text-rose-400" />المباشرة: <span className="font-mono" dir="ltr">{emp.hire_date}</span></span>}

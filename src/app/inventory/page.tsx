@@ -167,6 +167,20 @@ const INVENTORY_COLUMNS: InventoryColumn[] = [
     { key: "notes", label: "ملاحظات", value: item => item.notes || "—" },
     { key: "added", label: "تاريخ الإضافة", value: item => item.created_at ? new Date(item.created_at).toLocaleDateString("en-GB") : "—" },
 ];
+// Labour and services were imported into the stock sheet next to the materials. They have no stock,
+// so they are listed apart and never counted as «منخفض» or «نافد».
+const SERVICE_WORDS = /(^|\s)(أجور|اجور|أجرة|اجرة|خدمة|خدمات|عمل|تصليح|فحص|غسل|نصب|تركيب)(\s|$)/;
+const isServiceItem = (item: Pick<InventoryRow, "name" | "category">) =>
+    SERVICE_WORDS.test(String(item.category || "")) || /^(أجور|اجور|أجرة|اجرة)/.test(String(item.name || "").trim());
+// A material is «منخفض» only when some stock is left at or under its minimum; zero is «نافد».
+const stockState = (item: InventoryRow): "service" | "out" | "low" | "ok" => {
+    if (isServiceItem(item)) return "service";
+    const q = Number(item.quantity || 0);
+    if (q <= 0) return "out";
+    return q <= (item.min_quantity ?? 5) ? "low" : "ok";
+};
+const PAGE_ROWS = 100;
+
 const priceColumnKeys = INVENTORY_COLUMNS.filter(column => column.price).map(column => column.key);
 const defaultVisibleColumnKeys = (canSeePrices: boolean) => INVENTORY_COLUMNS
     .filter(column => column.defaultVisible && (canSeePrices || !column.price)).map(column => column.key);
@@ -182,6 +196,8 @@ export default function InventoryPage() {
     const [loading, setLoading] = useState(true);
     const [search, setSearch] = useState("");
     const [onlyLow, setOnlyLow] = useState(false);
+    const [kind, setKind] = useState<"materials" | "services" | "all">("materials");
+    const [shown, setShown] = useState(PAGE_ROWS);
     const [activeTab, setActiveTab] = useState<"list" | "import">("list");
     const [mode, setMode] = useState<ImportMode>("full");
     const [workbook, setWorkbook] = useState<XLSX.WorkBook | null>(null);
@@ -258,9 +274,19 @@ export default function InventoryPage() {
         const q = search.trim().toLowerCase();
         const matches = !q || [item.name, item.item_code, item.murabba_id, item.category, item.supplier, item.store, item.branches?.name]
             .some(value => String(value || "").toLowerCase().includes(q));
-        const low = item.quantity <= (item.min_quantity ?? 5);
-        return matches && (!onlyLow || low);
-    }), [items, search, onlyLow]);
+        const state = stockState(item);
+        const kindOk = kind === "all" || (kind === "services" ? state === "service" : state !== "service");
+        return matches && kindOk && (!onlyLow || state === "low" || state === "out");
+    }), [items, search, onlyLow, kind]);
+    const counts = useMemo(() => {
+        const c = { materials: 0, services: 0, low: 0, out: 0, withStock: 0 };
+        items.forEach(i => { const st = stockState(i); if (st === "service") c.services++; else { c.materials++; if (st === "low") c.low++; if (st === "out") c.out++; else c.withStock++; } });
+        return c;
+    }, [items]);
+    // Back to the first page whenever the list changes.
+    const listKey = `${search}|${onlyLow}|${kind}|${selectedBranch}`;
+    const [lastKey, setLastKey] = useState(listKey);
+    if (lastKey !== listKey) { setLastKey(listKey); setShown(PAGE_ROWS); }
 
     const activeColumns = useMemo(() => INVENTORY_COLUMNS.filter(column =>
         visibleColumns.includes(column.key) && (canSeePrices || !column.price)
@@ -465,16 +491,25 @@ export default function InventoryPage() {
             </div>
 
             {activeTab === "list" ? <>
-                <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-                    <div className="glass-card rounded-2xl p-4"><div className="text-xs text-muted-foreground">المواد المعروضة</div><div className="text-2xl font-bold mt-1">{filteredItems.length.toLocaleString("en-US")}</div></div>
-                    <div className="glass-card rounded-2xl p-4"><div className="text-xs text-muted-foreground">منخفضة عن الحد الأدنى</div><div className="text-2xl font-bold mt-1 text-amber-400">{items.filter(i => i.quantity <= (i.min_quantity ?? 5)).length.toLocaleString("en-US")}</div></div>
-                    {canSeePrices && <div className="glass-card rounded-2xl p-4"><div className="text-xs text-muted-foreground">قيمة الرصيد بسعر الشراء</div><div className="text-xl font-bold mt-1">{items.reduce((sum, i) => sum + Number(i.quantity || 0) * Number(i.purchase_price || 0), 0).toLocaleString("en-US")} د.ع</div></div>}
-                    <div className="glass-card rounded-2xl p-4"><div className="text-xs text-muted-foreground">الفروع المحملة</div><div className="text-2xl font-bold mt-1">{selectedBranch ? 1 : branches.length}</div></div>
+                {!loading && counts.materials > 0 && counts.withStock === 0 && (
+                    <div className="rounded-2xl border border-blue-500/30 bg-blue-500/10 p-4 text-sm text-blue-200">
+                        كل المواد رصيدها صفر: الأرصدة لم تُدخل بعد. تُدخل مرة واحدة عند الجرد (ساعة الصفر) من «استيراد وتحديث ← تحديث الكميات»، وبعدها يظهر النافد والمنخفض الحقيقي.
+                    </div>
+                )}
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                    <div className="glass-card rounded-2xl p-4"><div className="text-xs text-muted-foreground">المواد</div><div className="text-2xl font-bold mt-1">{counts.materials.toLocaleString("en-US")}</div><div className="text-[11px] text-muted-foreground mt-1">منها {counts.withStock.toLocaleString("en-US")} لها رصيد</div></div>
+                    <div className="glass-card rounded-2xl p-4"><div className="text-xs text-muted-foreground">منخفضة عن الحد الأدنى</div><div className="text-2xl font-bold mt-1 text-amber-400">{counts.low.toLocaleString("en-US")}</div><div className="text-[11px] text-muted-foreground mt-1">ونافدة (صفر): {counts.out.toLocaleString("en-US")}</div></div>
+                    {canSeePrices && <div className="glass-card rounded-2xl p-4"><div className="text-xs text-muted-foreground">قيمة الرصيد بسعر الشراء</div><div className="text-xl font-bold mt-1">{items.filter(i => !isServiceItem(i)).reduce((sum, i) => sum + Number(i.quantity || 0) * Number(i.purchase_price || 0), 0).toLocaleString("en-US")} د.ع</div></div>}
+                    <div className="glass-card rounded-2xl p-4"><div className="text-xs text-muted-foreground">خدمات وأجور</div><div className="text-2xl font-bold mt-1">{counts.services.toLocaleString("en-US")}</div><div className="text-[11px] text-muted-foreground mt-1">بدون رصيد، تُعرض منفصلة</div></div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                    {([["materials", `المواد (${counts.materials})`], ["services", `الخدمات والأجور (${counts.services})`], ["all", "الكل"]] as const).map(([k, label]) =>
+                        <button key={k} onClick={() => setKind(k)} className={`px-4 py-2 rounded-xl border text-sm font-bold ${kind === k ? "bg-rose-600 text-white border-rose-500" : "bg-card border-border text-muted-foreground"}`}>{label}</button>)}
                 </div>
                 <div className="glass-card rounded-2xl p-4 flex flex-col md:flex-row gap-3">
                     <div className="relative flex-1"><Search size={17} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground" /><input value={search} onChange={e => setSearch(e.target.value)} className="input-field w-full pr-10" placeholder="بحث بالاسم أو رقم المادة أو الشركة..." /></div>
                     {isAdmin && <select value={selectedBranch} onChange={e => setSelectedBranch(e.target.value)} className="input-field md:w-56"><option value="">كل الفروع</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select>}
-                    <button onClick={() => setOnlyLow(v => !v)} className={`px-4 py-2 rounded-xl border font-bold ${onlyLow ? "border-amber-500/40 bg-amber-500/10 text-amber-300" : "border-border"}`}>منخفض المخزون</button>
+                    <button onClick={() => setOnlyLow(v => !v)} className={`px-4 py-2 rounded-xl border font-bold ${onlyLow ? "border-amber-500/40 bg-amber-500/10 text-amber-300" : "border-border"}`}>المنخفض والنافد</button>
                     <button onClick={fetchInventory} className="p-2.5 rounded-xl border border-border" title="تحديث القائمة"><RefreshCw size={18} /></button>
                     <div className="relative">
                         <button onClick={() => setColumnsMenuOpen(value => !value)} className="px-4 py-2 rounded-xl border border-border font-bold">اختيار الأعمدة</button>
@@ -494,15 +529,22 @@ export default function InventoryPage() {
                         <tbody>
                             {loading ? <tr><td colSpan={activeColumns.length} className="p-12 text-center"><Loader2 className="animate-spin inline ml-2" />جارٍ تحميل المخزن...</td></tr>
                                 : filteredItems.length === 0 ? <tr><td colSpan={activeColumns.length} className="p-12 text-center text-muted-foreground">لا توجد مواد مطابقة.</td></tr>
-                                    : filteredItems.map(item => {
-                                        const low = item.quantity <= (item.min_quantity ?? 5);
+                                    : filteredItems.slice(0, shown).map(item => {
+                                        const state = stockState(item);
+                                        const stockCls = state === "out" ? "text-rose-400" : state === "low" ? "text-amber-400" : state === "service" ? "text-muted-foreground" : "text-emerald-400";
                                         return <tr key={item.id} className="border-t border-border/70 hover:bg-muted/30">
-                                            {activeColumns.map(column => <td key={column.key} className={`p-3 ${column.key === "code" ? "font-mono" : ""} ${column.key === "name" ? "font-bold" : ""} ${column.key === "stock" ? `font-bold ${low ? "text-amber-400" : "text-emerald-400"}` : ""}`}>{column.value(item, branches)}</td>)}
+                                            {activeColumns.map(column => <td key={column.key} className={`p-3 ${column.key === "code" ? "font-mono" : ""} ${column.key === "name" ? "font-bold" : ""} ${column.key === "stock" ? `font-bold ${stockCls}` : ""}`}>{column.key === "stock" && state === "service" ? "خدمة" : column.key === "stock" && state === "out" ? "نافد" : column.value(item, branches)}</td>)}
                                         </tr>;
                                     })}
                         </tbody>
                     </table>
                 </div>
+                {!loading && filteredItems.length > shown && (
+                    <div className="flex items-center justify-center gap-3 text-sm text-muted-foreground">
+                        <span>معروض {shown.toLocaleString("en-US")} من {filteredItems.length.toLocaleString("en-US")}</span>
+                        <button onClick={() => setShown(n => n + PAGE_ROWS * 2)} className="px-4 py-2 rounded-xl border border-border font-bold text-foreground hover:bg-muted">عرض المزيد</button>
+                    </div>
+                )}
             </> : <div className="max-w-5xl space-y-5">
                 <div className="glass-card rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
                     <div><h2 className="font-bold text-lg">ملف المخزن</h2><p className="text-sm text-muted-foreground mt-1">ارفع ملف النموذج، اختر ورقة البيانات، ثم راجع المعاينة قبل التطبيق.</p></div>
