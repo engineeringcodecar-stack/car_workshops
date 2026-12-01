@@ -212,7 +212,7 @@ export default function Home() {
                     .map(s => ({ name: s, value: openCars.filter(r => bucketOf(r) === s).length }))
                     .filter(s => s.value > 0);
 
-                setPieData(statusCounts.length > 0 ? statusCounts : [{ name: 'لا يوجد', value: 1 }]);
+                setPieData(statusCounts); // empty: the card says so (no fake «لا يوجد: 1» slice)
 
                 // 2. Alerts
                 const generatedAlerts = [];
@@ -452,6 +452,13 @@ export default function Home() {
                             </h3>
                         </div>
 
+                        {pieData.length === 0 ? (
+                            <div className="flex-1 min-h-[220px] flex flex-col items-center justify-center text-center text-muted-foreground gap-2">
+                                <Car size={40} className="opacity-30" />
+                                <p className="font-bold text-foreground">لا توجد سيارات في الورشة الآن</p>
+                                <p className="text-xs">يظهر هنا توزيع السيارات المفتوحة: تم الاستلام، قيد العمل، متأخر.</p>
+                            </div>
+                        ) : <>
                         <div className="flex-1 min-h-[220px]" dir="ltr">
                             <ResponsiveContainer width="100%" height="100%">
                                 <PieChart>
@@ -488,6 +495,7 @@ export default function Home() {
                                 </div>
                             ))}
                         </div>
+                        </>}
                     </div>
                 </div>
 
@@ -496,7 +504,7 @@ export default function Home() {
                     <div className="flex items-center justify-between mb-8 pb-4 border-b border-border shrink-0">
                         <h3 className="text-xl font-bold text-foreground flex items-center gap-3">
                             <Bell className="text-amber-400" size={24} />
-                            لوحة الإشعارات المباشرة (Live)
+                            لوحة الإشعارات المباشرة
                         </h3>
                     </div>
 

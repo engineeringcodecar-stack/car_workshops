@@ -373,19 +373,19 @@ export default function TechnicianReportPage() {
                         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                             <div className="glass-card p-5 rounded-2xl border border-border flex items-center gap-4">
                                 <div className="w-12 h-12 rounded-xl bg-rose-500/10 text-rose-400 flex items-center justify-center shrink-0"><Users size={24} /></div>
-                                <div><p className="text-2xl font-black text-foreground">{groups.filter((g) => g.name !== UNSET).length}</p><p className="text-sm text-muted-foreground">عدد الفنيين</p></div>
+                                <div className="min-w-0"><p className="text-2xl font-black text-foreground">{groups.filter((g) => g.name !== UNSET).length}</p><p className="text-sm text-muted-foreground">عدد الفنيين</p><p className="text-[11px] leading-snug text-muted-foreground/80 mt-1">من اشتغل على سيارة واحدة على الأقل.</p></div>
                             </div>
                             <div className="glass-card p-5 rounded-2xl border border-border flex items-center gap-4">
                                 <div className="w-12 h-12 rounded-xl bg-blue-500/10 text-blue-400 flex items-center justify-center shrink-0"><Car size={24} /></div>
-                                <div><p className="text-2xl font-black text-foreground">{totalCars.toLocaleString()}</p><p className="text-sm text-muted-foreground">إجمالي السيارات</p></div>
+                                <div className="min-w-0"><p className="text-2xl font-black text-foreground">{totalCars.toLocaleString("en-US")}</p><p className="text-sm text-muted-foreground">إجمالي السيارات</p><p className="text-[11px] leading-snug text-muted-foreground/80 mt-1">كل أوامر العمل المستلمة بالفترة (المنجزة وغير المنجزة، بدون الملغاة).</p></div>
                             </div>
                             <div className="glass-card p-5 rounded-2xl border border-border flex items-center gap-4">
                                 <div className="w-12 h-12 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center shrink-0"><ClipboardCheck size={24} /></div>
-                                <div><p className="text-2xl font-black text-foreground">{totalServices.toLocaleString()}</p><p className="text-sm text-muted-foreground">إجمالي الخدمات</p></div>
+                                <div className="min-w-0"><p className="text-2xl font-black text-foreground">{totalServices.toLocaleString("en-US")}</p><p className="text-sm text-muted-foreground">إجمالي الخدمات</p><p className="text-[11px] leading-snug text-muted-foreground/80 mt-1">الخدمات المعلّمة «يحتاج تغيير» أو المسعّرة.</p></div>
                             </div>
                             <div className="glass-card p-5 rounded-2xl border border-border flex items-center gap-4">
                                 <div className="w-12 h-12 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center shrink-0"><Wallet size={24} /></div>
-                                <div><p className="text-2xl font-black text-foreground" dir="ltr">{money(totalValue)}</p><p className="text-sm text-muted-foreground">إجمالي القيمة (د.ع)</p></div>
+                                <div className="min-w-0"><p className="text-xl xl:text-2xl font-black text-foreground break-all" dir="ltr">{money(totalValue)}</p><p className="text-sm text-muted-foreground">إجمالي القيمة (د.ع)</p><p className="text-[11px] leading-snug text-muted-foreground/80 mt-1">أسعار الخدمات قبل الخصم؛ السيارة المشتركة تنقسم بين فنييها.</p></div>
                             </div>
                         </div>
 
@@ -416,7 +416,6 @@ export default function TechnicianReportPage() {
                                                 <th className="p-4">الفني</th>
                                                 <th className="p-4 text-center">السيارات</th>
                                                 <th className="p-4 text-center">الخدمات</th>
-                                                <th className="p-4 text-center">المنجزة</th>
                                                 <th className="p-4 text-left">القيمة (د.ع)</th>
                                             </tr>
                                         </thead>
@@ -429,7 +428,6 @@ export default function TechnicianReportPage() {
                                                     </td>
                                                     <td className="p-4 text-center font-bold text-blue-400">{g.cars.toLocaleString()}</td>
                                                     <td className="p-4 text-center font-bold text-emerald-400">{g.services.toLocaleString()}</td>
-                                                    <td className="p-4 text-center text-foreground">{g.completed.toLocaleString()}</td>
                                                     <td className="p-4 text-left font-mono font-black text-amber-400" dir="ltr">{money(g.value)}</td>
                                                 </tr>
                                             ))}

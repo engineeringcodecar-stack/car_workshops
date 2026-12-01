@@ -248,16 +248,18 @@ export default function AuditPage() {
 
     // Financial summary for the closed orders (المحاسبة): totals + collected vs discounted.
     const summary = useMemo(() => {
-        let grand = 0, discount = 0, received = 0;
+        let grand = 0, discount = 0, received = 0, remaining = 0;
         closedOrders.filter(o => !isAuditExcluded(o)).forEach(o => {
             const p = (Array.isArray(o.selected_services) ? o.selected_services[0] : o.selected_services)?.pricing || {};
-            grand += num(p.grandTotal ?? o.total_price);
-            discount += num(p.discount);
-            received += num(p.amountReceived ?? (o.order_type === 'sale' ? o.total_price : 0));
+            const g = num(p.grandTotal ?? o.total_price), d = num(p.discount);
+            const r = num(p.amountReceived ?? (o.order_type === 'sale' ? o.total_price : 0));
+            grand += g; discount += d; received += r;
+            // What is still owed on each invoice after its discount (contract invoices are آجل).
+            remaining += Math.max(0, g - d - r);
         });
         // ذمم intentionally excluded from the daily summary — it produced misleading readings
         // (a discount is a discount, not a debt), per the client's request.
-        return { grand, discount, received, net: grand - discount };
+        return { grand, discount, received, remaining, net: grand - discount };
     }, [closedOrders]);
 
     // Build the invoice line-items for an order (original services + services added during work).
@@ -495,10 +497,11 @@ export default function AuditPage() {
             </div>
 
             {/* Financial summary (closed orders) — ذمم removed per client request (misleading readings) */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
                 <SummaryCard icon={<Wallet size={18} />} label="المجموع الكلي (المُحاسَب)" value={summary.grand} color="text-blue-400" />
                 <SummaryCard icon={<Percent size={18} />} label="إجمالي الخصم" value={summary.discount} color="text-amber-400" />
                 <SummaryCard icon={<HandCoins size={18} />} label="إجمالي الواصل" value={summary.received} color="text-emerald-400" />
+                <SummaryCard icon={<Clock size={18} />} label="المتبقي / الآجل" value={summary.remaining} color="text-rose-400" hint="الصافي بعد الخصم ناقص الواصل، ومنه فواتير العقود." />
             </div>
 
             {/* Tabs */}
@@ -550,9 +553,12 @@ export default function AuditPage() {
                                             const stampLabel = o.order_type === 'sale' ? 'وقت البيع'
                                                 : accounted ? 'وقت المحاسبة' : 'وقت الإنهاء';
                                             return (
+                                                <>
                                                 <span className="text-[10px] text-muted-foreground whitespace-nowrap flex items-center gap-1" title={stampLabel}>
                                                     <Clock size={10} /> {fmtDateTime(stampIso)}
                                                 </span>
+                                                {!accounted && <WaitAge iso={stampIso} />}
+                                                </>
                                             );
                                         })()}
                                     </div>
@@ -737,13 +743,24 @@ export default function AuditPage() {
     );
 }
 
-function SummaryCard({ icon, label, value, color }: { icon: React.ReactNode; label: string; value: number; color: string }) {
+function SummaryCard({ icon, label, value, color, hint }: { icon: React.ReactNode; label: string; value: number; color: string; hint?: string }) {
     return (
         <div className="glass-card rounded-2xl border border-border p-4">
             <div className={`flex items-center gap-2 mb-1 ${color}`}>{icon}<span className="text-[11px] text-muted-foreground font-bold">{label}</span></div>
             <div className={`text-xl font-black ${color}`}>{value.toLocaleString('en-US')} <span className="text-xs">د.ع</span></div>
+            {hint && <p className="text-[11px] text-muted-foreground/80 mt-1 leading-snug">{hint}</p>}
         </div>
     );
+}
+
+// How long a finished invoice has waited for the accountant: green today, amber from one day, red from three.
+function WaitAge({ iso }: { iso?: string | null }) {
+    if (!iso) return null;
+    const hours = Math.max(0, (Date.now() - new Date(iso).getTime()) / 36e5);
+    const days = Math.floor(hours / 24);
+    const text = days === 0 ? (hours < 1 ? "أقل من ساعة" : `منذ ${Math.floor(hours)} ساعة`) : days === 1 ? "منذ يوم" : days === 2 ? "منذ يومين" : days <= 10 ? `منذ ${days} أيام` : `منذ ${days} يوماً`;
+    const cls = days >= 3 ? "bg-rose-500/15 text-rose-400 border-rose-500/30" : days >= 1 ? "bg-amber-500/15 text-amber-400 border-amber-500/30" : "bg-emerald-500/10 text-emerald-400 border-emerald-500/30";
+    return <span className={`text-[10px] font-bold text-center rounded-full px-2 py-0.5 border whitespace-nowrap ${cls}`} title="مدة الانتظار بدون محاسبة">{text}</span>;
 }
 
 function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
