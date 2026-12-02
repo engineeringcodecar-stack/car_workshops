@@ -3,7 +3,7 @@
 import { useUnsavedGuard, useScrollTopOn } from "@/lib/useUnsavedGuard";
 import { useState, useEffect, useRef } from "react";
 import StockMaterials, { isStockLine } from "./StockMaterials";
-import { useBranchStock, stockHits, linkStock, unlinkIfRenamed, hasStockLink, withPackField, StockHitList, PackSelect, type StockLink } from "./serviceStock";
+import { useBranchStock, stockHits, linkStock, unlinkIfRenamed, hasStockLink, withPackField, StockHitList, PackSelect, OutOfStockTag, type StockLink } from "./serviceStock";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { useAuth } from "@/lib/AuthProvider";
@@ -1782,6 +1782,7 @@ export default function SectorReception({
                                                                                         }, 250);
                                                                                     }}
                                                                                 />
+                                                                                {isMat && <OutOfStockTag entry={entry} field={df.key} />}
                                                                                 {focusedFieldKey === fieldKey && (suggestions.length > 0 || hits.length > 0) && (
                                                                                     <div className="suggestion-dropdown scrollbar-thin">
                                                                                         <StockHitList hits={hits} onPick={it => setServices(prev => ({ ...prev, [svc.key]: linkStock(prev[svc.key], df.key, it) }))} />
@@ -1888,6 +1889,7 @@ export default function SectorReception({
                                                                                         }, 250);
                                                                                     }}
                                                                                 />
+                                                                                <OutOfStockTag entry={entry} field={k} />
                                                                                 {focusedFieldKey === (svc.key + "_" + k) && (getFilteredSuggestions().length > 0 || stockHits(branchStock.items, entry.details[k] || "").length > 0) && (
                                                                                     <div className="suggestion-dropdown scrollbar-thin">
                                                                                         <StockHitList hits={stockHits(branchStock.items, entry.details[k] || "")} onPick={it => setServices(prev => ({ ...prev, [svc.key]: linkStock(prev[svc.key], k, it) }))} />
@@ -2043,6 +2045,7 @@ export default function SectorReception({
                                                                             }, 250);
                                                                         }}
                                                                     />
+                                                                    {isMat && <OutOfStockTag entry={entry} field={df.key} />}
                                                                     {focusedFieldKey === fieldKey && (suggestions.length > 0 || hits.length > 0) && (
                                                                         <div className="suggestion-dropdown scrollbar-thin">
                                                                             <StockHitList hits={hits} onPick={it => setServices(prev => ({ ...prev, [svc.key]: linkStock(prev[svc.key], df.key, it) }))} />
@@ -2085,6 +2088,7 @@ export default function SectorReception({
                             branchId={selectedBranchId || ""}
                             lines={customServices.filter(isStockLine)}
                             onChange={lines => setCustomServices(prev => [...prev.filter(s => !isStockLine(s)), ...lines])}
+                            request={{ customer_name: name.trim(), car: [make, model].map(x => x.trim()).filter(Boolean).join(" "), source_report_id: editReportId || null }}
                         />}
 
                         {/* Maintenance Events (أحداث الصيانة - previously Custom Services) */}

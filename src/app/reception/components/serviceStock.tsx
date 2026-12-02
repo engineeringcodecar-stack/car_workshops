@@ -31,11 +31,21 @@ export function useBranchStock(branchId: string) {
     return { items: list, byId, loaded: !branchId || loadedFor === branchId };
 }
 
-/** In-stock items matching what was typed (name or code). */
+const inStock = (i: StockItem) => Number(i.quantity || 0) > 0;
+
+/** Branch items matching what was typed (name or code), in-stock ones first. Out-of-stock ones are
+ *  listed too, marked «نافد» (they used to be hidden, so with every balance at zero the field only
+ *  offered the plain name list and picking wrote the name alone). */
 export function stockHits(items: StockItem[], text: string, limit = 6): StockItem[] {
     const s = text.trim().toLowerCase();
-    return items.filter(i => Number(i.quantity || 0) > 0
-        && (!s || i.name.toLowerCase().includes(s) || String(i.murabba_id || i.item_code || "").toLowerCase().includes(s))).slice(0, limit);
+    const hit = items.filter(i => !s || i.name.toLowerCase().includes(s) || String(i.murabba_id || i.item_code || "").toLowerCase().includes(s));
+    return [...hit.filter(inStock), ...hit.filter(i => !inStock(i))].slice(0, limit);
+}
+
+/** Under a material typed by hand (not linked to the stock): it is billed but not deducted. */
+export function OutOfStockTag({ entry, field }: { entry: Entry; field: string }) {
+    if (!(entry.details[field] || "").trim() || entry.stock?.[field]) return null;
+    return <span className="block mt-0.5 text-[10px] font-bold text-amber-400">خارج المخزن — لا يُخصم</span>;
 }
 
 const packKey = (field: string) => field.startsWith("prod_") ? field.replace("prod_", "pack_") : "pack";
@@ -90,7 +100,7 @@ export function StockHitList({ hits, onPick }: { hits: StockItem[]; onPick: (ite
     if (!hits.length) return null;
     return <>
         <div className="px-3 pt-2 pb-1 text-[10px] font-bold text-emerald-400">من مخزن الفرع</div>
-        {hits.map(it => (
+        {hits.map(it => inStock(it) ? (
             <button key={it.id} type="button" className="suggestion-item" onMouseDown={() => onPick(it)}>
                 <span className="font-bold truncate text-right flex-1">{it.name}</span>
                 <div className="flex items-center gap-1.5 shrink-0" dir="ltr">
@@ -98,6 +108,12 @@ export function StockHitList({ hits, onPick }: { hits: StockItem[]; onPick: (ite
                     {(it.murabba_id || it.item_code) && <span className="suggestion-serial">{it.murabba_id || it.item_code}</span>}
                 </div>
             </button>
+        ) : (
+            // No stock left: shown greyed, not linkable (finishing the order would fail on it).
+            <div key={it.id} className="suggestion-item opacity-50 cursor-not-allowed" title="لا يوجد رصيد لهذه المادة في الفرع" onMouseDown={e => e.preventDefault()}>
+                <span className="font-bold truncate text-right flex-1">{it.name}</span>
+                <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold text-muted-foreground">نافد</span>
+            </div>
         ))}
     </>;
 }

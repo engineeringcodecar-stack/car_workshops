@@ -24,6 +24,7 @@ const ACTIONS: Record<string, { label: string; cls: string }> = {
     delete: { label: "حذف", cls: "bg-rose-500/15 text-rose-400 border-rose-500/30" },
     cancel: { label: "إلغاء أمر", cls: "bg-rose-500/10 text-rose-300 border-rose-500/25" },
     discount: { label: "خصم", cls: "bg-amber-500/15 text-amber-400 border-amber-500/30" },
+    zero_price: { label: "بيع بسعر صفر", cls: "bg-amber-500/15 text-amber-400 border-amber-500/30" },
     unclose: { label: "فتح فاتورة مغلقة", cls: "bg-amber-500/15 text-amber-400 border-amber-500/30" },
     exclude: { label: "استبعاد من الإغلاق", cls: "bg-amber-500/15 text-amber-400 border-amber-500/30" },
     reopen: { label: "إعادة فتح أمر", cls: "bg-sky-500/15 text-sky-400 border-sky-500/30" },
