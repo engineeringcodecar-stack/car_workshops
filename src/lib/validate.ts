@@ -1,8 +1,17 @@
 // Sanity checks for what reception types, so wrong numbers never reach the reports.
 import { toLatinDigits } from "@/lib/format";
 
+// Contract cars are saved under the contract's number plus the car's own number after «/»
+// (07809873635/92). The base must be a valid mobile; the suffix is the car's number in the contract.
+const CAR_SUFFIX = /^(.*?)\s*\/\s*([0-9٠-٩]{1,4})\s*$/;
+
 /** Iraqi mobile number, stored one way: 07XXXXXXXXX (11 digits). Accepts +964 / 00964 / spaces. */
 export function normalizeIraqiPhone(raw: string): string {
+    const car = (raw || "").match(CAR_SUFFIX);
+    if (car) {
+        const base = normalizeIraqiPhone(car[1]);
+        return base ? `${base}/${toLatinDigits(car[2])}` : "";
+    }
     let d = toLatinDigits(raw || "").replace(/[^\d+]/g, "");
     if (d.startsWith("+964")) d = "0" + d.slice(4);
     else if (d.startsWith("00964")) d = "0" + d.slice(5);
@@ -14,7 +23,7 @@ export function normalizeIraqiPhone(raw: string): string {
 export function phoneProblem(raw: string): string | null {
     const d = normalizeIraqiPhone(raw);
     if (!d) return "رقم الهاتف مطلوب.";
-    if (!/^07\d{9}$/.test(d)) return "رقم الهاتف يجب أن يكون 11 رقماً ويبدأ بـ 07 (مثل 07701234567).";
+    if (!/^07\d{9}(\/\d{1,4})?$/.test(d)) return "رقم الهاتف يجب أن يكون 11 رقماً ويبدأ بـ 07 (مثل 07701234567). لسيارات العقود يُكتب رقم السيارة بعده: 07701234567/12.";
     return null;
 }
 
@@ -35,7 +44,8 @@ export function engineSizeProblem(raw: string): string | null {
 
 /** A model year inside the model text («كامري 2022»), if any, must be 1950 … next year. */
 export function modelYearProblem(model: string): string | null {
-    const years = toLatinDigits(model || "").match(/\b(1[89]\d\d|2\d\d\d)\b/g);
+    // Also catches a mistyped 5-digit year («20112»), which the 4-digit pattern let through.
+    const years = toLatinDigits(model || "").match(/\b(1[89]\d{2,}|2\d{3,})\b/g);
     if (!years) return null;
     const max = new Date().getFullYear() + 1;
     const bad = years.map(Number).find((y) => y < 1950 || y > max);
@@ -59,5 +69,27 @@ export function tireSizeProblem(raw: string): string | null {
 
 /** First problem among the car fields of a reception card, or null. */
 export function vehicleProblem(f: { engineSize: string; model: string; odometer: string; tireSize: string }): string | null {
-    return engineSizeProblem(f.engineSize) || modelYearProblem(f.model) || odometerProblem(f.odometer) || tireSizeProblem(f.tireSize);
+    return vehicleFieldProblem(f)?.msg || null;
+}
+
+export type FieldProblem = { field: "engineSize" | "model" | "odometer" | "tireSize" | "phone" | "name" | "make"; msg: string };
+
+/** Same checks as vehicleProblem, naming the field so the form can scroll to it and show the message under it. */
+export function vehicleFieldProblem(f: { engineSize: string; model: string; odometer: string; tireSize: string }): FieldProblem | null {
+    const checks: [FieldProblem["field"], string | null][] = [
+        ["engineSize", engineSizeProblem(f.engineSize)], ["model", modelYearProblem(f.model)],
+        ["odometer", odometerProblem(f.odometer)], ["tireSize", tireSizeProblem(f.tireSize)],
+    ];
+    const hit = checks.find(([, m]) => m);
+    return hit ? { field: hit[0], msg: hit[1] as string } : null;
+}
+
+/** Bring a form field into view and focus it (its message shows under it). */
+export function focusField(field: string) {
+    requestAnimationFrame(() => {
+        const el = document.querySelector<HTMLElement>(`[data-field="${field}"]`);
+        if (!el) return;
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        el.focus({ preventScroll: true });
+    });
 }
