@@ -180,7 +180,7 @@ export default function PartsRequestsPage() {
 
             {/* Filters */}
             <div className="glass-card rounded-2xl border border-border p-3 md:p-4 space-y-3">
-                <div className="flex gap-1.5 overflow-x-auto custom-scrollbar pb-1">
+                <div className="flex flex-wrap gap-1.5">
                     {STATUS_TABS.map(t => {
                         const on = statusFilter === t.key;
                         return <button key={t.key} onClick={() => setStatusFilter(t.key)}

@@ -8,7 +8,7 @@ import { useSearchParams, useRouter } from "next/navigation";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { useAuth } from "@/lib/AuthProvider";
 import { discountProblem, useDiscountCap } from "@/lib/discount";
-import { normalizeIraqiPhone, phoneProblem, vehicleFieldProblem, focusField, UNKNOWN, type FieldProblem } from "@/lib/validate";
+import { normalizeIraqiPhone, phoneProblem, vehicleFieldProblem, focusField, type FieldProblem } from "@/lib/validate";
 import { supabase } from "@/lib/supabase";
 import { normalizeBookletCode } from "@/lib/booklet";
 import {
@@ -586,6 +586,8 @@ export default function SectorReception({
     const [discount, setDiscount] = useState("");
     const discountCap = useDiscountCap();
     const [amountReceived, setAmountReceived] = useState("");
+    // The order being edited has a closed invoice: its discount is shown but not editable (reopen first).
+    const [closedInvoice, setClosedInvoice] = useState(false);
 
     // ---------- UI States ----------
     const [loading, setLoading] = useState(false);
@@ -717,6 +719,7 @@ export default function SectorReception({
                     if (payload.pricing) {
                         setTotalPrice(payload.pricing.totalPrice || data.total_price?.toString() || "");
                         setDiscount(payload.pricing.discount || "");
+                        setClosedInvoice(payload.pricing.accounted === true);
                         setAmountReceived(payload.pricing.amountReceived || "");
                     } else {
                         setTotalPrice(data.total_price?.toString() || "");
@@ -1264,9 +1267,10 @@ export default function SectorReception({
                     const hasGrand = p.grandTotal !== undefined && p.grandTotal !== null && p.grandTotal !== "";
                     const oldGrand = hasGrand ? num(p.grandTotal) : num(freshRow?.total_price) + num(p.discount);
                     const grand = Math.max(0, newLines - Math.max(0, oldLines - oldGrand));
-                    // Lowering a CLOSED total is only done by reopening it (logged in الرقابة), never by an edit.
-                    if (grand < oldGrand && !isSale) {
-                        throw new Error("الفاتورة محاسَبة ومغلقة ولا يُنزَّل مجموعها بالتعديل. أعد فتحها أولاً بزر «إرجاع للعمل» (يُسجَّل في الرقابة)، ثم عدّل السعر.");
+                    // A CLOSED invoice keeps its total: changing it (up or down) is done only after reopening it
+                    // («فتح فاتورة مغلقة» / «إرجاع للعمل», logged in الرقابة). The database refuses it too (20261207).
+                    if (grand !== oldGrand && !isSale) {
+                        throw new Error("الفاتورة محاسَبة ومغلقة: لا يتغيّر مجموعها ولا خصمها بالتعديل. افتحها أولاً بزر «إرجاع للعمل» (يُسجَّل في الرقابة)، ثم عدّل.");
                     }
                     const fits = num(p.amountReceived) + num(p.discount) <= grand;
                     if (grand !== oldGrand && !fits && newLines !== oldLines) {
@@ -1378,7 +1382,7 @@ export default function SectorReception({
         setContractId(contractFromUrl);
         setSelectedBranchId(newBranchId || "");
         setReceptionistName(employees.find(e => e.id === employeeId)?.name || ""); setSelectedTechnicianId(""); setAssignedTechnician("");
-        setTotalPrice(""); setDiscount(""); setAmountReceived("");
+        setTotalPrice(""); setDiscount(""); setAmountReceived(""); setClosedInvoice(false);
         setCreatedWorkOrderId(null); setReportNumber(null); setSelectedClientId(null); setEditReportId(null);
         setEditVehicleId(null); setExtrasTotal(0); setLoadedEstimate(null);
         setStep(1);
@@ -1534,7 +1538,6 @@ export default function SectorReception({
                                 <label className="text-sm font-medium text-muted-foreground">حجم المحرك <span className="text-rose-500">*</span></label>
                                 <div className="flex gap-2">
                                     <input data-field="engineSize" type="text" placeholder="2.5L" className="input-field flex-1 min-w-0" value={engineSize} onChange={e => setEngineSize(e.target.value)} />
-                                    <button type="button" onClick={() => setEngineSize(UNKNOWN)} className={`shrink-0 px-3 rounded-xl border text-xs font-bold transition-colors ${engineSize === UNKNOWN ? 'bg-amber-500/15 border-amber-500/50 text-amber-400' : 'bg-card border-border text-muted-foreground hover:border-amber-500/50'}`}>{UNKNOWN}</button>
                                 </div>
                                 {fieldErr?.field === "engineSize" && <p role="alert" className="text-xs font-bold text-rose-400 mt-1">{fieldErr.msg}</p>}
                             </div>
@@ -2088,7 +2091,7 @@ export default function SectorReception({
                             branchId={selectedBranchId || ""}
                             lines={customServices.filter(isStockLine)}
                             onChange={lines => setCustomServices(prev => [...prev.filter(s => !isStockLine(s)), ...lines])}
-                            request={{ customer_name: name.trim(), car: [make, model].map(x => x.trim()).filter(Boolean).join(" "), source_report_id: editReportId || null }}
+                            request={{ customer_name: name.trim(), customer_phone: normalizePhone(phone) || phone.trim(), car: [make, model].map(x => x.trim()).filter(Boolean).join(" "), source_report_id: editReportId || null }}
                         />}
 
                         {/* Maintenance Events (أحداث الصيانة - previously Custom Services) */}
@@ -2268,7 +2271,8 @@ export default function SectorReception({
                                 </div>
                                 <div>
                                     <label className="text-xs text-rose-400 font-bold block mb-1">الخصم (د.ع)</label>
-                                    <input type="text" inputMode="numeric" className="input-field bg-rose-950/30 text-rose-300 font-bold border-rose-500/30" placeholder="0" value={withCommas(discount)} onChange={e => setDiscount(digitsOnly(e.target.value))} />
+                                    <input type="text" inputMode="numeric" className="input-field bg-rose-950/30 text-rose-300 font-bold border-rose-500/30 disabled:opacity-60" placeholder="0" value={withCommas(discount)} onChange={e => setDiscount(digitsOnly(e.target.value))} disabled={closedInvoice} />
+                                    {closedInvoice && <p className="text-[11px] font-bold text-amber-400 mt-1">الفاتورة مغلقة: الخصم لا يتغيّر إلا بعد «إرجاع للعمل».</p>}
                                     {(() => { const dp = discountProblem(parseFloat(discount) || 0, grossOfLines(services, customServices), discountCap); return dp ? <p role="alert" className="text-[11px] font-bold text-rose-400 mt-1">{dp}</p> : null; })()}
                                 </div>
                                 <div>

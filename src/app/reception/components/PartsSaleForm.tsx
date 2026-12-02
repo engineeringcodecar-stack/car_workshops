@@ -12,7 +12,7 @@ import { useAuth } from "@/lib/AuthProvider";
 import { showError, showSuccess } from "@/lib/alerts";
 import { discountProblem, useDiscountCap } from "@/lib/discount";
 import { digitsOnly, withCommas } from "@/lib/format";
-import { normalizeIraqiPhone, phoneProblem, UNKNOWN } from "@/lib/validate";
+import { engineSizeProblem, normalizeIraqiPhone, phoneProblem } from "@/lib/validate";
 import type { Json } from "@/lib/types";
 import SaleInvoice from "@/components/SaleInvoice";
 import PartsRequestModal, { cleanSearch, type RequestDraft } from "@/components/PartsRequestModal";
@@ -171,6 +171,8 @@ export default function PartsSaleForm({ branches, selectedBranchId, onClose }: {
         if (!customerName.trim()) return "اكتب اسم الزبون.";
         const ph = phoneProblem(customerPhone);
         if (ph) return ph;
+        const eng = engineSizeProblem(engineSize);
+        if (eng) return eng;
         if (lines.length === 0) return "أضف قطعة واحدة على الأقل.";
         const free = lines.filter(l => !(l.unitPrice > 0));
         if (free.length) return `لا يُباع بسعر صفر: ${free.map(l => l.name).join("، ")}. حدّد سعر البيع من المخزن.`;
@@ -316,10 +318,9 @@ export default function PartsSaleForm({ branches, selectedBranchId, onClose }: {
                                 <input value={carMake} onChange={e => setCarMake(e.target.value)} placeholder="تويوتا" className={field} /></div>
                             <div className="space-y-1.5"><label className={label}>الموديل</label>
                                 <input value={carModel} onChange={e => setCarModel(e.target.value)} placeholder="كامري 2018" className={field} /></div>
-                            <div className="space-y-1.5"><label className={label}>حجم المحرك</label>
+                            <div className="space-y-1.5"><label className={label}>حجم المحرك <span className="text-rose-500">*</span></label>
                                 <div className="flex gap-2">
                                     <input value={engineSize} onChange={e => setEngineSize(e.target.value)} placeholder="2.5L" className={`${field} flex-1 min-w-0`} />
-                                    <button type="button" onClick={() => setEngineSize(UNKNOWN)} className={`shrink-0 px-3 rounded-xl border text-xs font-bold ${engineSize === UNKNOWN ? "bg-amber-500/15 border-amber-500/50 text-amber-400" : "bg-card border-border text-muted-foreground"}`}>{UNKNOWN}</button>
                                 </div></div>
                             <div className="space-y-1.5"><label className={label}>موظف الاستقبال</label>
                                 <select value={receptionistId} onChange={e => setReceptionistId(e.target.value)} className={field}>
