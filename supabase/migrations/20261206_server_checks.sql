@@ -7,6 +7,7 @@
 --  2. A customer's phone, when it is entered or changed: 07 + 9 digits. Contract cars keep the
 --     car's number after «/» (07809873635/92). Spaces, dashes, Arabic digits and +964 are cleaned.
 --  3. A car's model year, when the model is entered or changed: 1950 … next year («20112» refused).
+--  4. A direct sale with a line at price 0 is written to الرقابة with its reason (هدية / ضمان).
 --
 --  Old rows are left as they are: each check runs only when its own value changes.
 --  Idempotent and safe to re-run.
@@ -74,3 +75,33 @@ END $$;
 DROP TRIGGER IF EXISTS vehicle_model_guard ON public.vehicles;
 CREATE TRIGGER vehicle_model_guard BEFORE INSERT OR UPDATE OF model ON public.vehicles
     FOR EACH ROW EXECUTE FUNCTION public.vehicle_model_guard();
+
+-- 4. Zero-price sale lines ---------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.sale_zero_lines(svc JSONB)
+RETURNS JSONB LANGUAGE sql IMMUTABLE AS $$
+    SELECT COALESCE(jsonb_agg(jsonb_build_object('name', p ->> 'name', 'reason', COALESCE(NULLIF(p ->> 'freeReason', ''), 'بدون سبب'))
+                              ORDER BY p ->> 'name'), '[]'::jsonb)
+    FROM jsonb_array_elements(CASE WHEN jsonb_typeof(svc -> 'products') = 'array' THEN svc -> 'products' ELSE '[]'::jsonb END) p
+    WHERE COALESCE(NULLIF(regexp_replace(COALESCE(p ->> 'price', ''), '[^0-9.]', '', 'g'), '')::numeric, 0) = 0
+$$;
+
+CREATE OR REPLACE FUNCTION public.zero_price_sale_log()
+RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+    zero JSONB;
+BEGIN
+    IF NEW.order_type IS DISTINCT FROM 'sale' THEN RETURN NEW; END IF;
+    zero := public.sale_zero_lines(CASE WHEN jsonb_typeof(NEW.selected_services) = 'array' THEN NEW.selected_services -> 0 ELSE NEW.selected_services END);
+    IF jsonb_array_length(zero) = 0 THEN RETURN NEW; END IF;
+    IF TG_OP = 'UPDATE' AND zero = public.sale_zero_lines(CASE WHEN jsonb_typeof(OLD.selected_services) = 'array' THEN OLD.selected_services -> 0 ELSE OLD.selected_services END) THEN
+        RETURN NEW;
+    END IF;
+    PERFORM public.audit_write('inspection_reports', NEW.id::text, NEW.branch_id, 'zero_price',
+        format('بيع #%s بسعر صفر — %s', NEW.report_number,
+               (SELECT string_agg((z ->> 'name') || ' (' || (z ->> 'reason') || ')', '، ') FROM jsonb_array_elements(zero) z)),
+        NULL, NULL);
+    RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS zero_price_sale_log ON public.inspection_reports;
+CREATE TRIGGER zero_price_sale_log AFTER INSERT OR UPDATE OF selected_services ON public.inspection_reports
+    FOR EACH ROW EXECUTE FUNCTION public.zero_price_sale_log();

@@ -14,7 +14,8 @@ import { priceForPackage } from "@/lib/inventory";
 import ContractBanner from "@/components/ContractBanner";
 import { ShoppingCart, ArrowRight, Plus, Trash2, Printer, Loader2, CheckCircle2 } from "lucide-react";
 
-type Product = { name: string; qty: string; price: string; inventory_id?: string; packageUnit?: string };
+// freeReason: why a line goes out at 0 (هدية / ضمان); a 0 line without one is not saved, and it is logged in الرقابة.
+type Product = { name: string; qty: string; price: string; inventory_id?: string; packageUnit?: string; freeReason?: string };
 type InventoryProduct = {
     id: string; item_code: string; name: string; quantity: number; branch_id: string | null;
     sell_price: number; base_unit?: string | null; unit1?: string | null; unit2?: string | null; unit3?: string | null;
@@ -121,6 +122,7 @@ export default function SaleForm({
                             price: stringField(product.price),
                             inventory_id: stringField(product.inventory_id) || undefined,
                             packageUnit: stringField(product.packageUnit) || undefined,
+                            freeReason: stringField(product.freeReason) || undefined,
                         };
                     });
                     setProducts(normalizedProducts);
@@ -176,6 +178,12 @@ export default function SaleForm({
             showError("تنبيه", "أضف منتجاً واحداً على الأقل قبل الحفظ.");
             return;
         }
+        const isFree = (p: Product) => !(parseFloat(p.price) > 0);
+        const freeNoReason = valid.find(p => isFree(p) && !p.freeReason);
+        if (freeNoReason) {
+            showError("سعر صفر", `«${freeNoReason.name.trim()}» بسعر صفر. اكتب السعر، أو اختر السبب (هدية / ضمان) تحت السطر.`);
+            return;
+        }
         const branchId = selectedBranchId || employeeBranchId || branches[0]?.id;
         if (!branchId) {
             showError("تنبيه", "اختر الفرع أولاً.");
@@ -192,7 +200,7 @@ export default function SaleForm({
                 is_sale: true,
                 customerName: customerName.trim(),
                 customerPhone: customerPhone.trim(),
-                products: valid.map((p) => ({ name: p.name.trim(), qty: parseFloat(p.qty) || 1, price: parseFloat(p.price) || 0, inventory_id: p.inventory_id || null, packageUnit: p.packageUnit || null })),
+                products: valid.map((p) => ({ name: p.name.trim(), qty: parseFloat(p.qty) || 1, price: parseFloat(p.price) || 0, inventory_id: p.inventory_id || null, packageUnit: p.packageUnit || null, ...(parseFloat(p.price) > 0 ? {} : { freeReason: p.freeReason }) })),
                 pricing: {
                     grandTotal: String(total),
                     discount: String(discountValue),
@@ -424,6 +432,14 @@ export default function SaleForm({
                                 <div className="w-full sm:w-32 space-y-1">
                                     {i === 0 && <label className="text-xs text-muted-foreground">السعر</label>}
                                     <input type="text" inputMode="decimal" value={withCommasDecimal(p.price)} onChange={(e) => updateProduct(i, "price", decimalsOnly(e.target.value))} placeholder="0" readOnly={!!p.inventory_id} className="input-field w-full text-center read-only:opacity-80" />
+                                    {p.name.trim() && !(parseFloat(p.price) > 0) && (
+                                        <select aria-label="سبب السعر صفر" value={p.freeReason || ""} onChange={(e) => updateProduct(i, "freeReason", e.target.value)}
+                                            className={`input-field w-full text-xs py-1.5 ${p.freeReason ? "" : "border-rose-500/60"}`}>
+                                            <option value="">سعر صفر — السبب؟</option>
+                                            <option value="هدية">هدية</option>
+                                            <option value="ضمان">ضمان</option>
+                                        </select>
+                                    )}
                                 </div>
                                 <button onClick={() => removeProduct(i)} disabled={products.length === 1} className="p-2.5 bg-rose-600/10 text-rose-400 border border-rose-500/20 rounded-xl hover:bg-rose-600 hover:text-white transition-all disabled:opacity-30 disabled:cursor-not-allowed shrink-0" title="حذف">
                                     <Trash2 size={18} />

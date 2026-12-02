@@ -145,7 +145,8 @@ export default function PartsSaleForm({ branches, selectedBranchId, onClose }: {
     const addItem = (item: StockItem) => {
         const have = Number(item.quantity) || 0;
         if (have <= 0) { openNeed(item.name, item.item_code || "", item.id); return; }
-        if (item.sell_price === null || item.sell_price === undefined) { showError("السعر غير محدد", `لا يوجد سعر بيع للقطعة «${item.name}». حدّده من المخزن أولاً.`); return; }
+        // A part is never sold at 0 (a «فلتر زيت» went out at 0 د.ع): its sell price must be set in المخزن.
+        if (!(Number(item.sell_price) > 0)) { showError("السعر غير محدد", `سعر بيع القطعة «${item.name}» غير محدد أو صفر. حدّده من المخزن أولاً.`); return; }
         setStock(prev => ({ ...prev, [item.id]: Math.max(prev[item.id] ?? 0, have) }));
         setLines(prev => prev.some(l => l.inventory_id === item.id)
             ? prev.map(l => l.inventory_id === item.id ? { ...l, qty: l.qty + 1 } : l)
@@ -171,6 +172,8 @@ export default function PartsSaleForm({ branches, selectedBranchId, onClose }: {
         const ph = phoneProblem(customerPhone);
         if (ph) return ph;
         if (lines.length === 0) return "أضف قطعة واحدة على الأقل.";
+        const free = lines.filter(l => !(l.unitPrice > 0));
+        if (free.length) return `لا يُباع بسعر صفر: ${free.map(l => l.name).join("، ")}. حدّد سعر البيع من المخزن.`;
         if (shortages.length) return `الكمية أكبر من المتوفر: ${shortages.map(l => `${l.name} (المتاح ${fmt(stock[l.inventory_id] ?? 0)})`).join("، ")}.`;
         if (discountError) return discountError;
         return null;

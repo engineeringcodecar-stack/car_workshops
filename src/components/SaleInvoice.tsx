@@ -91,8 +91,8 @@ export default function SaleInvoice({ report }: { report: any }) {
                                 <td style={{ padding: '10px 12px', textAlign: 'center', color: MUTED, borderBottom: `1px solid ${LINE}` }}>{i + 1}</td>
                                 <td style={{ padding: '10px 12px', textAlign: 'right', fontWeight: 600, borderBottom: `1px solid ${LINE}` }}>{p.name}</td>
                                 <td style={{ padding: '10px 12px', textAlign: 'center', borderBottom: `1px solid ${LINE}` }} dir="ltr">{fmt(q)}</td>
-                                <td style={{ padding: '10px 12px', textAlign: 'center', borderBottom: `1px solid ${LINE}` }} dir="ltr">{fmt(pr)}</td>
-                                <td style={{ padding: '10px 12px', textAlign: 'center', fontWeight: 800, borderBottom: `1px solid ${LINE}` }} dir="ltr">{fmt(q * pr)}</td>
+                                <td style={{ padding: '10px 12px', textAlign: 'center', borderBottom: `1px solid ${LINE}` }} dir={pr > 0 ? "ltr" : "rtl"}>{pr > 0 ? fmt(pr) : (p.freeReason || "هدية")}</td>
+                                <td style={{ padding: '10px 12px', textAlign: 'center', fontWeight: 800, borderBottom: `1px solid ${LINE}` }} dir={pr > 0 ? "ltr" : "rtl"}>{pr > 0 ? fmt(q * pr) : (p.freeReason || "هدية")}</td>
                             </tr>
                         );
                     })}
