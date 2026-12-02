@@ -559,6 +559,8 @@ function ReceptionContainer() {
     const selectedBranch = branches.find(b => b.id === wizardBranchId);
     const isSectorBranch = selectedBranch?.name === 'القطاع' || selectedBranch?.name === 'فرع القطاع';
     const isPartsBranch = isPartsBranchName(selectedBranch?.name);
+    // The list itself is on the spare-parts branch: sales only, no workshop buttons.
+    const listInParts = !!selectedBranchId && isPartsBranch;
 
     if (isWizardOpen) {
         const onCloseWizard = () => {
@@ -642,8 +644,8 @@ function ReceptionContainer() {
                 {/* Header */}
                 <div className="flex flex-col md:flex-row justify-between items-stretch md:items-center gap-4">
                     <div>
-                        <h1 className="text-2xl md:text-3xl font-display font-bold text-foreground">الاستقبال وأوامر العمل</h1>
-                        <p className="text-muted-foreground text-xs md:text-sm mt-1">إدارة كروت فحص المركبات وتسجيل دخول السيارات للورشة</p>
+                        <h1 className="text-2xl md:text-3xl font-display font-bold text-foreground">{listInParts ? "البيع والاستقبال" : "الاستقبال وأوامر العمل"}</h1>
+                        <p className="text-muted-foreground text-xs md:text-sm mt-1">{listInParts ? "بيع قطع الغيار للزبائن، والقطع غير الموجودة تتحول إلى طلبات قطع الغيار" : "إدارة كروت فحص المركبات وتسجيل دخول السيارات للورشة"}</p>
                     </div>
 
                     {/* Phones: each action gets its own full-width row — wrapping left the
@@ -675,8 +677,9 @@ function ReceptionContainer() {
                             onClick={() => { rememberScroll(); setWizardSaleMode(false); setIsWizardOpen(true); }}
                             className="w-full sm:w-auto justify-center px-6 py-3.5 sm:py-3 bg-rose-600 hover:bg-rose-500 text-white font-bold rounded-2xl shadow-lg shadow-rose-500/20 transition-all flex items-center gap-2 text-sm"
                         >
-                            <UserPlus size={18} /> أمر عمل جديد
+                            {listInParts ? <><ShoppingCart size={18} /> بيع جديد</> : <><UserPlus size={18} /> أمر عمل جديد</>}
                         </button>
+                        {!listInParts && <>
                         <button
                             onClick={() => { rememberScroll(); setWizardSaleMode(true); setIsWizardOpen(true); }}
                             className="w-full sm:w-auto justify-center px-6 py-3.5 sm:py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-2xl shadow-lg shadow-emerald-500/20 transition-all flex items-center gap-2 text-sm"
@@ -689,13 +692,14 @@ function ReceptionContainer() {
                         >
                             <ClipboardList size={18} /> فحص شامل
                         </button>
+                        </>}
                     </div>
                 </div>
 
                 {/* Orders table */}
                 <div className="glass-card rounded-3xl border border-border/50 overflow-hidden">
                     <div className="p-4 md:p-6 border-b border-border/50 bg-card/30 flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-4">
-                        <h2 className="font-bold text-lg text-foreground shrink-0">سجل أوامر العمل</h2>
+                        <h2 className="font-bold text-lg text-foreground shrink-0">{listInParts ? "سجل المبيعات" : "سجل أوامر العمل"}</h2>
                         <input
                             type="text"
                             value={searchTerm}
@@ -712,7 +716,7 @@ function ReceptionContainer() {
                     ) : filteredOrders.length === 0 ? (
                         <div className="p-20 text-center text-muted-foreground space-y-4">
                             <Car size={48} className="mx-auto text-muted-foreground/50" />
-                            <p>{isSearching ? "لا توجد نتائج مطابقة للبحث." : "لا توجد أوامر عمل مسجلة حالياً."}</p>
+                            <p>{isSearching ? "لا توجد نتائج مطابقة للبحث." : (listInParts ? "لا توجد مبيعات مسجلة حالياً." : "لا توجد أوامر عمل مسجلة حالياً.")}</p>
                         </div>
                     ) : (
                         <>

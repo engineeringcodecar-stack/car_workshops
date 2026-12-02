@@ -56,6 +56,8 @@ export default function StockMaterials({ branchId, lines, onChange }: { branchId
         const s = search.trim().toLowerCase();
         return [...byId.values()].filter(i => Number(i.quantity || 0) > 0 && (!s || i.name.toLowerCase().includes(s) || String(i.murabba_id || i.item_code || "").toLowerCase().includes(s))).slice(0, 80);
     }, [byId, search]);
+    // Nothing to pick yet: the branch has no items, or its balances were not entered (zero hour).
+    const anyInStock = useMemo(() => [...byId.values()].some(i => Number(i.quantity || 0) > 0), [byId]);
     const picked = pickId ? byId.get(pickId) : undefined;
     const options = picked ? packagingOptions(picked) : [];
     const chosen = options.find(o => o.unit === unit);
@@ -77,7 +79,7 @@ export default function StockMaterials({ branchId, lines, onChange }: { branchId
     return <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5">
         <div className="flex flex-wrap items-center justify-between gap-2 p-3">
             <span className="font-bold text-sm flex items-center gap-2"><Package size={16} className="text-emerald-400" />مواد إضافية من المخزن</span>
-            <span className="text-[11px] text-muted-foreground">تنخصم من مخزن الفرع لما أمر العمل يخلص، وترجع إذا انحذف أو انلغى أو انفتح من جديد.</span>
+            <span className="text-[11px] text-muted-foreground">تُخصم من مخزن الفرع عند إنجاز أمر العمل، وتعود للمخزن إذا حُذف الأمر أو أُلغي أو أُعيد فتحه.</span>
         </div>
 
         {lines.length > 0 && <div className="px-3 pb-3 space-y-2">
@@ -96,13 +98,17 @@ export default function StockMaterials({ branchId, lines, onChange }: { branchId
             })}
         </div>}
 
-        <div className="border-t border-emerald-500/20 p-3 grid gap-2 sm:grid-cols-[1fr_1.4fr_9rem_5rem_auto] items-end">
+        {loaded && !anyInStock ? (
+            <p className="border-t border-emerald-500/20 px-3 py-2.5 text-xs text-muted-foreground">
+                {byId.size ? "أرصدة مخزن هذا الفرع لم تُدخل بعد، فلا توجد مادة متوفرة للإضافة. تظهر المواد هنا بعد إدخال الجرد." : "لا توجد مواد في مخزن هذا الفرع بعد. تظهر هنا بعد تحميل مخزن الفرع."}
+            </p>
+        ) : <div className="border-t border-emerald-500/20 p-3 grid gap-2 sm:grid-cols-[1fr_1.4fr_9rem_5rem_auto] items-end">
             <label className="text-[11px] text-muted-foreground">بحث (الاسم أو الرقم)
-                <input type="text" value={search} onChange={e => setSearch(e.target.value)} placeholder="مثال: 5W30" className="input-field text-xs py-1.5 w-full mt-1" />
+                <input type="text" value={search} onChange={e => setSearch(e.target.value)} placeholder="اكتب اسم المادة أو رقمها" className="input-field text-xs py-1.5 w-full mt-1" />
             </label>
             <label className="text-[11px] text-muted-foreground">المادة
                 <select value={pickId} onChange={e => pick(e.target.value)} className="input-field text-xs py-1.5 w-full mt-1">
-                    <option value="">{!loaded ? "جاري تحميل المخزن..." : matches.length ? "اختر مادة من مخزن الفرع" : byId.size ? "لا توجد مادة متوفرة بهذا الاسم" : "مخزن هذا الفرع فارغ"}</option>
+                    <option value="">{!loaded ? "جاري تحميل المخزن..." : matches.length ? "اختر مادة من مخزن الفرع" : "لا توجد مادة متوفرة بهذا الاسم"}</option>
                     {matches.map(i => <option key={i.id} value={i.id}>{i.name}{i.murabba_id || i.item_code ? ` — ${i.murabba_id || i.item_code}` : ""} (المتوفر {formatInventoryStock(i)})</option>)}
                 </select>
             </label>
@@ -118,7 +124,7 @@ export default function StockMaterials({ branchId, lines, onChange }: { branchId
             <button type="button" onClick={add} disabled={!picked || !chosen || chosen.price === null || !(parseFloat(qty) > 0)}
                 className="flex items-center justify-center gap-1 px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold disabled:opacity-40"><Plus size={14} />إضافة</button>
             {picked && chosen && chosen.price !== null && parseFloat(qty) > chosen.available &&
-                <p className="sm:col-span-5 text-[11px] text-amber-400">المتوفر {formatInventoryStock(picked)} فقط — أمر العمل ما راح يكتمل إذا الكمية ما تكفي وقت الإنجاز.</p>}
-        </div>
+                <p className="sm:col-span-5 text-[11px] text-amber-400">المتوفر {formatInventoryStock(picked)} فقط — لن يكتمل أمر العمل إذا لم تكفِ الكمية وقت الإنجاز.</p>}
+        </div>}
     </div>;
 }
