@@ -314,27 +314,34 @@ export default function AuditPage() {
                 return;
             }
 
+            // total_price is already net of the discount reception gave (pricing.discount). Closing
+            // used to overwrite that discount with the accountant's (usually empty) one: the total
+            // stayed reduced but the discount read 0 (#10896: 108,600 → 90,000, then خصم 0).
+            // Now reception's discount is kept and the accountant's is added on top of it.
+            const recDiscount = Math.max(0, num(services[0]?.pricing?.discount));
             // The fresh total wins even when it is 0 on purpose (fully discounted at reception);
-            // only a missing total falls back to the service lines.
-            const grand = freshTotal
-                || (zeroTotalOnPurpose(rawTotal, services[0]?.pricing) ? 0 : invoiceLines(o).reduce((s, l) => s + l.price, 0));
+            // only a missing total falls back to the service lines (which are before any discount).
+            const base = freshTotal
+                || (zeroTotalOnPurpose(rawTotal, services[0]?.pricing) ? 0 : Math.max(0, invoiceLines(o).reduce((s, l) => s + l.price, 0) - recDiscount));
             const inp = getInput(o);
             const discount = num(inp.discount);
             // A contract (آجل) invoice is closed onto the contract's balance: nothing is
             // collected at the desk unless the accountant types an amount. Everyone else
             // defaults to paying the full net, as before.
-            const received = inp.received === "" ? (o.contract_id ? 0 : grand - discount) : num(inp.received);
-            const dp = discountProblem(discount, grand, discountCap);
+            const received = inp.received === "" ? (o.contract_id ? 0 : base - discount) : num(inp.received);
+            const dp = discountProblem(discount, base, discountCap);
             if (dp) { showError("الخصم غير مسموح", dp); return; }
-            if (received > (grand - discount)) { showError("خطأ", "المبلغ الواصل أكبر من الصافي المطلوب."); return; }
-            const net = grand - discount;
+            if (received > (base - discount)) { showError("خطأ", "المبلغ الواصل أكبر من الصافي المطلوب."); return; }
+            const net = base - discount;
+            const grand = base + recDiscount;
 
             services[0] = {
                 ...services[0],
                 pricing: {
                     ...(services[0]?.pricing || {}),
                     grandTotal: String(grand),
-                    discount: String(discount),
+                    discount: String(recDiscount + discount),
+                    ...(recDiscount > 0 ? { receptionDiscount: String(recDiscount) } : {}),
                     amountReceived: String(received),
                     accounted: true,
                     // Actual moment of accounting — the daily "closed" view filters on this.
@@ -533,12 +540,16 @@ export default function AuditPage() {
                         // total_price alone is NOT trusted for closed rows: it is the NET, and
                         // an edit after closing could have rewritten it — which is exactly how
                         // cards ended up showing مجموع 95,000, خصم 0, صافي 80,000 at once.
-                        const grand = accounted
+                        // Before closing: total_price is net of reception's discount, so المجموع adds it back
+                        // and the accountant's discount comes on top (same figures closeAccounting saves).
+                        const recDiscount = accounted ? 0 : Math.max(0, num(p.discount));
+                        const base = accounted
                             ? (num(p.grandTotal) || num(o.total_price) || (String(p.grandTotal ?? '') === '0' ? 0 : lineSum))
-                            : (num(o.total_price) || (zeroTotalOnPurpose(o.total_price, p) ? 0 : lineSum));
+                            : (num(o.total_price) || (zeroTotalOnPurpose(o.total_price, p) ? 0 : Math.max(0, lineSum - recDiscount)));
+                        const grand = base + recDiscount;
                         const inp = getInput(o);
-                        const net = grand - num(inp.discount);
-                        const discountError = accounted ? null : discountProblem(num(inp.discount), grand, discountCap);
+                        const net = base - num(inp.discount);
+                        const discountError = accounted ? null : discountProblem(num(inp.discount), base, discountCap);
                         const open = expanded === o.id;
                         return (
                             <div key={o.id} className="glass-card rounded-2xl border border-border overflow-hidden">
@@ -557,7 +568,7 @@ export default function AuditPage() {
                                                 <span className="text-[10px] text-muted-foreground whitespace-nowrap flex items-center gap-1" title={stampLabel}>
                                                     <Clock size={10} /> {fmtDateTime(stampIso)}
                                                 </span>
-                                                {!accounted && <WaitAge iso={stampIso} />}
+                                                {!accounted && !isAuditExcluded(o) && <WaitAge iso={stampIso} />}
                                                 </>
                                             );
                                         })()}
@@ -636,9 +647,10 @@ export default function AuditPage() {
                                                 </>
                                             ) : (
                                                 <>
+                                                    {recDiscount > 0 && <Row label="خصم الاستقبال" value={`${recDiscount.toLocaleString('en-US')} د.ع`} />}
                                                     <div className="grid grid-cols-2 gap-3">
                                                         <div>
-                                                            <label className="text-xs text-muted-foreground block mb-1">الخصم (د.ع)</label>
+                                                            <label className="text-xs text-muted-foreground block mb-1">{recDiscount > 0 ? 'خصم إضافي (د.ع)' : 'الخصم (د.ع)'}</label>
                                                             <input inputMode="numeric" dir="ltr" value={withCommas(inp.discount)} onChange={e => setInput(o.id, 'discount', digitsOnly(e.target.value))} placeholder="0" className="w-full bg-muted/50 border border-border rounded-xl p-2.5 text-sm text-right focus:outline-none focus:border-amber-500 font-bold" />
                                                         </div>
                                                         <div>
@@ -652,7 +664,7 @@ export default function AuditPage() {
                                                         </p>
                                                     )}
                                                     {discountError && <p role="alert" className="text-xs font-bold text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-lg px-3 py-2">{discountError}</p>}
-                                                    {!discountError && discountCap !== null && <p className="text-[11px] text-muted-foreground">أعلى خصم مسموح لحسابك: {discountCap}% ({Math.floor(grand * discountCap / 100).toLocaleString('en-US')} د.ع)</p>}
+                                                    {!discountError && discountCap !== null && <p className="text-[11px] text-muted-foreground">أعلى خصم مسموح لحسابك: {discountCap}% ({Math.floor(base * discountCap / 100).toLocaleString('en-US')} د.ع)</p>}
                                                     <div className="flex items-center justify-between text-sm pt-1 border-t border-border/60">
                                                         <span className="text-muted-foreground">الصافي بعد الخصم</span>
                                                         <span className={`font-bold ${net < 0 ? 'text-rose-400' : 'text-foreground'}`}>{discountError ? '—' : `${net.toLocaleString('en-US')} د.ع`}</span>

@@ -9,7 +9,7 @@ import { useSearchParams, useRouter } from "next/navigation";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { useAuth } from "@/lib/AuthProvider";
 import { discountProblem, useDiscountCap } from "@/lib/discount";
-import { normalizeIraqiPhone, phoneProblem, vehicleProblem, UNKNOWN } from "@/lib/validate";
+import { normalizeIraqiPhone, phoneProblem, vehicleFieldProblem, focusField, UNKNOWN, type FieldProblem } from "@/lib/validate";
 import { supabase } from "@/lib/supabase";
 import { normalizeBookletCode } from "@/lib/booklet";
 import {
@@ -208,7 +208,7 @@ function sumExtraEntries(selected: unknown): number {
 // only cleaned, so an old customer saved another way is still found.
 const normalizePhone = (value: string): string => {
     const iraqi = normalizeIraqiPhone(value);
-    return /^07\d{9}$/.test(iraqi) ? iraqi : toLatinDigits(value).replace(/[\s-]/g, "");
+    return /^07\d{9}(\/\d{1,4})?$/.test(iraqi) ? iraqi : toLatinDigits(value).replace(/[\s-]/g, "");
 };
 
 // Estimated minutes per service that needs work (reception's starting estimate).
@@ -551,6 +551,10 @@ export default function StandardReception({
     // ---------- STEP 1: Customer & Vehicle ----------
     const [name, setName] = useState("");
     const [phone, setPhone] = useState("");
+    // The number on file for the picked customer: an old record is not re-checked unless it is edited here.
+    const loadedPhone = useRef("");
+    // A failed step-1 check names its field: the form scrolls to it and shows the message under it.
+    const [fieldErr, setFieldErr] = useState<FieldProblem | null>(null);
     const [clientSuggestions, setClientSuggestions] = useState<{ id: string; name: string; phone: string; vehicles: any[] }[]>([]);
     const [isSearchingClient, setIsSearchingClient] = useState(false);
     const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
@@ -727,7 +731,7 @@ export default function StandardReception({
                 const client = vehicle ? (Array.isArray(vehicle.clients) ? vehicle.clients[0] : vehicle.clients) : null;
                 
                 if (client) {
-                    setName(client.name); setPhone(client.phone); setSelectedClientId(client.id);
+                    setName(client.name); setPhone(client.phone); loadedPhone.current = client.phone || ""; setSelectedClientId(client.id);
                 }
                 if (vehicle) {
                     setMake(vehicle.make || ""); setModel(vehicle.model || "");
@@ -793,7 +797,7 @@ export default function StandardReception({
                 .eq('id', prefillVehicleId).single();
             if (!v) return;
             const client = Array.isArray(v.clients) ? v.clients[0] : v.clients;
-            if (client) { setName(client.name || ""); setPhone(client.phone || ""); setSelectedClientId(client.id); }
+            if (client) { setName(client.name || ""); setPhone(client.phone || ""); loadedPhone.current = client.phone || ""; setSelectedClientId(client.id); }
             setMake(v.make || ""); setModel(v.model || "");
             setEngineSize(v.engine_size || ""); setPlateNumber(v.plate_number || "");
             setBookletSerial(v.booklet_serial || "");
@@ -914,6 +918,7 @@ export default function StandardReception({
 
     const selectSuggestion = (client: any) => {
         setPhone(client.phone);
+        loadedPhone.current = client.phone || "";
         setName(client.name);
         setSelectedClientId(client.id);
         setClientSuggestions([]);
@@ -1087,15 +1092,22 @@ export default function StandardReception({
     };
 
     const handleNextStep1 = () => {
+        // The message used to show only at the top of the page while the receptionist was down at
+        // «التالي», so the button looked dead: now the form scrolls to the field and says it there.
+        const fail = (p: FieldProblem) => { setError(p.msg); setFieldErr(p); focusField(p.field); };
         if (!name || !phone || !make || !engineSize.trim()) {
-            setError("يرجى تعبئة الحقول المطلوبة (اسم، هاتف، نوع السيارة، حجم المحرك)");
+            const field: FieldProblem["field"] = !phone ? "phone" : !name ? "name" : !make ? "make" : "engineSize";
+            fail({ field, msg: "يرجى تعبئة الحقول المطلوبة (اسم، هاتف، نوع السيارة، حجم المحرك)" });
             return;
         }
-        // A returning customer keeps the number on file; a new one must give a valid mobile.
-        const fieldIssue = (!selectedClientId ? phoneProblem(phone) : null)
-            || vehicleProblem({ engineSize, model, odometer, tireSize });
-        if (fieldIssue) { setError(fieldIssue); return; }
-        setError(null); setStep(2);
+        // A new customer, or a number edited on this card, must be a valid mobile («0770abc» passed
+        // before when a customer was picked). An old number on file is left as it is unless edited.
+        const phoneEdited = !!selectedClientId && normalizePhone(phone) !== normalizePhone(loadedPhone.current);
+        const phoneIssue = !selectedClientId || phoneEdited ? phoneProblem(phone) : null;
+        const fieldIssue: FieldProblem | null = phoneIssue ? { field: "phone", msg: phoneIssue }
+            : vehicleFieldProblem({ engineSize, model, odometer, tireSize });
+        if (fieldIssue) { fail(fieldIssue); return; }
+        setError(null); setFieldErr(null); setStep(2);
     };
 
     const handleNextStep2 = () => { 
@@ -1167,7 +1179,9 @@ export default function StandardReception({
             if (editReportId && selectedClientId) {
                 const patch: { name?: string; phone?: string } = {};
                 if (name.trim()) patch.name = name.trim();
-                if (normalizePhone(phone)) patch.phone = normalizePhone(phone);
+                // Only a number edited on this card is written: rewriting an old number in a new spelling
+                // (spaces removed) would hit the server's phone check although nobody changed it.
+                if (normalizePhone(phone) && normalizePhone(phone) !== normalizePhone(loadedPhone.current)) patch.phone = normalizePhone(phone);
                 const { error: ue } = await supabase.from('clients').update(patch).eq('id', selectedClientId);
                 if (ue) {
                     if (ue.code === '23505') throw new Error('رقم الهاتف هذا مسجّل لعميل آخر. أعد الرقم الأصلي أو اختر العميل الصحيح.');
@@ -1318,6 +1332,10 @@ export default function StandardReception({
                     const hasGrand = p.grandTotal !== undefined && p.grandTotal !== null && p.grandTotal !== "";
                     const oldGrand = hasGrand ? num(p.grandTotal) : num(freshRow?.total_price) + num(p.discount);
                     const grand = Math.max(0, newLines - Math.max(0, oldLines - oldGrand));
+                    // Lowering a CLOSED total is only done by reopening it (logged in الرقابة), never by an edit.
+                    if (grand < oldGrand && !isSale) {
+                        throw new Error("الفاتورة محاسَبة ومغلقة ولا يُنزَّل مجموعها بالتعديل. أعد فتحها أولاً بزر «إرجاع للعمل» (يُسجَّل في الرقابة)، ثم عدّل السعر.");
+                    }
                     const fits = num(p.amountReceived) + num(p.discount) <= grand;
                     if (grand !== oldGrand && !fits && newLines !== oldLines) {
                         throw new Error("الفاتورة مغلقة والمبلغ الواصل أو الخصم أكبر من المجموع الجديد. أعد فتح الطلب أولاً ثم عدّل السعر.");
@@ -1482,9 +1500,10 @@ export default function StandardReception({
                                 <label className="text-sm font-medium text-muted-foreground">رقم الهاتف <span className="text-rose-500">*</span></label>
                                 <div className="relative">
                                     <Phone className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none z-10" size={18} />
-                                    <input type="tel" dir="ltr" placeholder="+964 7X XXX XXXX" className="input-field text-right" style={{ paddingRight: '2.5rem' }} value={phone} onChange={handlePhoneChange} />
+                                    <input data-field="phone" type="tel" dir="ltr" placeholder="+964 7X XXX XXXX" className="input-field text-right" style={{ paddingRight: '2.5rem' }} value={phone} onChange={handlePhoneChange} />
                                     {isSearchingClient && <Loader2 className="absolute left-3 top-1/2 -translate-y-1/2 text-rose-500 animate-spin" size={16} />}
                                 </div>
+                                {fieldErr?.field === "phone" && <p role="alert" className="text-xs font-bold text-rose-400 mt-1">{fieldErr.msg}</p>}
                                 {clientSuggestions.length > 0 && (
                                     <div className="absolute z-50 w-full mt-1 bg-popover border border-border rounded-xl shadow-2xl overflow-hidden max-h-48 overflow-y-auto">
                                         {clientSuggestions.map(c => (
@@ -1500,7 +1519,8 @@ export default function StandardReception({
                             </div>
                             <div className="space-y-2">
                                 <label className="text-sm font-medium text-muted-foreground">اسم العميل <span className="text-rose-500">*</span></label>
-                                <input type="text" placeholder="مثال: أحمد محمد" className="input-field" value={name} onChange={e => setName(e.target.value)} />
+                                <input data-field="name" type="text" placeholder="مثال: أحمد محمد" className="input-field" value={name} onChange={e => setName(e.target.value)} />
+                                {fieldErr?.field === "name" && <p role="alert" className="text-xs font-bold text-rose-400 mt-1">{fieldErr.msg}</p>}
                             </div>
                             <ContractBanner contracts={contracts} contractId={contractId} />
                             {isGarageBranch && (
@@ -1587,11 +1607,13 @@ export default function StandardReception({
                         <div className="grid grid-cols-2 gap-4">
                             <div className="space-y-2">
                                 <label className="text-sm font-medium text-muted-foreground">نوع السيارة <span className="text-rose-500">*</span></label>
-                                <input type="text" placeholder="تويوتا" className="input-field" value={make} onChange={e => setMake(e.target.value)} />
+                                <input data-field="make" type="text" placeholder="تويوتا" className="input-field" value={make} onChange={e => setMake(e.target.value)} />
+                                {fieldErr?.field === "make" && <p role="alert" className="text-xs font-bold text-rose-400 mt-1">{fieldErr.msg}</p>}
                             </div>
                             <div className="space-y-2">
                                 <label className="text-sm font-medium text-muted-foreground">الموديل</label>
-                                <input type="text" placeholder="كامري 2022" className="input-field" value={model} onChange={e => setModel(e.target.value)} />
+                                <input data-field="model" type="text" placeholder="كامري 2022" className="input-field" value={model} onChange={e => setModel(e.target.value)} />
+                                {fieldErr?.field === "model" && <p role="alert" className="text-xs font-bold text-rose-400 mt-1">{fieldErr.msg}</p>}
                             </div>
                             <div className="space-y-2 col-span-2">
                                 <label className="text-sm font-medium text-muted-foreground">رقم اللوحة</label>
@@ -1603,19 +1625,21 @@ export default function StandardReception({
                             <div className="space-y-2">
                                 <label className="text-sm font-medium text-muted-foreground">حجم المحرك <span className="text-rose-500">*</span></label>
                                 <div className="flex gap-2">
-                                    <input type="text" placeholder="2.5L" className="input-field flex-1 min-w-0" value={engineSize} onChange={e => setEngineSize(e.target.value)} />
+                                    <input data-field="engineSize" type="text" placeholder="2.5L" className="input-field flex-1 min-w-0" value={engineSize} onChange={e => setEngineSize(e.target.value)} />
                                     <button type="button" onClick={() => setEngineSize(UNKNOWN)} className={`shrink-0 px-3 rounded-xl border text-xs font-bold transition-colors ${engineSize === UNKNOWN ? 'bg-amber-500/15 border-amber-500/50 text-amber-400' : 'bg-card border-border text-muted-foreground hover:border-amber-500/50'}`}>{UNKNOWN}</button>
                                 </div>
+                                {fieldErr?.field === "engineSize" && <p role="alert" className="text-xs font-bold text-rose-400 mt-1">{fieldErr.msg}</p>}
                             </div>
                             <div className="space-y-2">
                                 <label className="text-sm font-medium text-muted-foreground">عداد السيارة</label>
                                 <div className="flex gap-2">
-                                    <input type="text" inputMode="numeric" dir="ltr" placeholder="0" className="input-field text-right flex-1" value={withCommas(odometer)} onChange={e => setOdometer(digitsOnly(e.target.value))} />
+                                    <input data-field="odometer" type="text" inputMode="numeric" dir="ltr" placeholder="0" className="input-field text-right flex-1" value={withCommas(odometer)} onChange={e => setOdometer(digitsOnly(e.target.value))} />
                                     <div className="flex rounded-xl border border-border overflow-hidden shrink-0">
                                         <button type="button" onClick={() => setOdometerUnit('km')} className={`px-3 text-sm font-bold transition-colors ${odometerUnit === 'km' ? 'bg-rose-600 text-white' : 'bg-card text-muted-foreground hover:bg-muted'}`}>كم</button>
                                         <button type="button" onClick={() => setOdometerUnit('mi')} className={`px-3 text-sm font-bold transition-colors ${odometerUnit === 'mi' ? 'bg-rose-600 text-white' : 'bg-card text-muted-foreground hover:bg-muted'}`}>ميل</button>
                                     </div>
                                 </div>
+                                {fieldErr?.field === "odometer" && <p role="alert" className="text-xs font-bold text-rose-400 mt-1">{fieldErr.msg}</p>}
                                 {/* Future odometer: current reading + a service interval (km auto-converted to miles). */}
                                 <div className="flex flex-wrap gap-1.5 pt-1">
                                     {FUTURE_INTERVALS.map(km => (
@@ -1634,8 +1658,9 @@ export default function StandardReception({
                                 <div className="pt-1">
                                     <label className="text-sm font-medium text-muted-foreground">حجم الإطار</label>
                                     <div className="mt-1" dir="ltr">
-                                        <input type="text" inputMode="numeric" placeholder="205 / 55 / 16" title="العرض / الارتفاع / قطر الجنط" className="input-field text-center w-full" value={tireSize} onChange={e => setTireSize(formatTireSize(e.target.value))} />
+                                        <input data-field="tireSize" type="text" inputMode="numeric" placeholder="205 / 55 / 16" title="العرض / الارتفاع / قطر الجنط" className="input-field text-center w-full" value={tireSize} onChange={e => setTireSize(formatTireSize(e.target.value))} />
                                     </div>
+                                    {fieldErr?.field === "tireSize" && <p role="alert" className="text-xs font-bold text-rose-400 mt-1">{fieldErr.msg}</p>}
                                     <span className="text-[10px] text-muted-foreground mt-1 block">العرض / الارتفاع / قطر الجنط (اختياري).</span>
                                 </div>
                             </div>
