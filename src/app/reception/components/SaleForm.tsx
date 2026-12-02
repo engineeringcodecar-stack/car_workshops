@@ -471,7 +471,7 @@ export default function SaleForm({
 
                         <div className="flex items-center justify-between border-t border-border/50 pt-3">
                             <span className="text-lg font-bold text-foreground">الصافي المطلوب</span>
-                            <span className="text-2xl font-black text-emerald-400">{netTotal.toLocaleString()}</span>
+                            <span className="text-2xl font-black text-emerald-400">{discountError || netTotal < 0 ? "—" : netTotal.toLocaleString()}</span>
                         </div>
                     </div>
                 </div>

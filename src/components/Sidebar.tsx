@@ -284,6 +284,7 @@ export function Sidebar() {
 
     const authorizedCategories = inPartsBranch
         ? permittedCategories.map(c => ({ ...c, items: c.items.filter(i => i.href.startsWith('/my/') || PARTS_BRANCH_PAGES.includes(i.href)) }))
+            .filter(c => c.items.length > 0) // no heading left with nothing under it
         : permittedCategories;
     // Ctrl+K still reaches every permitted page, so an owner on the parts branch can jump anywhere.
     const allowedItems = permittedCategories.flatMap(c => c.items);
@@ -292,6 +293,8 @@ export function Sidebar() {
         pages: allowedItems.map(i => ({ href: i.href, label: i.label, icon: i.icon })),
         canOrders: allowedItems.some(i => i.href === "/reception" || i.href === "/work-orders"),
         canCustomers: allowedItems.some(i => i.href === "/customers"),
+        branchName: branches.find(b => b.id === employeeBranchId)?.name,
+        canAllBranches: isAdminRole,
     };
 
     const sidebarBg = "bg-card/95 backdrop-blur-xl border-l border-border";

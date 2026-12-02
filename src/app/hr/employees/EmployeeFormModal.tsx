@@ -74,7 +74,8 @@ export default function EmployeeFormModal({ employee, branches, onClose, onSaved
         e.preventDefault();
         if (!form.full_name.trim()) return showError("تنبيه", "اسم الموظف مطلوب.");
         if (!form.employee_code.trim()) return showError("تنبيه", "الرقم الوظيفي مطلوب.");
-        if (!(parseFloat(form.required_monthly_hours) > 0)) return showError("تنبيه", "اكتب الساعات الشهرية المطلوبة من الموظف؛ عليها يُحسب الحضور والنقص.");
+        // Required for a new record; an imported or old record with 0 can still be saved and filled later.
+        if (!employee && !(parseFloat(form.required_monthly_hours) > 0)) return showError("تنبيه", "اكتب الساعات الشهرية المطلوبة من الموظف؛ عليها يُحسب الحضور والنقص.");
         const wage = form.wage_rate.trim() === "" ? 0 : parseFloat(form.wage_rate);
         if (!(wage >= 0)) return showError("تنبيه", "قيمة الأجر غير صحيحة.");
 

@@ -511,7 +511,7 @@ function ReceptionContainer() {
                         if (o.branch_id) setSelectedBranchId(o.branch_id);
                         router.push(`/reception?edit=${o.id}`);
                     }}
-                    className={`${btn} ms-3 bg-rose-600/10 text-rose-400 border-rose-500/20 hover:bg-rose-600 hover:text-white`}
+                    className={`${btn} ms-3 bg-sky-600/10 text-sky-400 border-sky-500/20 hover:bg-sky-600 hover:text-white`}
                     title="تعديل أمر العمل"
                 >
                     <Edit2 size={16} />
@@ -525,9 +525,11 @@ function ReceptionContainer() {
                         <RefreshCcw size={16} />
                     </button>
                 )}
+                {/* Delete stands apart from «تعديل» (they used to sit side by side in the same red). */}
+                <span className="w-px h-7 bg-border mx-2 self-center shrink-0" aria-hidden="true" />
                 <button
                     onClick={() => handleDeleteOrder(o.id, o.report_number)}
-                    className={`${btn} ms-3 bg-rose-600/10 text-rose-400 border-rose-500/20 hover:bg-rose-600 hover:text-white`}
+                    className={`${btn} bg-rose-600/10 text-rose-400 border-rose-500/20 hover:bg-rose-600 hover:text-white`}
                     title="حذف أمر العمل"
                 >
                     <Trash2 size={16} />

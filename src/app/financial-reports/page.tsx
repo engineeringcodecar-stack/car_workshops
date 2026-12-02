@@ -632,7 +632,7 @@ export default function ReportsPage() {
                                     )
                                 )
                             ) : reportData.length > 0 && (
-                                <table className="w-full min-w-[860px] text-right border-collapse text-sm">
+                                <table className={`w-full ${activeTab === 'work-orders' ? 'min-w-[860px]' : 'min-w-[640px]'} text-right border-collapse text-sm`}>
                                     <thead className="bg-muted sticky top-0 border-b border-border z-10">
                                         <tr>
                                             {activeTab === 'inventory' ? (
@@ -646,23 +646,21 @@ export default function ReportsPage() {
                                             ) : activeTab === 'work-orders' ? (
                                                 <>
                                                     <th className="p-3 text-muted-foreground font-bold">#</th>
+                                                    <th className="p-3 text-muted-foreground font-bold">الإجمالي</th>
                                                     <th className="p-3 text-muted-foreground font-bold">العميل</th>
                                                     <th className="p-3 text-muted-foreground font-bold">السيارة / اللوحة</th>
                                                     <th className="p-3 text-muted-foreground font-bold text-center">العداد (كم)</th>
                                                     <th className="p-3 text-muted-foreground font-bold">المشرف / الفني</th>
                                                     <th className="p-3 text-muted-foreground font-bold">الخدمات والتفاصيل</th>
                                                     <th className="p-3 text-muted-foreground font-bold text-center">الحالة</th>
-                                                    <th className="p-3 text-muted-foreground font-bold text-left">الإجمالي</th>
                                                 </>
                                             ) : (
                                                 <>
-                                                    <th className="p-4 text-muted-foreground font-bold">المعرف</th>
-                                                    <th className="p-4 text-muted-foreground font-bold">نوع الدخل</th>
-                                                    <th className="p-4 text-muted-foreground font-bold">العميل والتفاصيل</th>
-                                                    <th className="p-4 text-muted-foreground font-bold text-center">الحالة</th>
-                                                    <th className="p-4 text-muted-foreground font-bold text-center">التاريخ</th>
-                                                    <th className="p-4 text-muted-foreground font-bold text-left">الصافي</th>
-                                                    <th className="p-4 text-muted-foreground font-bold text-left">المحصل</th>
+                                                    <th className="p-3 text-muted-foreground font-bold">الرقم / التاريخ</th>
+                                                    <th className="p-3 text-muted-foreground font-bold">الصافي</th>
+                                                    <th className="p-3 text-muted-foreground font-bold">المحصل</th>
+                                                    <th className="p-3 text-muted-foreground font-bold">العميل والتفاصيل</th>
+                                                    <th className="p-3 text-muted-foreground font-bold text-center">النوع / الحالة</th>
                                                 </>
                                             )}
                                         </tr>
@@ -681,6 +679,7 @@ export default function ReportsPage() {
                                                 ) : activeTab === 'work-orders' ? (
                                                     <>
                                                         <td className="p-3 font-mono text-xs text-muted-foreground">#{row.id}</td>
+                                                        <td className="p-3 font-mono font-bold text-emerald-500 whitespace-nowrap">{row.total_price.toLocaleString("en-US")}</td>
                                                         <td className="p-3 font-bold text-foreground">{row.client}</td>
                                                         <td className="p-3">
                                                             <p className="text-foreground font-bold text-sm">{row.vehicle}</p>
@@ -700,28 +699,21 @@ export default function ReportsPage() {
                                                                 {row.status}
                                                             </span>
                                                         </td>
-                                                        <td className="p-3 font-mono font-bold text-emerald-500 text-left whitespace-nowrap">{row.total_price.toLocaleString("en-US")}</td>
                                                     </>
                                                 ) : (
                                                     <>
-                                                        <td className="p-4 font-mono text-xs text-muted-foreground w-20">#{row.id}</td>
-                                                        <td className="p-4">
-                                                            <span className={`px-2 py-1 rounded text-[10px] font-bold border flex items-center gap-1 w-max ${row.type === 'بيع مباشر' ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20' : 'bg-blue-500/10 text-blue-600 border-blue-500/20'}`}>
-                                                                {row.type === 'بيع مباشر' ? <ShoppingCart size={12}/> : <Wrench size={12} />} {row.type}
-                                                            </span>
-                                                        </td>
-                                                        <td className="p-4">
+                                                        <td className="p-3 font-mono text-xs text-muted-foreground whitespace-nowrap">#{row.id}<span className="block text-[11px]">{new Date(row.created_at).toLocaleDateString('en-GB')}</span></td>
+                                                        <td className="p-3 font-mono font-bold text-muted-foreground whitespace-nowrap">{row.total_price.toLocaleString("en-US")}</td>
+                                                        <td className="p-3 font-mono font-bold text-base text-emerald-500 whitespace-nowrap">{row.received.toLocaleString("en-US")}</td>
+                                                        <td className="p-3">
                                                             <p className="text-foreground font-bold mb-1">{row.client}</p>
                                                             <p className="text-xs text-muted-foreground">{row.details}</p>
                                                         </td>
-                                                        <td className="p-4 text-xs text-center">
-                                                            <span className={`whitespace-nowrap inline-flex justify-center px-2 py-1 rounded-full border ${row.status === 'تم الانتهاء' || row.status === 'مكتمل' ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600' : 'bg-muted border-border text-muted-foreground'}`}>
+                                                        <td className="p-3 text-xs"><div className="flex flex-col items-center gap-1"><span className={`px-2 py-1 rounded text-[10px] font-bold border flex items-center gap-1 w-max ${row.type === 'بيع مباشر' ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20' : 'bg-blue-500/10 text-blue-600 border-blue-500/20'}`}>
+                                                                {row.type === 'بيع مباشر' ? <ShoppingCart size={12}/> : <Wrench size={12} />} {row.type}
+                                                            </span><span className={`whitespace-nowrap inline-flex justify-center px-2 py-1 rounded-full border ${row.status === 'تم الانتهاء' || row.status === 'مكتمل' ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600' : 'bg-muted border-border text-muted-foreground'}`}>
                                                                 {row.status}
-                                                            </span>
-                                                        </td>
-                                                        <td className="p-4 text-muted-foreground font-mono text-xs text-center whitespace-nowrap">{new Date(row.created_at).toLocaleDateString('en-GB')}</td>
-                                                        <td className="p-4 font-mono font-bold text-muted-foreground text-left whitespace-nowrap">{row.total_price.toLocaleString("en-US")}</td>
-                                                        <td className="p-4 font-mono font-bold text-lg text-emerald-500 text-left whitespace-nowrap">{row.received.toLocaleString("en-US")}</td>
+                                                            </span></div></td>
                                                     </>
                                                 )}
                                             </tr>

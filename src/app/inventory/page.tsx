@@ -10,6 +10,7 @@ import { showConfirm, showError, showSuccess } from "@/lib/alerts";
 import {
     deriveBaseQuantity, formatInventoryStock, INVENTORY_UNITS, normalizeInventoryHeader,
     parseInventoryNumber, stockUnitsPerPackage,
+    isServiceItem,
 } from "@/lib/inventory";
 
 type Branch = { id: string; name: string };
@@ -167,14 +168,7 @@ const INVENTORY_COLUMNS: InventoryColumn[] = [
     { key: "notes", label: "ملاحظات", value: item => item.notes || "—" },
     { key: "added", label: "تاريخ الإضافة", value: item => item.created_at ? new Date(item.created_at).toLocaleDateString("en-GB") : "—" },
 ];
-// Labour and services were imported into the stock sheet next to the materials. They have no stock,
-// so they are listed apart and never counted as «منخفض» or «نافد».
-// The live sheet keeps everything under «مواد عامة», so the name decides: labour lines start with
-// أجور / تبديل / فحص / ميزانية… A category is used only when it is exactly a service category.
-const SERVICE_CATEGORIES = new Set(["أجور", "اجور", "أجور عمل", "اجور عمل", "خدمات", "خدمة", "الخدمات", "الأجور"]);
-const SERVICE_NAME = /^(أجور|اجور|أجرة|اجرة|تبديل|فحص|ميزانية|ميزانيه|تنظيف|تصليح|صيانة|صيانه|برمجة|خدمة)\s/;
-const isServiceItem = (item: Pick<InventoryRow, "name" | "category">) =>
-    SERVICE_CATEGORIES.has(String(item.category || "").trim()) || SERVICE_NAME.test(String(item.name || "").trim());
+// Labour and services (no stock) are told apart by isServiceItem (src/lib/inventory.ts).
 // A material is «منخفض» only when some stock is left at or under its minimum; zero is «نافد».
 const stockState = (item: InventoryRow): "service" | "out" | "low" | "ok" => {
     if (isServiceItem(item)) return "service";
@@ -536,7 +530,7 @@ export default function InventoryPage() {
                                         const state = stockState(item);
                                         const stockCls = state === "out" ? "text-rose-400" : state === "low" ? "text-amber-400" : state === "service" ? "text-muted-foreground" : "text-emerald-400";
                                         return <tr key={item.id} className="border-t border-border/70 hover:bg-muted/30">
-                                            {activeColumns.map(column => <td key={column.key} className={`p-3 ${column.key === "code" ? "font-mono" : ""} ${column.key === "name" ? "font-bold" : ""} ${column.key === "stock" ? `font-bold ${stockCls}` : ""}`}>{column.key === "stock" && state === "service" ? "خدمة" : column.key === "stock" && state === "out" ? "نافد" : column.value(item, branches)}</td>)}
+                                            {activeColumns.map(column => <td key={column.key} className={`p-3 ${column.key === "code" ? "font-mono" : ""} ${column.key === "name" ? "font-bold" : ""} ${column.key === "stock" ? `font-bold ${stockCls}` : ""}`}>{column.key === "stock" && state === "service" ? "خدمة" : column.key === "stock" && state === "out" ? (Number(item.quantity || 0) < 0 ? <>نافد <span dir="ltr">({column.value(item, branches)})</span></> : "نافد") : column.value(item, branches)}</td>)}
                                         </tr>;
                                     })}
                         </tbody>
