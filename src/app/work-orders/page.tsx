@@ -206,9 +206,11 @@ export default function WorkOrdersListPage() {
                                 currentLiveSeconds += Math.floor((now - startMs) / 1000);
                             }
                             
-                            const totalEstimatedSeconds = order.estimated_duration * 60;
+                            // An order saved without an estimated time has no countdown (it showed NaN:NaN).
+                            const hasEstimate = Number(order.estimated_duration) > 0;
+                            const totalEstimatedSeconds = hasEstimate ? Number(order.estimated_duration) * 60 : 0;
                             const remainingSeconds = totalEstimatedSeconds - currentLiveSeconds;
-                            const isTimerDanger = remainingSeconds <= 0;
+                            const isTimerDanger = hasEstimate && remainingSeconds <= 0;
                             
                             const absRemaining = Math.abs(remainingSeconds);
                             const fmtHMS = (total: number) => {
@@ -246,7 +248,7 @@ export default function WorkOrdersListPage() {
                                         </div>
                                         <div className="min-w-0">
                                             <h3 className="font-bold text-lg text-foreground truncate">{order.vehicles?.make} {order.vehicles?.model}</h3>
-                                            <p className="text-sm text-muted-foreground font-mono mt-1" dir="ltr">
+                                            <p className="text-sm text-muted-foreground mt-1 truncate">
                                                 {order.vehicles?.plate_number} 
                                                 {order.vehicles?.clients && (Array.isArray(order.vehicles.clients) ? order.vehicles.clients[0]?.name : order.vehicles.clients.name) ? ` • ${Array.isArray(order.vehicles.clients) ? order.vehicles.clients[0]?.name : order.vehicles.clients.name}` : ''}
                                             </p>
@@ -273,11 +275,12 @@ export default function WorkOrdersListPage() {
                                             <span className="text-sm text-muted-foreground mb-1">الوقت المتبقي</span>
                                             <div className={`text-4xl font-black font-mono tracking-wider ${isTimerDanger ? 'text-rose-500' : 'text-emerald-500'}`}>
                                                 {order.status === 'قيد العمل' ? (
-                                                    remainingSeconds > 0 ? timeString : `-${timeString}`
+                                                    !hasEstimate ? '—' : remainingSeconds > 0 ? timeString : `-${timeString}`
                                                 ) : (
                                                     order.estimated_duration > 0 ? fmtHMS(order.estimated_duration * 60) : '—'
                                                 )}
                                             </div>
+                                            {!hasEstimate && <span className="text-[11px] text-muted-foreground mt-1">لم يُحدد وقت مقدّر لهذا الأمر</span>}
                                         </div>
                                         {/* Delay Warning */}
                                         {(order.is_delayed || order.status === 'متأخر' || isTimerDanger) && order.status === 'قيد العمل' && (

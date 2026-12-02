@@ -41,6 +41,9 @@ import { isPartsBranchName } from "@/lib/partsRequests";
 const LOGO_BG = "bg-gradient-to-br from-rose-500 via-red-500 to-rose-700";
 const ACCENT_BTN = "bg-rose-600 hover:bg-rose-500 text-white";
 
+/** The pages of the spare-parts branch menu; the rest belong to the workshop branches. */
+const PARTS_BRANCH_PAGES = ["/dashboard", "/reception", "/parts-requests", "/inventory", "/reports", "/settings"];
+
 export function Sidebar() {
     const pathname = usePathname();
     const {
@@ -101,6 +104,9 @@ export function Sidebar() {
     const isAdminRole = employeeRole === 'Owner' || employeeRole === 'Admin';
     // طلبات قطع الغيار: only while the active branch is the spare-parts branch (with no branch
     // picked, an admin sees it when such a branch exists).
+    // Inside the spare-parts branch the menu is the branch's own short list (Abbas's design):
+    // لوحة التحكم، البيع والاستقبال، طلبات قطع الغيار، المخزن، الفواتير، الإعدادات (+ حسابي).
+    const inPartsBranch = !!employeeBranchId && isPartsBranchName(branches.find(b => b.id === employeeBranchId)?.name);
     const partsTabVisible = employeeBranchId
         ? isPartsBranchName(branches.find(b => b.id === employeeBranchId)?.name)
         : isAdminRole && branches.some(b => isPartsBranchName(b.name));
@@ -147,7 +153,7 @@ export function Sidebar() {
         {
             title: "العمل اليومي",
             items: [
-                { href: "/reception", label: "الاستقبال وأوامر العمل", icon: <ClipboardList size={20} /> },
+                { href: "/reception", label: inPartsBranch ? "البيع والاستقبال" : "الاستقبال وأوامر العمل", icon: <ClipboardList size={20} /> },
                 { href: "/parts-requests", label: "طلبات قطع الغيار", icon: <PackageSearch size={20} /> },
                 { href: "/work-orders", label: "ساحة الورشة", icon: <Wrench size={20} /> },
                 { href: "/audit", label: "التدقيق والمحاسبة", icon: <ClipboardCheck size={20} />, roles: ["Owner", "Admin", "BranchManager", "Supervisor"] },
@@ -227,6 +233,7 @@ export function Sidebar() {
         items: category.items.filter(item => {
             // «مهامي» and «حسابي الشخصي» belong to everyone with an employee record.
             if (item.href.startsWith('/my/')) return !!employeeId;
+            if (inPartsBranch && !PARTS_BRANCH_PAGES.includes(item.href)) return false;
             // A technician account sees only its own pages.
             if (employeeRole === 'Technician') return false;
             if (item.href === '/parts-requests') {
