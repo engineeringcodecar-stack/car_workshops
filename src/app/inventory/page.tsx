@@ -250,6 +250,11 @@ export default function InventoryPage() {
                 all.push(...((data || []) as unknown as InventoryRow[]));
                 if (!data || data.length < pageSize) break;
             }
+            // By the item's number as a number (1, 2, … 10, 11 — not 1, 11, 2), then by name.
+            const code = (i: InventoryRow) => String(i.murabba_id || i.item_code || "").trim();
+            all.sort((a, b) => (code(a) ? 0 : 1) - (code(b) ? 0 : 1)
+                || code(a).localeCompare(code(b), "en", { numeric: true, sensitivity: "base" })
+                || a.name.localeCompare(b.name, "ar"));
             setItems(all);
         } catch (error: unknown) {
             showError("تعذر تحميل المخزن", errorMessage(error) || "حدث خطأ أثناء قراءة المواد.");

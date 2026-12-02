@@ -27,15 +27,12 @@ export function phoneProblem(raw: string): string | null {
     return null;
 }
 
-export const UNKNOWN = "غير معروف";
-
-/** Engine size: litres (1.6, 2.5L) or cc (1600), or «غير معروف». */
+/** Engine size: litres (1.6, 2.5L) or cc (1600). Required in every branch, no «غير معروف» (Abbas, 2026-12-02). */
 export function engineSizeProblem(raw: string): string | null {
     const v = toLatinDigits(raw || "").trim();
-    if (!v) return "حجم المحرك مطلوب (أو اختر «غير معروف»).";
-    if (v === UNKNOWN) return null;
+    if (!v) return "حجم المحرك مطلوب.";
     const m = v.replace(",", ".").match(/\d+(\.\d+)?/);
-    if (!m) return "حجم المحرك غير مفهوم. اكتب رقماً مثل 2.5 أو 1600، أو اختر «غير معروف».";
+    if (!m) return "حجم المحرك غير مفهوم. اكتب رقماً مثل 2.5 أو 1600.";
     let n = parseFloat(m[0]);
     if (n >= 100) n = n / 1000; // written in cc
     if (n < 0.6 || n > 10) return `حجم المحرك (${v}) غير منطقي. المسموح من 0.6 إلى 10 لتر.`;
