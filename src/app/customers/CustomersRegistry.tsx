@@ -552,7 +552,7 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                     // خط السائق (فرع الكراج): أحدث خط مسجّل على أي من طلبات هذا العميل.
                     const driverRoute = allReports.map((r: any) => {
                         const p = Array.isArray(r.selected_services) ? r.selected_services[0] : r.selected_services;
-                        return String(p?.driverRoute || '').trim();
+                        return normalizeRoute(String(p?.driverRoute || ''));
                     }).find(Boolean) || '';
 
                     let latestStatus = 'لا توجد طلبات';
@@ -1716,7 +1716,7 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                                                         // خط السائق (فرع الكراج): أحدث خط من طلبات العميل المعاد جلبها في openProfile.
                                                         const route = selectedProfile.allReports.map((r: any) => {
                                                             const p = Array.isArray(r.selected_services) ? r.selected_services[0] : r.selected_services;
-                                                            return String(p?.driverRoute || '').trim();
+                                                            return normalizeRoute(String(p?.driverRoute || ''));
                                                         }).find(Boolean) || selectedProfile.driverRoute;
                                                         return route ? (
                                                             <div className="bg-sky-500/5 border border-sky-500/20 p-3 rounded-xl">

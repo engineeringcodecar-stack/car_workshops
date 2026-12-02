@@ -1,5 +1,6 @@
 "use client";
 
+import { normalizeRoute } from "@/lib/driverRoutes";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
@@ -201,7 +202,7 @@ export default function CustomerProfilePage() {
     // خط السائق (فرع الكراج): أحدث خط مسجّل على طلبات العميل — يظهر فقط لسواق الخطوط.
     const driverRoute = reports.map((r: any) => {
         const p = Array.isArray(r.selected_services) ? r.selected_services[0] : r.selected_services;
-        return String(p?.driverRoute || '').trim();
+        return normalizeRoute(String(p?.driverRoute || ''));
     }).find(Boolean) || '';
 
     return (

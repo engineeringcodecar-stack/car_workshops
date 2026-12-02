@@ -169,9 +169,12 @@ const INVENTORY_COLUMNS: InventoryColumn[] = [
 ];
 // Labour and services were imported into the stock sheet next to the materials. They have no stock,
 // so they are listed apart and never counted as «منخفض» or «نافد».
-const SERVICE_WORDS = /(^|\s)(أجور|اجور|أجرة|اجرة|خدمة|خدمات|عمل|تصليح|فحص|غسل|نصب|تركيب)(\s|$)/;
+// The live sheet keeps everything under «مواد عامة», so the name decides: labour lines start with
+// أجور / تبديل / فحص / ميزانية… A category is used only when it is exactly a service category.
+const SERVICE_CATEGORIES = new Set(["أجور", "اجور", "أجور عمل", "اجور عمل", "خدمات", "خدمة", "الخدمات", "الأجور"]);
+const SERVICE_NAME = /^(أجور|اجور|أجرة|اجرة|تبديل|فحص|ميزانية|ميزانيه|تنظيف|تصليح|صيانة|صيانه|برمجة|خدمة)\s/;
 const isServiceItem = (item: Pick<InventoryRow, "name" | "category">) =>
-    SERVICE_WORDS.test(String(item.category || "")) || /^(أجور|اجور|أجرة|اجرة)/.test(String(item.name || "").trim());
+    SERVICE_CATEGORIES.has(String(item.category || "").trim()) || SERVICE_NAME.test(String(item.name || "").trim());
 // A material is «منخفض» only when some stock is left at or under its minimum; zero is «نافد».
 const stockState = (item: InventoryRow): "service" | "out" | "low" | "ok" => {
     if (isServiceItem(item)) return "service";

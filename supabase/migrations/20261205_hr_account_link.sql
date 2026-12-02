@@ -4,7 +4,8 @@
 --  hr_employees (wages, attendance) and employees (login accounts, roles) were two separate lists
 --  with no link. account_id ties one HR record to at most one login account, so the HR profile can
 --  open the account page and the two lists stop drifting apart. Optional: workers without a login
---  keep it NULL. Archiving or deleting the account clears the link, never the HR record.
+--  keep it NULL. Deleting the account clears the link (ON DELETE SET NULL); archiving it from
+--  الإعدادات clears it in deleteEmployeeAccount. The HR record itself is never removed.
 --
 --  Idempotent and safe to re-run.
 -- ============================================================================

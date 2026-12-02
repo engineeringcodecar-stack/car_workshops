@@ -228,12 +228,12 @@ export function Sidebar() {
         */
     ];
 
-    const authorizedCategories = navCategories.map(category => ({
+    // Every page this account may open; the menu then narrows it to the parts-branch list there.
+    const permittedCategories = navCategories.map(category => ({
         ...category,
         items: category.items.filter(item => {
             // «مهامي» and «حسابي الشخصي» belong to everyone with an employee record.
             if (item.href.startsWith('/my/')) return !!employeeId;
-            if (inPartsBranch && !PARTS_BRANCH_PAGES.includes(item.href)) return false;
             // A technician account sees only its own pages.
             if (employeeRole === 'Technician') return false;
             if (item.href === '/parts-requests') {
@@ -282,7 +282,11 @@ export function Sidebar() {
         })
     })).filter(category => category.items.length > 0);
 
-    const allowedItems = authorizedCategories.flatMap(c => c.items);
+    const authorizedCategories = inPartsBranch
+        ? permittedCategories.map(c => ({ ...c, items: c.items.filter(i => i.href.startsWith('/my/') || PARTS_BRANCH_PAGES.includes(i.href)) }))
+        : permittedCategories;
+    // Ctrl+K still reaches every permitted page, so an owner on the parts branch can jump anywhere.
+    const allowedItems = permittedCategories.flatMap(c => c.items);
     const searchProps = {
         open: searchOpen, onClose: () => setSearchOpen(false),
         pages: allowedItems.map(i => ({ href: i.href, label: i.label, icon: i.icon })),

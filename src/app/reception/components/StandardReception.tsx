@@ -1518,6 +1518,9 @@ export default function StandardReception({
                                             <option value="">{driverRoute.trim() ? "+ مدينة بعدها" : "اختر مدن الخط بالترتيب"}</option>
                                             {ROUTE_CITIES.map(c => <option key={c} value={c}>{c}</option>)}
                                         </select>
+                                        <input type="text" className="input-field w-40" placeholder="مدينة غير موجودة؟ اكتبها"
+                                            onKeyDown={e => { if (e.key !== "Enter") return; e.preventDefault(); const c = e.currentTarget.value.trim(); if (c) { setDriverRoute([...routeCities(driverRoute), c].join(ROUTE_SEP)); e.currentTarget.value = ""; } }}
+                                            onBlur={e => { const c = e.currentTarget.value.trim(); if (c) { setDriverRoute([...routeCities(driverRoute), c].join(ROUTE_SEP)); e.currentTarget.value = ""; } }} />
                                     </div>
                                 </div>
                             )}
