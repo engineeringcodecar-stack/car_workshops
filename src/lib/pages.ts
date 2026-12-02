@@ -5,23 +5,24 @@
 
 export type AppPage = { key: string; href: string; label: string };
 
+// Labels are the sidebar's own names, so a permission reads exactly like the tab it opens.
 export const APP_PAGES: AppPage[] = [
-    { key: 'dashboard', href: '/dashboard', label: 'لوحة التحكم الرئيسية' },
+    { key: 'dashboard', href: '/dashboard', label: 'لوحة التحكم' },
     { key: 'reception', href: '/reception', label: 'الاستقبال وأوامر العمل' },
-    { key: 'parts-requests', href: '/parts-requests', label: 'طلبات قطع الغيار (فرع قطع الغيار)' },
-    { key: 'suggestions', href: '/suggestions', label: 'إدارة الاقتراحات' },
-    { key: 'work-orders', href: '/work-orders', label: 'ساحة الورشة (العمل الحي)' },
+    { key: 'parts-requests', href: '/parts-requests', label: 'طلبات قطع الغيار' },
+    { key: 'suggestions', href: '/suggestions', label: 'قوائم المواد والخدمات' },
+    { key: 'work-orders', href: '/work-orders', label: 'ساحة الورشة' },
     { key: 'audit', href: '/audit', label: 'التدقيق والمحاسبة' },
     { key: 'customers', href: '/customers', label: 'سجل العملاء والمركبات' },
-    { key: 'contracts', href: '/contracts', label: 'العقود الحكومية (الآجل)' },
-    { key: 'reports', href: '/reports', label: 'الفواتير والتقارير (PDF)' },
-    { key: 'technician-report', href: '/technician-report', label: 'تقرير الفنيين اليومي' },
-    { key: 'financial-reports', href: '/financial-reports', label: 'السجلات والدفاتر (Excel)' },
-    { key: 'sales-reports', href: '/sales-reports', label: 'تقارير المبيعات وتحليل الأداء' },
+    { key: 'contracts', href: '/contracts', label: 'العقود' },
+    { key: 'reports', href: '/reports', label: 'الفواتير' },
+    { key: 'technician-report', href: '/technician-report', label: 'تقرير الفنيين' },
+    { key: 'financial-reports', href: '/financial-reports', label: 'التقارير المالية' },
+    { key: 'sales-reports', href: '/sales-reports', label: 'تقارير المبيعات' },
     { key: 'sales-plan', href: '/sales-plan', label: 'خطة المبيعات الشهرية' },
     { key: 'inventory', href: '/inventory', label: 'المخزن الموحد' },
-    { key: 'hr', href: '/hr/employees', label: 'الموارد البشرية — الموظفون' },
-    { key: 'settings', href: '/settings', label: 'الإعدادات وإدارة الموظفين' },
+    { key: 'hr', href: '/hr/employees', label: 'الموظفون' },
+    { key: 'settings', href: '/settings', label: 'الإعدادات' },
 ];
 
 export const PAGE_KEYS = APP_PAGES.map(p => p.key);

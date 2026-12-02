@@ -13,10 +13,11 @@ import {
     currentMonthKey, monthRange,
 } from "@/lib/hr";
 import EmployeeFormModal from "./EmployeeFormModal";
+import ImportAccountsModal from "./ImportAccountsModal";
 import Avatar from "./Avatar";
 import {
     Users, Search, Plus, Lock, UserCheck, Timer, CalendarClock,
-    Wallet, Building2, ArrowLeft,
+    Wallet, Building2, ArrowLeft, UserPlus,
 } from "lucide-react";
 
 type MonthAgg = {
@@ -37,6 +38,7 @@ export default function HrEmployeesPage() {
     const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
     const [loading, setLoading] = useState(true);
     const [isModalOpen, setIsModalOpen] = useState(false);
+    const [isImportOpen, setIsImportOpen] = useState(false);
 
     const [searchTerm, setSearchTerm] = useState("");
     const [branchFilter, setBranchFilter] = useBranchFilter(); // the sidebar's branch
@@ -183,6 +185,10 @@ export default function HrEmployeesPage() {
                                 className="w-full bg-card border border-border rounded-xl py-2.5 pr-10 pl-4 text-foreground focus:outline-none focus:border-rose-500 transition-colors"
                             />
                         </div>
+                        <button onClick={() => setIsImportOpen(true)}
+                            className="shrink-0 px-4 py-2.5 bg-muted hover:bg-muted/70 border border-border font-bold rounded-xl transition-colors flex items-center gap-2 whitespace-nowrap">
+                            <UserPlus size={18} /> استيراد من حسابات الدخول
+                        </button>
                         <button onClick={() => setIsModalOpen(true)}
                             className="shrink-0 px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-bold rounded-xl transition-colors flex items-center gap-2 shadow-lg shadow-rose-500/20 whitespace-nowrap">
                             <Plus size={18} /> إضافة موظف جديد
@@ -354,6 +360,7 @@ export default function HrEmployeesPage() {
                 )}
             </div>
 
+            {isImportOpen && <ImportAccountsModal branches={branches} onClose={() => setIsImportOpen(false)} onSaved={fetchData} />}
             {isModalOpen && (
                 <EmployeeFormModal
                     employee={null}

@@ -64,5 +64,6 @@ export function carsCount(n: number, word: "سيارة" | "مركبة" = "سيا
     const [one, two, few] = word === "سيارة" ? ["سيارة واحدة", "سيارتان", "سيارات"] : ["مركبة واحدة", "مركبتان", "مركبات"];
     if (n === 1) return one;
     if (n === 2) return two;
-    return n >= 3 && n <= 10 ? `${n} ${few}` : `${n.toLocaleString("en-US")} ${word}`;
+    const r = n % 100;
+    return r >= 3 && r <= 10 ? `${n.toLocaleString("en-US")} ${few}` : `${n.toLocaleString("en-US")} ${word}`;
 }

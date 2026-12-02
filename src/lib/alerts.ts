@@ -47,6 +47,39 @@ export const showError = (title: string, text?: string) => {
     });
 };
 
+/** A dangerous action confirmed by typing a word (a branch's name): the button stays refused
+ *  until the text matches, so a slip of the mouse cannot do it. */
+export const showTypedConfirm = async (title: string, text: string, mustType: string, confirmText: string = 'تأكيد') => {
+    const want = mustType.trim().replace(/\s+/g, ' ');
+    const result = await MySwal.fire({
+        ...baseOptions,
+        icon: 'warning',
+        iconColor: '#f43f5e',
+        title,
+        text,
+        input: 'text',
+        inputLabel: `للتأكيد اكتب: ${want}`,
+        inputPlaceholder: want,
+        inputAttributes: { autocomplete: 'off', dir: 'auto' },
+        showCancelButton: true,
+        confirmButtonText: confirmText,
+        cancelButtonText: 'إلغاء',
+        preConfirm: (value: string) => {
+            if ((value || '').trim().replace(/\s+/g, ' ') !== want) {
+                Swal.showValidationMessage('النص غير مطابق.');
+                return false;
+            }
+            return true;
+        },
+        customClass: {
+            ...baseOptions.customClass,
+            input: 'input-field mx-6 w-auto',
+            confirmButton: 'bg-rose-600 hover:bg-rose-500 text-white rounded-xl px-5 py-2.5 font-bold transition-colors',
+        },
+    });
+    return result.isConfirmed;
+};
+
 export const showConfirm = async (title: string, text: string, confirmText: string = 'تأكيد', isDanger: boolean = false) => {
     const result = await MySwal.fire({
         ...baseOptions,

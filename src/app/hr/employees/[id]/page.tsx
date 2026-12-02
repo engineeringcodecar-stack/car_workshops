@@ -111,6 +111,32 @@ export default function HrEmployeeProfilePage() {
         }));
     }, [rangeStart, rangeEnd, records]);
 
+    // Days of the period table that differ from what is saved. Changing the period, leaving the
+    // page or closing the tab with any of them asks first (they used to vanish without a word).
+    const unsavedCount = useMemo(() => periodRows.filter(r => {
+        const e = records.find(x => x.date === r.date);
+        return r.check_in !== (e?.check_in ? e.check_in.slice(0, 5) : "") || r.check_out !== (e?.check_out ? e.check_out.slice(0, 5) : "")
+            || r.status !== (e?.attendance_status || "حاضر") || r.note !== (e?.note || "");
+    }).length, [periodRows, records]);
+    useEffect(() => {
+        if (unsavedCount === 0) return;
+        const warn = `عندك تعديلات على ${unsavedCount} يوم لم تُحفظ. تخرج بدون حفظ؟`;
+        const onUnload = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+        // Menu links navigate inside the app (no beforeunload), so a click on one asks too.
+        const onClick = (e: MouseEvent) => {
+            const a = (e.target as HTMLElement | null)?.closest?.("a[href]");
+            if (!a || a.getAttribute("target") === "_blank") return;
+            if (!window.confirm(warn)) { e.preventDefault(); e.stopPropagation(); }
+        };
+        window.addEventListener("beforeunload", onUnload);
+        document.addEventListener("click", onClick, true);
+        return () => { window.removeEventListener("beforeunload", onUnload); document.removeEventListener("click", onClick, true); };
+    }, [unsavedCount]);
+    const okToDropEdits = async () => unsavedCount === 0 || await showConfirm(
+        "تغييرات غير محفوظة",
+        `عندك تعديلات على ${unsavedCount} يوم لم تُحفظ، وتغيير الفترة يمسحها. احفظ أولاً، أو تابع بدون حفظ.`,
+        "متابعة بدون حفظ", true);
+
     const { start: mStart, end: mEnd } = monthRange(monthKey);
     const monthRecords = useMemo(() => records.filter(r => r.date >= mStart && r.date <= mEnd), [records, mStart, mEnd]);
 
@@ -166,7 +192,8 @@ export default function HrEmployeeProfilePage() {
         setPeriodRows(rows => rows.map((r, idx) => (idx === i ? { ...r, [key]: value, touched: true } : r)));
 
     // Quick range presets
-    const applyPreset = (type: "month-to-date" | "full-month" | "this-week" | "last-7" | "last-15" | "prev-month") => {
+    const applyPreset = async (type: "month-to-date" | "full-month" | "this-week" | "last-7" | "last-15" | "prev-month") => {
+        if (!(await okToDropEdits())) return;
         const today = new Date();
         const todayStr = localDateStr(today);
         if (type === "month-to-date") {
@@ -202,9 +229,11 @@ export default function HrEmployeeProfilePage() {
     };
 
     // Quick fill actions
+    // Only days up to today: a future day has not been worked yet.
     const fillDefaultTimes = () => {
+        const todayStr = localDateStr(new Date());
         setPeriodRows(rows => rows.map(r => {
-            if (NO_HOURS_STATUSES.has(r.status)) return r;
+            if (NO_HOURS_STATUSES.has(r.status) || r.date > todayStr) return r;
             return {
                 ...r,
                 check_in: r.check_in || "08:30",
@@ -515,7 +544,7 @@ export default function HrEmployeeProfilePage() {
                                         <button
                                             onClick={fillDefaultTimes}
                                             className="px-3 py-2 bg-muted hover:bg-muted/80 border border-border text-foreground font-bold rounded-xl text-xs flex items-center gap-1.5 transition-colors"
-                                            title="تعبئة وقت افتراضي (08:30 إلى 17:00) للأيام الفارغة"
+                                            title="تعبئة وقت افتراضي (08:30 إلى 17:00) للأيام الفارغة حتى اليوم"
                                         >
                                             <Sparkles size={14} className="text-amber-500" /> تعبئة أوقات افتراضية
                                         </button>
@@ -544,14 +573,14 @@ export default function HrEmployeeProfilePage() {
                                             <input
                                                 type="date"
                                                 value={rangeStart}
-                                                onChange={e => setRangeStart(e.target.value)}
+                                                onChange={async e => { const v = e.target.value; if (await okToDropEdits()) setRangeStart(v); }}
                                                 className="bg-transparent text-foreground font-mono text-xs focus:outline-none cursor-pointer"
                                             />
                                             <span className="text-muted-foreground text-[11px] mr-1">إلى</span>
                                             <input
                                                 type="date"
                                                 value={rangeEnd}
-                                                onChange={e => setRangeEnd(e.target.value)}
+                                                onChange={async e => { const v = e.target.value; if (await okToDropEdits()) setRangeEnd(v); }}
                                                 className="bg-transparent text-foreground font-mono text-xs focus:outline-none cursor-pointer"
                                             />
                                         </div>
@@ -659,9 +688,15 @@ export default function HrEmployeeProfilePage() {
 
                             {/* Save Footer */}
                             <div className="p-4 border-t border-border bg-card/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                <span className="text-xs text-muted-foreground">
-                                    يتم حفظ جميع الأيام التي أدخلت فيها أوقات أو غيرت حالتها في الفترة المحددة ({rangeStart} إلى {rangeEnd}).
-                                </span>
+                                {unsavedCount > 0 ? (
+                                    <span role="status" className="text-xs font-bold text-amber-400">
+                                        تعديلات غير محفوظة على {unsavedCount} يوم — اضغط «حفظ التغييرات» قبل تغيير الفترة أو الخروج.
+                                    </span>
+                                ) : (
+                                    <span className="text-xs text-muted-foreground">
+                                        يتم حفظ جميع الأيام التي أدخلت فيها أوقات أو غيرت حالتها في الفترة المحددة ({rangeStart} إلى {rangeEnd}).
+                                    </span>
+                                )}
                                 <button
                                     onClick={savePeriod}
                                     disabled={savingPeriod}

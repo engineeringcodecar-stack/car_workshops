@@ -11,7 +11,7 @@
 // opens a parts request for it.
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { formatInventoryStock, packagingOptions, getBaseUnit, type InventoryPackaging } from "@/lib/inventory";
+import { formatInventoryStock, packagingOptions, getBaseUnit, isServiceItem, type InventoryPackaging } from "@/lib/inventory";
 import { decimalsOnly, withCommasDecimal } from "@/lib/format";
 import PartsRequestModal, { type RequestDraft } from "@/components/PartsRequestModal";
 import { Package, Plus, Trash2, PackageSearch } from "lucide-react";
@@ -20,7 +20,7 @@ export type StockLine = {
     id: string; kind: "stock"; label: string; status: string; qty: string; price: string; notes?: string;
     stock: { inventory_id: string; name: string; code: string | null; packageUnit: string; qty: string; unitPrice: string };
 };
-type Item = InventoryPackaging & { id: string; name: string; item_code: string | null; murabba_id: string | null };
+type Item = InventoryPackaging & { id: string; name: string; item_code: string | null; murabba_id: string | null; category?: string | null };
 
 export const isStockLine = (line: unknown): line is StockLine =>
     !!line && typeof line === "object" && (line as { kind?: unknown }).kind === "stock";
@@ -56,9 +56,10 @@ export default function StockMaterials({ branchId, lines, onChange, request }: {
         let cancelled = false;
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- packaging columns are not in the generated types yet
         (supabase as any).from("inventory")
-            .select("id,item_code,murabba_id,name,quantity,sell_price,base_unit,unit1,unit2,unit3,unit1_to_unit2,unit2_to_unit3,price_unit1,price_unit2,price_unit3")
+            .select("id,item_code,murabba_id,name,category,quantity,sell_price,base_unit,unit1,unit2,unit3,unit1_to_unit2,unit2_to_unit3,price_unit1,price_unit2,price_unit3")
             .eq("branch_id", branchId).order("name").limit(5000)
-            .then(({ data }: { data: Item[] | null }) => { if (!cancelled) { setItems(data || []); setLoadedFor(branchId); } });
+            // Labour and services are not materials: left out of this list.
+            .then(({ data }: { data: Item[] | null }) => { if (!cancelled) { setItems((data || []).filter(i => !isServiceItem(i))); setLoadedFor(branchId); } });
         return () => { cancelled = true; };
     }, [branchId]);
 

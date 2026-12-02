@@ -6,9 +6,9 @@
 // The database deducts linked materials when the order is finished (20261130_service_stock.sql).
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { formatInventoryStock, getBaseUnit, packagingOptions, type InventoryPackaging } from "@/lib/inventory";
+import { formatInventoryStock, getBaseUnit, isServiceItem, packagingOptions, type InventoryPackaging } from "@/lib/inventory";
 
-export type StockItem = InventoryPackaging & { id: string; name: string; item_code: string | null; murabba_id: string | null };
+export type StockItem = InventoryPackaging & { id: string; name: string; item_code: string | null; murabba_id: string | null; category?: string | null };
 export type StockLink = { inventory_id: string; name: string; packageUnit: string };
 type Entry = { details: Record<string, string>; price: string; stock?: Record<string, StockLink> };
 
@@ -21,7 +21,7 @@ export function useBranchStock(branchId: string) {
         let cancelled = false;
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- packaging columns are not in the generated types yet
         (supabase as any).from("inventory")
-            .select("id,item_code,murabba_id,name,quantity,sell_price,base_unit,unit1,unit2,unit3,unit1_to_unit2,unit2_to_unit3,price_unit1,price_unit2,price_unit3")
+            .select("id,item_code,murabba_id,name,category,quantity,sell_price,base_unit,unit1,unit2,unit3,unit1_to_unit2,unit2_to_unit3,price_unit1,price_unit2,price_unit3")
             .eq("branch_id", branchId).order("name").limit(5000)
             .then(({ data }: { data: StockItem[] | null }) => { if (!cancelled) { setItems(data || []); setLoadedFor(branchId); } });
         return () => { cancelled = true; };
@@ -38,7 +38,8 @@ const inStock = (i: StockItem) => Number(i.quantity || 0) > 0;
  *  offered the plain name list and picking wrote the name alone). */
 export function stockHits(items: StockItem[], text: string, limit = 6): StockItem[] {
     const s = text.trim().toLowerCase();
-    const hit = items.filter(i => !s || i.name.toLowerCase().includes(s) || String(i.murabba_id || i.item_code || "").toLowerCase().includes(s));
+    // Labour and services are not materials (byId still holds them, so an old link keeps its name).
+    const hit = items.filter(i => !isServiceItem(i) && (!s || i.name.toLowerCase().includes(s) || String(i.murabba_id || i.item_code || "").toLowerCase().includes(s)));
     return [...hit.filter(inStock), ...hit.filter(i => !inStock(i))].slice(0, limit);
 }
 

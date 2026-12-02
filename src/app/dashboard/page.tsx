@@ -204,14 +204,16 @@ export default function Home() {
                 setChartData(chartArr);
 
                 // Pie Chart Data (Status Breakdown)
-                // Each car lands in exactly one slice. The old rule counted a delayed
-                // "قيد العمل" car under both قيد العمل and متأخر, so the slices summed to
-                // more cars than are actually in the workshop.
+                // The slices are the three cards above — قيد الانتظار, قيد العمل and المكتملة
+                // اليوم — so they add up to exactly what the cards show (the pie used to leave
+                // out the finished cars and split delayed ones off, so its sum matched nothing).
+                // Delayed cars are still flagged in the alerts below.
                 const openCars = openReports.filter(isCar);
-                const bucketOf = (r: StatRow) => (r.is_delayed || r.status === 'متأخر') ? 'متأخر' : r.status;
-                const statusCounts = ['تم الاستلام', 'قيد العمل', 'متأخر']
-                    .map(s => ({ name: s, value: openCars.filter(r => bucketOf(r) === s).length }))
-                    .filter(s => s.value > 0);
+                const statusCounts = [
+                    { name: 'قيد الانتظار', value: waiting, color: '#f59e0b' },
+                    { name: 'قيد العمل', value: inProgress, color: '#3b82f6' },
+                    { name: 'المكتملة اليوم', value: completed, color: '#10b981' },
+                ].filter(s => s.value > 0);
 
                 setPieData(statusCounts); // empty: the card says so (no fake «لا يوجد: 1» slice)
 
@@ -453,11 +455,13 @@ export default function Home() {
                             </h3>
                         </div>
 
-                        {pieData.length === 0 ? (
+                        {loading ? (
+                            <div className="flex-1 min-h-[220px] flex items-center justify-center text-muted-foreground"><Loader2 className="animate-spin" size={28} /></div>
+                        ) : pieData.length === 0 ? (
                             <div className="flex-1 min-h-[220px] flex flex-col items-center justify-center text-center text-muted-foreground gap-2">
                                 <Car size={40} className="opacity-30" />
-                                <p className="font-bold text-foreground">لا توجد سيارات في الورشة الآن</p>
-                                <p className="text-xs">يظهر هنا توزيع السيارات المفتوحة: تم الاستلام، قيد العمل، متأخر.</p>
+                                <p className="font-bold text-foreground">لا توجد سيارات اليوم</p>
+                                <p className="text-xs">يظهر هنا توزيع السيارات: قيد الانتظار، قيد العمل، المكتملة اليوم.</p>
                             </div>
                         ) : <>
                         <div className="flex-1 min-h-[220px]" dir="ltr">
@@ -475,7 +479,7 @@ export default function Home() {
                                         cornerRadius={8}
                                     >
                                         {pieData.map((entry, index) => (
-                                            <Cell key={`cell-${index}`} fill={['#3b82f6', '#f59e0b', '#f43f5e', '#10b981', '#8b5cf6'][index % 5]} />
+                                            <Cell key={`cell-${index}`} fill={entry.color} />
                                         ))}
                                     </Pie>
                                     <Tooltip
@@ -488,14 +492,15 @@ export default function Home() {
                         
                         {/* Custom Pie Legend */}
                         <div className="flex flex-wrap justify-center gap-4 mt-2 text-sm" dir="rtl">
-                            {pieData.map((entry, index) => (
+                            {pieData.map((entry) => (
                                 <div key={entry.name} className="flex items-center gap-2 text-muted-foreground">
-                                    <div className="w-3 h-3 rounded-full shadow-md" style={{ backgroundColor: ['#3b82f6', '#f59e0b', '#f43f5e', '#10b981', '#8b5cf6'][index % 5] }}></div>
+                                    <div className="w-3 h-3 rounded-full shadow-md" style={{ backgroundColor: entry.color }}></div>
                                     <span className="font-medium text-foreground">{entry.name}</span>
                                     <span className="text-xs bg-muted px-1.5 rounded">{entry.value}</span>
                                 </div>
                             ))}
                         </div>
+                        <p className="text-center text-xs text-muted-foreground mt-2">المجموع: <b className="text-foreground">{pieData.reduce((sum, e) => sum + e.value, 0)}</b></p>
                         </>}
                     </div>
                 </div>

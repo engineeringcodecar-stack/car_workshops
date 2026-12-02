@@ -1,3 +1,13 @@
+// Labour and services were imported into the stock sheet next to the materials. They have no stock,
+// so they are listed apart and never counted as «منخفض» or «نافد», and the material pickers of a
+// work order leave them out (a «طلب توفير» for «أجور تبديل زيت» makes no sense).
+// The live sheet keeps everything under «مواد عامة», so the name decides: labour lines start with
+// أجور / تبديل / فحص / ميزانية… A category is used only when it is exactly a service category.
+const SERVICE_CATEGORIES = new Set(["أجور", "اجور", "أجور عمل", "اجور عمل", "خدمات", "خدمة", "الخدمات", "الأجور"]);
+const SERVICE_NAME = /^(أجور|اجور|أجرة|اجرة|تبديل|فحص|ميزانية|ميزانيه|تنظيف|تصليح|صيانة|صيانه|برمجة|خدمة)\s/;
+export const isServiceItem = (item: { name?: string | null; category?: string | null }) =>
+    SERVICE_CATEGORIES.has(String(item.category || "").trim()) || SERVICE_NAME.test(String(item.name || "").trim());
+
 export type InventoryPackaging = {
     quantity: number | string | null;
     base_unit?: string | null;

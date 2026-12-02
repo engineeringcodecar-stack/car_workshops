@@ -370,7 +370,8 @@ export default function TechnicianReportPage() {
                 ) : (
                     /* ---------- SUMMARY (all technicians) ---------- */
                     <>
-                        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                        {/* The money card spans the row below xl so the total never breaks onto two lines. */}
+                        <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
                             <div className="glass-card p-5 rounded-2xl border border-border flex items-center gap-4">
                                 <div className="w-12 h-12 rounded-xl bg-rose-500/10 text-rose-400 flex items-center justify-center shrink-0"><Users size={24} /></div>
                                 <div className="min-w-0"><p className="text-2xl font-black text-foreground">{groups.filter((g) => g.name !== UNSET).length}</p><p className="text-sm text-muted-foreground">عدد الفنيين</p><p className="text-[11px] leading-snug text-muted-foreground/80 mt-1">من اشتغل على سيارة واحدة على الأقل.</p></div>
@@ -383,9 +384,9 @@ export default function TechnicianReportPage() {
                                 <div className="w-12 h-12 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center shrink-0"><ClipboardCheck size={24} /></div>
                                 <div className="min-w-0"><p className="text-2xl font-black text-foreground">{totalServices.toLocaleString("en-US")}</p><p className="text-sm text-muted-foreground">إجمالي الخدمات</p><p className="text-[11px] leading-snug text-muted-foreground/80 mt-1">الخدمات المعلّمة «يحتاج تغيير» أو المسعّرة.</p></div>
                             </div>
-                            <div className="glass-card p-5 rounded-2xl border border-border flex items-center gap-4">
-                                <div className="w-12 h-12 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center shrink-0"><Wallet size={24} /></div>
-                                <div className="min-w-0"><p className="text-xl xl:text-2xl font-black text-foreground break-all" dir="ltr">{money(totalValue)}</p><p className="text-sm text-muted-foreground">إجمالي القيمة (د.ع)</p><p className="text-[11px] leading-snug text-muted-foreground/80 mt-1">أسعار الخدمات قبل الخصم؛ السيارة المشتركة تنقسم بين فنييها.</p></div>
+                            <div className="glass-card p-5 rounded-2xl border border-border flex items-center gap-4 col-span-2 xl:col-span-1">
+                                <div className="w-12 h-12 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center shrink-0 xl:hidden 2xl:flex"><Wallet size={24} /></div>
+                                <div className="min-w-0"><p className="text-2xl xl:text-xl 2xl:text-2xl font-black text-foreground whitespace-nowrap" dir="ltr">{money(totalValue)}</p><p className="text-sm text-muted-foreground">إجمالي القيمة (د.ع)</p><p className="text-[11px] leading-snug text-muted-foreground/80 mt-1">أسعار الخدمات قبل الخصم؛ السيارة المشتركة تنقسم بين فنييها.</p></div>
                             </div>
                         </div>
 

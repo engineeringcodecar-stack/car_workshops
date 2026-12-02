@@ -25,6 +25,7 @@ export const MAIN_SERVICE_LIST: CatalogService[] = [
 /** Extra services of the sector-branch form (SectorReception) that the workshop form does not have. */
 export const SECTOR_EXTRA_LIST: CatalogService[] = [
     { key: "engineFlash", label: "فلاش محرك" },
+    { key: "tires", label: "إطارات" },
     { key: "engineCeramic", label: "سيراميك محرك" },
     { key: "linerCleaner", label: "منظف بطانة (جكجكة)" },
     { key: "oilLeakPreventer", label: "مانع تسريب زيت" },

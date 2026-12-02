@@ -2,7 +2,9 @@
 
 // البحث العام (Ctrl+K or «/»): pages of the menu, work orders by number / customer / phone / plate,
 // and customers. Reads only what the signed-in account may read (the database rules decide),
-// within the branch picked in the sidebar.
+// within the branch picked in the sidebar — the window says which, and an owner can widen it to
+// every branch. An exact order number is looked up in every branch and listed first, with its
+// branch, so «10836» finds the order even from another branch instead of a phone that contains it.
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
@@ -17,8 +19,8 @@ const toLatin = (s: string) => s.replace(/[٠-٩]/g, d => String("٠١٢٣٤٥٦
 const clean = (s: string) => s.replace(/[%,()*\\:"']/g, " ").replace(/\s+/g, " ").trim();
 const one = <T,>(x: T | T[] | null | undefined): T | null => (Array.isArray(x) ? x[0] ?? null : x ?? null);
 
-type OrderRow = { id: string; report_number: number | null; order_type: string | null; created_at: string; selected_services: unknown; vehicles: unknown };
-function orderHit(o: OrderRow): Hit {
+type OrderRow = { id: string; report_number: number | null; order_type: string | null; created_at: string; selected_services: unknown; vehicles: unknown; branches?: unknown };
+function orderHit(o: OrderRow, branchLabel?: string): Hit {
     const v = one(o.vehicles as { make?: string; model?: string; plate_number?: string; clients?: unknown } | null);
     const c = one(v?.clients as { name?: string; phone?: string } | null);
     const sale = o.order_type === "sale" ? one<Record<string, string>>(o.selected_services as Record<string, string> | null) : null;
@@ -26,14 +28,20 @@ function orderHit(o: OrderRow): Hit {
     const car = [v?.make, v?.model].filter(Boolean).join(" ");
     const d = new Date(o.created_at);
     const date = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
-    return { key: `o-${o.id}`, kind: "order", title: `#${o.report_number ?? "—"} — ${name}`, sub: [car, v?.plate_number, date].filter(Boolean).join(" • "), href: `/reception?open=${o.id}` };
+    return { key: `o-${o.id}`, kind: "order", title: `#${o.report_number ?? "—"} — ${name}`, sub: [branchLabel, car, v?.plate_number, date].filter(Boolean).join(" • "), href: `/reception?open=${o.id}` };
 }
 
-export default function GlobalSearch({ open, onClose, pages, canOrders, canCustomers }: {
+export default function GlobalSearch({ open, onClose, pages, canOrders, canCustomers, branchName, canAllBranches }: {
     open: boolean; onClose: () => void; pages: SearchPage[]; canOrders: boolean; canCustomers: boolean;
+    /** The branch picked in the sidebar (empty = all branches). */
+    branchName?: string;
+    /** Owner/Admin: may widen the search to every branch. */
+    canAllBranches?: boolean;
 }) {
     const router = useRouter();
     const { employeeBranchId } = useAuth();
+    const [everyBranch, setEveryBranch] = useState(false);
+    const scopeBranch = everyBranch ? null : employeeBranchId;
     const [q, setQ] = useState("");
     const [found, setFound] = useState<{ term: string; hits: Hit[] }>({ term: "", hits: [] });
     const [active, setActive] = useState(0);
@@ -50,18 +58,20 @@ export default function GlobalSearch({ open, onClose, pages, canOrders, canCusto
             const digits = latin.replace(/\D/g, "");
             const like = `%${term}%`;
             // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST builder types differ per select
-            const branch = (x: any) => (employeeBranchId ? x.eq("branch_id", employeeBranchId) : x);
+            const branch = (x: any) => (scopeBranch ? x.eq("branch_id", scopeBranch) : x);
             const sel = "id, report_number, order_type, created_at, selected_services, vehicles!inner (make, model, plate_number, clients!inner (name, phone))";
             const runs: PromiseLike<Hit[]>[] = [];
             if (canOrders) {
-                if (/^#?\d+$/.test(latin)) runs.push(branch(supabase.from("inspection_reports").select("id, report_number, order_type, created_at, selected_services, vehicles (make, model, plate_number, clients (name, phone))"))
-                    .eq("report_number", parseInt(digits, 10)).limit(3).then((r: { data: unknown }) => ((r.data || []) as OrderRow[]).map(orderHit)));
+                // Exact order number: every branch the account may read, first in the list.
+                if (/^#?\d+$/.test(latin)) runs.push(supabase.from("inspection_reports").select("id, report_number, order_type, created_at, selected_services, branch_id, branches (name), vehicles (make, model, plate_number, clients (name, phone))")
+                    .eq("report_number", parseInt(digits, 10)).limit(3).then((r: { data: unknown }) => ((r.data || []) as (OrderRow & { branch_id?: string })[])
+                        .map(o => orderHit(o, o.branch_id && o.branch_id !== scopeBranch ? `فرع ${String(one(o.branches as { name?: string } | null)?.name || "آخر").replace(/^فرع\s+/, "")}` : undefined))));
                 runs.push(branch(supabase.from("inspection_reports").select(sel))
                     .or(`name.ilike.${like}${digits.length >= 4 ? `,phone.ilike.%${digits}%` : ""}`, { referencedTable: "vehicles.clients" })
-                    .order("created_at", { ascending: false }).limit(5).then((r: { data: unknown }) => ((r.data || []) as OrderRow[]).map(orderHit)));
+                    .order("created_at", { ascending: false }).limit(5).then((r: { data: unknown }) => ((r.data || []) as OrderRow[]).map(o => orderHit(o))));
                 runs.push(branch(supabase.from("inspection_reports").select(sel))
                     .or(`plate_number.ilike.${like},make.ilike.${like},model.ilike.${like}`, { referencedTable: "vehicles" })
-                    .order("created_at", { ascending: false }).limit(5).then((r: { data: unknown }) => ((r.data || []) as OrderRow[]).map(orderHit)));
+                    .order("created_at", { ascending: false }).limit(5).then((r: { data: unknown }) => ((r.data || []) as OrderRow[]).map(o => orderHit(o))));
             }
             if (canCustomers) {
                 runs.push(supabase.from("clients").select("id, name, phone")
@@ -73,16 +83,18 @@ export default function GlobalSearch({ open, onClose, pages, canOrders, canCusto
             const lists = await Promise.all(runs.map(p => Promise.resolve(p).catch(() => [] as Hit[])));
             if (cancelled) return;
             const seen = new Set<string>();
-            setFound({ term, hits: lists.flat().filter(h => !seen.has(h.key) && !!seen.add(h.key)) });
+            setFound({ term: `${term}|${scopeBranch || ""}`, hits: lists.flat().filter(h => !seen.has(h.key) && !!seen.add(h.key)) });
         }, 250);
         return () => { cancelled = true; clearTimeout(t); };
-    }, [open, term, canOrders, canCustomers, employeeBranchId]);
+    }, [open, term, canOrders, canCustomers, scopeBranch]);
 
     const norm = term.toLowerCase();
     const pageHits: Hit[] = pages.filter(p => !norm || p.label.toLowerCase().includes(norm))
         .slice(0, norm ? 5 : 8).map(p => ({ key: `p-${p.href}`, kind: "page", title: p.label, href: p.href, icon: p.icon }));
-    const dataHits = term.length >= 2 && found.term === term ? found.hits : [];
-    const loading = term.length >= 2 && (canOrders || canCustomers) && found.term !== term;
+    // The results belong to the term AND the scope they were searched in.
+    const scopeKey = `${term}|${scopeBranch || ""}`;
+    const dataHits = term.length >= 2 && found.term === scopeKey ? found.hits : [];
+    const loading = term.length >= 2 && (canOrders || canCustomers) && found.term !== scopeKey;
     const all = [...pageHits, ...dataHits];
     const sel = Math.min(active, Math.max(0, all.length - 1));
 
@@ -129,6 +141,16 @@ export default function GlobalSearch({ open, onClose, pages, canOrders, canCusto
                     {loading && <Loader2 size={16} className="animate-spin text-muted-foreground" />}
                     <button onClick={close} aria-label="إغلاق" className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground"><X size={18} /></button>
                 </div>
+                {(canOrders || canCustomers) && (
+                    <div className="px-4 py-1.5 border-b border-border text-[11px] text-muted-foreground flex items-center justify-between gap-2">
+                        <span>يبحث في: <b className="text-foreground">{scopeBranch ? (branchName || "فرعك") : "كل الفروع"}</b>{scopeBranch ? " — رقم الأمر يُبحث في كل الفروع" : ""}</span>
+                        {canAllBranches && employeeBranchId && (
+                            <button type="button" onClick={() => setEveryBranch(v => !v)} className="px-2 py-0.5 rounded-md border border-border hover:bg-muted font-bold">
+                                {everyBranch ? `${branchName || "الفرع المختار"} فقط` : "كل الفروع"}
+                            </button>
+                        )}
+                    </div>
+                )}
                 <div className="max-h-[60vh] overflow-y-auto">
                     {section("الصفحات", pageHits)}
                     {section("أوامر العمل", dataHits.filter(h => h.kind === "order"))}

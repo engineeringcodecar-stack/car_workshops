@@ -2,14 +2,14 @@
 
 import { useState, useEffect } from "react";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
-import { Settings, Users, Building2, MapPin, Save, MessageCircle, Plus, Loader2, X, AlertCircle, FileSpreadsheet, PlugZap, Copy, CircleCheck, ChevronDown, Clock, DatabaseBackup } from "lucide-react";
+import { Settings, Users, Building2, MapPin, Save, MessageCircle, Plus, Loader2, X, AlertCircle, FileSpreadsheet, PlugZap, Copy, CircleCheck, ChevronDown, Clock, DatabaseBackup, Trash2 } from "lucide-react";
 import { useAuth } from "@/lib/AuthProvider";
 import { supabase } from "@/lib/supabase";
 import { createEmployeeAccount, updateEmployeeAccount, deleteEmployeeAccount, saveGoogleSheetsSettings, testGoogleSheetsConnection } from "@/app/actions/admin";
 import { SHEETS_APPS_SCRIPT } from "@/lib/sheetsAppsScript";
 import { downloadFullBackup } from "@/lib/backup";
 import { UserRole } from "@/lib/types";
-import { showConfirm, showError, showSuccess } from "@/lib/alerts";
+import { showConfirm, showTypedConfirm, showError, showSuccess } from "@/lib/alerts";
 import { APP_PAGES, legacyAllowedPages, DEFAULT_NEW_EMPLOYEE_PAGES } from "@/lib/pages";
 
 export default function SettingsPage() {
@@ -156,11 +156,12 @@ export default function SettingsPage() {
     };
 
     const handleDeleteBranch = async (id: string, name: string) => {
-        const isConfirmed = await showConfirm(
+        // Typed confirmation: the branch's name must be written, so a click meant for «تعديل» cannot delete it.
+        const isConfirmed = await showTypedConfirm(
             `حذف فرع "${name}"`,
-            `هل أنت متأكد من حذف هذا الفرع نهائياً؟\nسيتم حذف الفرع فقط في حال لم يكن مرتبطاً بأي موظفين أو فواتير.`,
-            'نعم، احذف الفرع',
-            true
+            `هل أنت متأكد من حذف هذا الفرع نهائياً؟ يُحذف فقط إذا لم يكن مرتبطاً بأي موظفين أو فواتير.`,
+            name,
+            'نعم، احذف الفرع'
         );
         if (!isConfirmed) return;
 
@@ -435,12 +436,14 @@ export default function SettingsPage() {
                                         <p className="text-xs text-muted-foreground truncate">{branch.address || 'عنوان غير مسجل'}</p>
                                     </div>
                                 </div>
+                                {/* Delete sits apart from «تعديل», behind a divider, and asks for the branch's name. */}
                                 <div className="flex items-center gap-1 shrink-0">
                                     <button onClick={() => handleEditBranchClick(branch)} className="p-2 hover:bg-blue-500/10 hover:text-blue-400 text-muted-foreground rounded-lg transition-colors" title="تعديل الفرع" aria-label={`تعديل ${branch.name}`}>
                                         <Settings size={16} />
                                     </button>
+                                    <span className="w-px h-6 bg-border mx-3" aria-hidden="true" />
                                     <button onClick={() => handleDeleteBranch(branch.id, branch.name)} className="p-2 hover:bg-rose-500/10 hover:text-rose-500 text-muted-foreground rounded-lg transition-colors" title="حذف الفرع" aria-label={`حذف ${branch.name}`}>
-                                        <X size={16} />
+                                        <Trash2 size={16} />
                                     </button>
                                 </div>
                             </div>

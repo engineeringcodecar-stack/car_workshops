@@ -588,7 +588,7 @@ export default function AuditPage() {
                                     </div>
                                     <div className="text-left shrink-0">
                                         <div className="text-[10px] text-muted-foreground">المبلغ المستحق</div>
-                                        <div className="font-black text-emerald-500">{(accounted ? grand - num(p.discount) : net).toLocaleString('en-US')} د.ع</div>
+                                        <div className="font-black text-emerald-500">{!accounted && (discountError || net < 0) ? '—' : `${(accounted ? grand - num(p.discount) : net).toLocaleString('en-US')} د.ع`}</div>
                                     </div>
                                     <button onClick={() => setExpanded(open ? null : o.id)} className="px-3 py-2 rounded-xl bg-muted hover:bg-muted/70 text-sm font-bold flex items-center gap-1 border border-border">
                                         <Receipt size={15} /> تفاصيل الفاتورة {open ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
@@ -655,7 +655,7 @@ export default function AuditPage() {
                                                         </div>
                                                         <div>
                                                             <label className="text-xs text-muted-foreground block mb-1">المبلغ الواصل (د.ع)</label>
-                                                            <input inputMode="numeric" dir="ltr" value={withCommas(inp.received)} onChange={e => setInput(o.id, 'received', digitsOnly(e.target.value))} placeholder={o.contract_id ? "0" : withCommas(net)} className="w-full bg-muted/50 border border-border rounded-xl p-2.5 text-sm text-right focus:outline-none focus:border-emerald-500 font-bold" />
+                                                            <input inputMode="numeric" dir="ltr" value={withCommas(inp.received)} onChange={e => setInput(o.id, 'received', digitsOnly(e.target.value))} placeholder={o.contract_id || discountError || net < 0 ? "0" : withCommas(net)} className="w-full bg-muted/50 border border-border rounded-xl p-2.5 text-sm text-right focus:outline-none focus:border-emerald-500 font-bold" />
                                                         </div>
                                                     </div>
                                                     {o.contract_id && (

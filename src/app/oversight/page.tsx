@@ -33,6 +33,10 @@ const ACTIONS: Record<string, { label: string; cls: string }> = {
     create: { label: "إضافة", cls: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30" },
 };
 
+// «النظام» is a change made straight in the database (no signed-in account), such as the merge of
+// duplicate accounts done by the developer; every change made from the app carries its account's name.
+const actorLabel = (name: string | null) => !name || name === "النظام" ? "تعديل مباشر بقاعدة البيانات (المطوّر)" : name;
+
 const ACTION_ICONS: Record<string, React.ReactNode> = {
     delete: <Trash2 size={15} />, cancel: <Ban size={15} />, discount: <Percent size={15} />, unclose: <LockOpen size={15} />,
     exclude: <EyeOff size={15} />, reopen: <RotateCcw size={15} />, restore: <Undo2 size={15} />, edit: <Pencil size={15} />, create: <Plus size={15} />,
@@ -235,7 +239,7 @@ export default function OversightPage() {
     const quickActive = (days: number) => { const d = new Date(); d.setUTCDate(d.getUTCDate() - (days - 1)); return from === baghdadDay(d) && to === today; };
     const activeFilters = [branch, action, table, actor].filter(Boolean).length;
     const clearFilters = () => { setBranch(""); setAction(""); setTable(""); setActor(""); };
-    const actorName = (id: string) => { const a = actors.find(x => (x.actor_id || SYSTEM) === id); return a ? (a.actor_name || "النظام") : "حساب"; };
+    const actorName = (id: string) => { const a = actors.find(x => (x.actor_id || SYSTEM) === id); return a ? (actorLabel(a.actor_name)) : "حساب"; };
 
     // The log grouped by day (Baghdad time), newest first, as the server returns it.
     const groups: { day: string; items: Entry[] }[] = [];
@@ -300,7 +304,7 @@ export default function OversightPage() {
                 <label className="text-xs text-muted-foreground">القسم
                     <select className={selectCls} value={table} onChange={e => setTable(e.target.value)}><option value="">كل الأقسام</option>{Object.entries(TABLES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
                 <label className="text-xs text-muted-foreground">الحساب
-                    <select className={selectCls} value={actor} onChange={e => setActor(e.target.value)}><option value="">كل الحسابات</option>{actors.map(a => <option key={a.actor_id || SYSTEM} value={a.actor_id || SYSTEM}>{a.actor_name || "النظام"}</option>)}</select></label>
+                    <select className={selectCls} value={actor} onChange={e => setActor(e.target.value)}><option value="">كل الحسابات</option>{actors.map(a => <option key={a.actor_id || SYSTEM} value={a.actor_id || SYSTEM}>{actorLabel(a.actor_name)}</option>)}</select></label>
             </div>
             {activeFilters > 0 && <div className="flex flex-wrap items-center gap-2 pt-1">
                 <SlidersHorizontal size={14} className="text-muted-foreground" />
@@ -325,7 +329,7 @@ export default function OversightPage() {
                 : <ul className="p-2 space-y-1 max-h-[32rem] overflow-y-auto custom-scrollbar">{actors.map(a => {
                     const key = a.actor_id || SYSTEM, sel = actor === key;
                     const del = Number(a.deletes || 0), oth = Number(a.others || 0);
-                    const name = a.actor_name || "النظام";
+                    const name = actorLabel(a.actor_name);
                     return <li key={key}><button onClick={() => setActor(sel ? "" : key)}
                         className={`w-full text-right p-3 rounded-xl border transition-colors ${sel ? "border-rose-500/50 bg-rose-500/10" : "border-transparent hover:bg-muted/40"}`}>
                         <div className="flex items-center gap-3">
@@ -371,7 +375,7 @@ export default function OversightPage() {
                                     <span className="block text-sm font-bold mt-1.5 break-words leading-relaxed">{e.summary || "—"}{e.via === "cascade" && <span className="font-normal text-xs text-muted-foreground"> (انحذف ويه حذف السجل الأصلي)</span>}</span>
                                     {!isOpen && <Preview e={e} branches={branchNames} />}
                                     <span className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-[11px] text-muted-foreground">
-                                        <span className="flex items-center gap-1"><UserRound size={12} /><b className="text-foreground/90 font-bold">{e.actor_name || "النظام"}</b>{e.actor_role ? ` · ${ROLES[e.actor_role] || e.actor_role}` : ""}</span>
+                                        <span className="flex items-center gap-1"><UserRound size={12} /><b className="text-foreground/90 font-bold">{actorLabel(e.actor_name)}</b>{e.actor_role ? ` · ${ROLES[e.actor_role] || e.actor_role}` : ""}</span>
                                         <span className="flex items-center gap-1"><Clock size={12} />{fmtClock(e.at)}</span>
                                         {e.branch_name && <span className="flex items-center gap-1"><Building2 size={12} />{e.branch_name}</span>}
                                     </span>
