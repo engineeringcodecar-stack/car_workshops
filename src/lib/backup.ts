@@ -12,7 +12,8 @@ async function fetchAllRows(table: Table, select: string) {
     const rows: unknown[] = [];
     const PAGE = 1000;
     for (let from = 0; from < 1000000; from += PAGE) {
-        const { data, error } = await supabase.from(table).select(select).range(from, from + PAGE - 1);
+        // A fixed order, so pages never overlap or skip rows while staff keep working.
+        const { data, error } = await supabase.from(table).select(select).order("id").range(from, from + PAGE - 1);
         if (error) throw new Error(`فشل تحميل جدول ${table}: ${error.message}`);
         rows.push(...(data || []));
         if (!data || data.length < PAGE) break;

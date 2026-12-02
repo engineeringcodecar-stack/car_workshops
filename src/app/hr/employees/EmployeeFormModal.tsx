@@ -55,6 +55,8 @@ export default function EmployeeFormModal({ employee, branches, onClose, onSaved
     const looksSame = (a: { name: string; phone: string | null }) =>
         (digits(a.phone).length === 10 && digits(a.phone) === digits(form.phone)) || (!!form.full_name.trim() && a.name.trim() === form.full_name.trim());
     const accountOptions = accounts.filter(a => !taken.has(a.id)).sort((a, b) => Number(looksSame(b)) - Number(looksSame(a)));
+    // The saved link points at an account that is no longer active: show it, so saving does not keep a hidden link.
+    const staleLink = !!form.account_id && accounts.length > 0 && !accounts.some(a => a.id === form.account_id);
 
     const set = (key: keyof typeof form, value: string) => setForm(f => ({ ...f, [key]: value }));
 
@@ -73,7 +75,8 @@ export default function EmployeeFormModal({ employee, branches, onClose, onSaved
         if (!form.full_name.trim()) return showError("تنبيه", "اسم الموظف مطلوب.");
         if (!form.employee_code.trim()) return showError("تنبيه", "الرقم الوظيفي مطلوب.");
         if (!(parseFloat(form.required_monthly_hours) > 0)) return showError("تنبيه", "اكتب الساعات الشهرية المطلوبة من الموظف؛ عليها يُحسب الحضور والنقص.");
-        if (!(parseFloat(form.wage_rate) >= 0)) return showError("تنبيه", "قيمة الأجر غير صحيحة.");
+        const wage = form.wage_rate.trim() === "" ? 0 : parseFloat(form.wage_rate);
+        if (!(wage >= 0)) return showError("تنبيه", "قيمة الأجر غير صحيحة.");
 
         setSaving(true);
         const payload = {
@@ -86,7 +89,7 @@ export default function EmployeeFormModal({ employee, branches, onClose, onSaved
             hire_date: form.hire_date || null,
             status: form.status,
             wage_type: form.wage_type,
-            wage_rate: parseFloat(form.wage_rate) || 0,
+            wage_rate: wage,
             required_monthly_hours: parseFloat(form.required_monthly_hours) || 0,
             // Sent only once the link exists (the column comes with 20261205).
             ...(form.account_id || employee?.account_id !== undefined ? { account_id: form.account_id || null } : {}),
@@ -199,6 +202,7 @@ export default function EmployeeFormModal({ employee, branches, onClose, onSaved
                         <label className={`${labelCls} flex items-center gap-2`}><KeyRound size={15} className="text-cyan-400" /> حساب الدخول المرتبط</label>
                         <select value={form.account_id} onChange={e => set("account_id", e.target.value)} className={inputCls}>
                             <option value="">بدون حساب دخول</option>
+                            {staleLink && <option value={form.account_id}>حساب مؤرشف (اختر حساباً آخر أو «بدون حساب دخول»)</option>}
                             {accountOptions.map(a => <option key={a.id} value={a.id}>{a.name}{a.phone ? ` — ${a.phone}` : ""}{looksSame(a) ? " (مطابق)" : ""}</option>)}
                         </select>
                         <p className="text-xs text-muted-foreground mt-2">للموظف اللي يدخل النظام. الحسابات تُنشأ من الإعدادات؛ الحساب المربوط بموظف آخر ما يظهر هنا.</p>

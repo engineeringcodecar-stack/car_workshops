@@ -292,7 +292,7 @@ export async function deleteEmployeeAccount(authId: string) {
 
     const { data: target, error: targetError } = await supabaseAdmin
         .from("employees")
-        .select("role, branch_id")
+        .select("id, role, branch_id")
         .eq("auth_id", authId)
         .maybeSingle();
     if (targetError) return { success: false, error: targetError.message };
@@ -300,8 +300,9 @@ export async function deleteEmployeeAccount(authId: string) {
     if (scopeBranch && target?.branch_id !== scopeBranch) {
         return { success: false, error: OUTSIDE_BRANCH };
     }
-    if (target?.role === "Owner" && callerRole !== "Owner") {
-        return { success: false, error: "حذف حساب المالك مسموح للمالك فقط." };
+    // Owner accounts are never deleted from the app (the button is hidden too); that is done in the database.
+    if (target?.role === "Owner") {
+        return { success: false, error: "لا يمكن حذف حساب المالك من النظام." };
     }
     if (!isAdmin && target && PRIVILEGED_ROLES.includes(target.role)) {
         return { success: false, error: "لا يمكنك حذف حساب المالك أو مدير النظام أو مدير فرع." };
@@ -325,6 +326,12 @@ export async function deleteEmployeeAccount(authId: string) {
         if (dbError) {
             await supabaseAdmin.auth.admin.updateUserById(authId, { ban_duration: "none" });
             return { success: false, error: "تعذّر أرشفة الموظف. تأكد من تشغيل تحديث قاعدة البيانات الأخير." };
+        }
+
+        // An HR record linked to this login is unlinked too (20261205); a missing column is ignored.
+        if (target?.id) {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- hr_employees is newer than the generated types
+            await (supabaseAdmin as any).from("hr_employees").update({ account_id: null }).eq("account_id", target.id);
         }
 
         // 3. Delete the login itself (no longer linked to the employee row, so nothing cascades).
