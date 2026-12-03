@@ -18,7 +18,9 @@ function topLayer(): HTMLElement | null {
 
 export default function EscapeCloser() {
     useEffect(() => {
-        // Popups someone typed into (any input, select or text box inside them) since they opened.
+        // Popups someone typed into (any input, select or text box inside them) since they opened. Not
+        // cleared on submit: a save can fail and leave the typed data on screen; a popup that closes on
+        // success is gone anyway, and one that stays open only costs a confirm.
         const edited = new WeakSet<Element>();
         const onInput = (e: Event) => {
             const layer = (e.target as HTMLElement | null)?.closest?.(LAYER);
@@ -40,17 +42,10 @@ export default function EscapeCloser() {
                 else layer.dispatchEvent(new MouseEvent("click", { bubbles: true }));
             }, 30);
         };
-        // A submitted form is saved: closing it afterwards loses nothing.
-        const onSubmit = (e: Event) => {
-            const layer = (e.target as HTMLElement | null)?.closest?.(LAYER);
-            if (layer) edited.delete(layer);
-        };
-        document.addEventListener("submit", onSubmit, true);
         document.addEventListener("input", onInput, true);
         document.addEventListener("change", onInput, true);
         window.addEventListener("keydown", onKey);
         return () => {
-            document.removeEventListener("submit", onSubmit, true);
             document.removeEventListener("input", onInput, true);
             document.removeEventListener("change", onInput, true);
             window.removeEventListener("keydown", onKey);

@@ -24,11 +24,11 @@ import {
 } from "lucide-react";
 
 type StockItem = { id: string; name: string; item_code: string | null; quantity: number; sell_price: number | null; base_unit: string | null; unit1: string | null };
-/** oldPrice/lockedQty/nowPrice: a line of a saved sale keeps the price it was sold at for up to the quantity
- *  sold then; above that the whole line takes today's price (the database accepts no more at the old one). */
-type Line = { inventory_id: string; name: string; code: string; unitPrice: number; unit: string; qty: number; oldPrice?: number; lockedQty?: number; nowPrice?: number };
-const priced = (l: Line): Line => l.oldPrice === undefined ? l
-    : { ...l, unitPrice: l.qty <= (l.lockedQty || 0) ? l.oldPrice : (l.nowPrice ?? l.unitPrice) };
+/** key: one row of the invoice. A line of a saved sale (lockedQty set) keeps the price it was sold at and
+ *  can only go down to what it sold (the database accepts no more at the old price); more of the same part
+ *  is added as its own row at today's price. gone: the part was deleted from المخزن since. */
+type Line = { key?: string; inventory_id: string; name: string; code: string; unitPrice: number; unit: string; qty: number; lockedQty?: number; gone?: boolean };
+const keyOf = (l: Line) => l.key || l.inventory_id;
 type Staff = { id: string; name: string };
 type Draft = { customerName: string; customerPhone: string; carMake: string; carModel: string; engineSize: string; receptionistId: string; accountantId: string; lines: Line[]; discount: string; savedAt: string };
 
@@ -121,8 +121,8 @@ export default function PartsSaleForm({ branches, selectedBranchId, onClose }: {
                 const id = str(x.inventory_id), qty = Number(x.qty) || 1;
                 s[id] = (s[id] ?? (Number(byId[id]?.quantity) || 0)) + qty;
                 const price = Number(x.price) || 0;
-                return { inventory_id: id, name: str(x.name), code: byId[id]?.item_code || "", unitPrice: price, unit: str(x.packageUnit) || "قطعة", qty,
-                    oldPrice: price, lockedQty: qty, nowPrice: Number(byId[id]?.sell_price) > 0 ? Number(byId[id]?.sell_price) : price };
+                return { key: `old:${id}:${str(x.packageUnit)}:${price}`, inventory_id: id, name: str(x.name), code: byId[id]?.item_code || "", unitPrice: price,
+                    unit: str(x.packageUnit) || "قطعة", qty, lockedQty: qty, gone: !byId[id] };
             });
             setLines(loaded);
             setStock(s);
@@ -154,13 +154,14 @@ export default function PartsSaleForm({ branches, selectedBranchId, onClose }: {
         // A part is never sold at 0 (a «فلتر زيت» went out at 0 د.ع): its sell price must be set in المخزن.
         if (!(Number(item.sell_price) > 0)) { showError("السعر غير محدد", `سعر بيع القطعة «${item.name}» غير محدد أو صفر. حدّده من المخزن أولاً.`); return; }
         setStock(prev => ({ ...prev, [item.id]: Math.max(prev[item.id] ?? 0, have) }));
-        setLines(prev => prev.some(l => l.inventory_id === item.id)
-            ? prev.map(l => l.inventory_id === item.id ? priced({ ...l, qty: l.qty + 1 }) : l)
-            : [...prev, { inventory_id: item.id, name: item.name, code: item.item_code || "", unitPrice: Number(item.sell_price) || 0, unit: baseUnitOf(item), qty: 1 }]);
+        // One more goes on the part's today's-price row (a saved sale's own row keeps its old price and quantity).
+        setLines(prev => prev.some(l => l.inventory_id === item.id && l.lockedQty === undefined)
+            ? prev.map(l => l.inventory_id === item.id && l.lockedQty === undefined ? { ...l, qty: l.qty + 1 } : l)
+            : [...prev, { key: item.id, inventory_id: item.id, name: item.name, code: item.item_code || "", unitPrice: Number(item.sell_price) || 0, unit: baseUnitOf(item), qty: 1 }]);
         setSearch(""); setHits([]);
     };
-    const setQty = (id: string, qty: number) => setLines(prev => prev.map(l => l.inventory_id === id ? priced({ ...l, qty: Math.max(1, Math.min(9999, qty)) }) : l));
-    const removeLine = (id: string) => setLines(prev => prev.filter(l => l.inventory_id !== id));
+    const setQty = (key: string, qty: number) => setLines(prev => prev.map(l => keyOf(l) === key ? { ...l, qty: Math.max(1, Math.min(l.lockedQty ?? 9999, qty)) } : l));
+    const removeLine = (key: string) => setLines(prev => prev.filter(l => keyOf(l) !== key));
 
     const car = [carMake, carModel].map(s => s.trim()).filter(Boolean).join(" ");
     const openNeed = (partName = search.trim(), partNumber = "", inventoryId: string | null = null) =>
@@ -170,7 +171,9 @@ export default function PartsSaleForm({ branches, selectedBranchId, onClose }: {
     const discountNum = Number(discount) || 0;
     const discountError = discountProblem(discountNum, subtotal, discountCap);
     const total = Math.max(0, subtotal - discountNum);
-    const shortages = lines.filter(l => l.qty > (stock[l.inventory_id] ?? 0));
+    // Every row of the same part counts against its stock together.
+    const usedOf = (id: string) => lines.reduce((t, l) => t + (l.inventory_id === id ? l.qty : 0), 0);
+    const shortages = lines.filter((l, i) => lines.findIndex(x => x.inventory_id === l.inventory_id) === i && usedOf(l.inventory_id) > (stock[l.inventory_id] ?? 0));
 
     const problem = (): string | null => {
         if (!branchId) return "اختر الفرع أولاً.";
@@ -196,7 +199,7 @@ export default function PartsSaleForm({ branches, selectedBranchId, onClose }: {
     const restoreDraft = (d: Draft) => {
         setCustomerName(d.customerName); setCustomerPhone(d.customerPhone); setCarMake(d.carMake); setCarModel(d.carModel);
         setEngineSize(d.engineSize); setReceptionistId(d.receptionistId || employeeId || ""); setAccountantId(d.accountantId);
-        setLines(d.lines || []); setDiscount(d.discount || ""); setDraft(null);
+        setLines((d.lines || []).map(l => ({ ...l, key: keyOf(l) }))); setDiscount(d.discount || ""); setDraft(null);
         // Availability of the restored parts, read fresh.
         const ids = (d.lines || []).map(l => l.inventory_id);
         if (ids.length) supabase.from("inventory").select("id, quantity").in("id", ids).then(({ data }) =>
@@ -394,27 +397,28 @@ export default function PartsSaleForm({ branches, selectedBranchId, onClose }: {
                                     {lines.length === 0 && <tr><td colSpan={6} className="p-8 text-center text-muted-foreground">ابحث عن قطعة وأضفها للفاتورة.</td></tr>}
                                     {lines.map(l => {
                                         const have = stock[l.inventory_id] ?? 0;
-                                        const ok = l.qty <= have;
+                                        const ok = usedOf(l.inventory_id) <= have;
+                                        const k = keyOf(l);
+                                        const atLock = l.lockedQty !== undefined && l.qty >= l.lockedQty;
                                         return (
-                                            <tr key={l.inventory_id} className="border-t border-border/70">
+                                            <tr key={k} className="border-t border-border/70">
                                                 <td className="p-4"><p className="font-bold text-base">{l.name}</p>{l.code && <p className="text-xs text-muted-foreground mt-1">رقم القطعة: <span dir="ltr">{l.code}</span></p>}
-                                                    {l.oldPrice !== undefined && l.oldPrice !== l.nowPrice && <p className="text-[11px] text-amber-400 mt-1">{l.unitPrice === l.oldPrice
-                                                        ? `بسعر الفاتورة الأصلي (سعر اليوم ${fmt(l.nowPrice ?? 0)})`
-                                                        : `بسعر اليوم: الكمية أكثر من الفاتورة الأصلية (${fmt(l.lockedQty ?? 0)})`}</p>}</td>
+                                                    {l.gone ? <p className="text-[11px] text-amber-400 mt-1">حُذفت من المخزن: تبقى في الفاتورة كما بيعت أو احذفها.</p>
+                                                        : l.lockedQty !== undefined && <p className="text-[11px] text-muted-foreground mt-1">من الفاتورة الأصلية بسعرها. للزيادة ابحث عن القطعة وأضفها: تُضاف سطراً بسعر اليوم.</p>}</td>
                                                 <td className="p-4 text-center">
                                                     <span className={`px-3 py-1 rounded-full text-xs font-bold border whitespace-nowrap ${ok ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30" : "bg-amber-500/10 text-amber-400 border-amber-500/30"}`}>{ok ? "متوفرة" : `المتاح ${fmt(have)} فقط`}</span>
                                                 </td>
                                                 <td className="p-4">
                                                     <div className="flex items-center justify-center" dir="ltr">
-                                                        <button onClick={() => setQty(l.inventory_id, l.qty - 1)} className="w-9 h-9 rounded-r-none rounded-l-lg border border-border bg-card hover:bg-muted flex items-center justify-center" aria-label="إنقاص"><Minus size={16} /></button>
-                                                        <input value={l.qty} onChange={e => setQty(l.inventory_id, Number(digitsOnly(e.target.value)) || 1)} inputMode="numeric" className="w-12 h-9 border-y border-border bg-background text-center font-bold outline-none" />
-                                                        <button onClick={() => setQty(l.inventory_id, l.qty + 1)} className="w-9 h-9 rounded-l-none rounded-r-lg border border-border bg-card hover:bg-muted flex items-center justify-center" aria-label="زيادة"><Plus size={16} /></button>
+                                                        <button onClick={() => setQty(k, l.qty - 1)} className="w-9 h-9 rounded-r-none rounded-l-lg border border-border bg-card hover:bg-muted flex items-center justify-center" aria-label="إنقاص"><Minus size={16} /></button>
+                                                        <input value={l.qty} onChange={e => setQty(k, Number(digitsOnly(e.target.value)) || 1)} inputMode="numeric" className="w-12 h-9 border-y border-border bg-background text-center font-bold outline-none" />
+                                                        <button onClick={() => setQty(k, l.qty + 1)} disabled={atLock} title={atLock ? "الزيادة تُضاف سطراً بسعر اليوم: ابحث عن القطعة وأضفها" : undefined} className="disabled:opacity-40 w-9 h-9 rounded-l-none rounded-r-lg border border-border bg-card hover:bg-muted flex items-center justify-center" aria-label="زيادة"><Plus size={16} /></button>
                                                     </div>
                                                 </td>
                                                 <td className="p-4 text-center font-bold text-base whitespace-nowrap">{fmt(l.unitPrice)} <span className="text-xs font-normal">د.ع</span></td>
                                                 <td className="p-4 text-center font-bold text-base whitespace-nowrap">{fmt(l.qty * l.unitPrice)} <span className="text-xs font-normal">د.ع</span></td>
                                                 <td className="p-4 text-center">
-                                                    <button onClick={() => removeLine(l.inventory_id)} className="w-9 h-9 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-400 hover:bg-rose-600 hover:text-white flex items-center justify-center" aria-label="حذف القطعة"><Trash2 size={17} /></button>
+                                                    <button onClick={() => removeLine(k)} className="w-9 h-9 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-400 hover:bg-rose-600 hover:text-white flex items-center justify-center" aria-label="حذف القطعة"><Trash2 size={17} /></button>
                                                 </td>
                                             </tr>
                                         );
