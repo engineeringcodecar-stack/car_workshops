@@ -1,5 +1,6 @@
 "use client";
 
+import { billedLines } from "@/lib/closedInvoice";
 import { ROUTE_CITIES, ROUTE_SEP, routeCities, normalizeRoute } from "@/lib/driverRoutes";
 import { useUnsavedGuard, useScrollTopOn } from "@/lib/useUnsavedGuard";
 import { useState, useEffect, useMemo, useRef } from "react";
@@ -1168,19 +1169,17 @@ export default function StandardReception({
      * direct sale. Notes, phone, plate and other details can still change. The database refuses the
      * same (closed_invoice_guard, 20261207/20261209). Closed direct sales keep their own path.
      */
+    const CLOSED_LINES_MSG = "الفاتورة محاسَبة ومغلقة: لا تتغيّر بنودها ولا موادها ولا مجموعها ولا خصمها بالتعديل. افتحها أولاً بزر «إرجاع للعمل» (يُسجَّل في الرقابة)، ثم عدّل.";
     const closedEditProblem = async (): Promise<string | null> => {
         if (!editReportId) return null;
-        const { data: row } = await supabase.from('inspection_reports')
+        const { data: row, error } = await supabase.from('inspection_reports')
             .select('selected_services, order_type').eq('id', editReportId).single();
-        const ex = (Array.isArray(row?.selected_services) ? row!.selected_services[0] : row?.selected_services) || {};
-        if ((ex.pricing || {}).accounted !== true || row?.order_type === 'sale') return null;
+        // Without the current state nothing is saved: an unchecked edit could change a closed invoice.
+        if (error || !row) return "تعذّر التحقق من حالة الفاتورة قبل الحفظ. تحقق من الاتصال وحاول مجدداً.";
+        const ex = (Array.isArray(row.selected_services) ? row.selected_services[0] : row.selected_services) || {};
+        if ((ex.pricing || {}).accounted !== true || row.order_type === 'sale') return null;
         if (isSale) return "الفاتورة محاسَبة ومغلقة ولا تتحوّل إلى بيع مباشر. افتحها أولاً بزر «إرجاع للعمل» (يُسجَّل في الرقابة).";
-        const extras = sumExtraEntries(row?.selected_services);
-        const oldLines = parseFloat(computeNetTotal(ex.services || {}, ex.customServices || [], "0", extras));
-        const newLines = parseFloat(computeNetTotal(services, customServices, "0", extras));
-        return newLines !== oldLines
-            ? "الفاتورة محاسَبة ومغلقة: لا تتغيّر بنودها ولا مجموعها ولا خصمها بالتعديل. افتحها أولاً بزر «إرجاع للعمل» (يُسجَّل في الرقابة)، ثم عدّل."
-            : null;
+        return billedLines(ex.services, ex.customServices) !== billedLines(services, customServices) ? CLOSED_LINES_MSG : null;
     };
 
     const saveWorkOrder = async (status: 'تم الاستلام' | 'قيد العمل', startTime: string | null, skipStep3 = false) => {
@@ -1336,8 +1335,10 @@ export default function StandardReception({
                 // doesn't manage survive an edit: the per-technician ratings array (work-order
                 // page) and the accounting state (pricing.accounted/accountedAt/grandTotal/
                 // auditExcluded from the audit page). Replacing wholesale wiped them.
-                const { data: freshRow } = await supabase.from('inspection_reports')
+                const { data: freshRow, error: freshErr } = await supabase.from('inspection_reports')
                     .select('selected_services, estimated_duration, total_price').eq('id', editReportId).single();
+                // Merging over a row we could not read would drop the accounting state (and its lock).
+                if (freshErr || !freshRow) throw new Error("تعذّر قراءة الطلب قبل الحفظ. تحقق من الاتصال وحاول مجدداً.");
                 const existing = (Array.isArray(freshRow?.selected_services) ? freshRow!.selected_services[0] : freshRow?.selected_services) || {};
                 // A CLOSED invoice's money is frozen. Editing an accounted order used to
                 // rewrite total_price (back to reception's pre-discount figure) and stomp
@@ -1346,7 +1347,11 @@ export default function StandardReception({
                 // epoch and a net from another (e.g. مجموع 95,000, خصم 0, صافي 80,000).
                 // Services/details may still be edited; the closed amounts may not.
                 const isClosedInvoice = (existing.pricing || {}).accounted === true;
-                // Closed: lines and money stay as they are (closedEditProblem refused any change above).
+                // Closed: lines and money stay as they are. closedEditProblem refused any change above; checked
+                // again on the row read just now, in case the invoice was closed in between.
+                if (isClosedInvoice && !isSale && billedLines(existing.services, existing.customServices) !== billedLines(services, customServices)) {
+                    throw new Error(CLOSED_LINES_MSG);
+                }
                 // A closed direct sale still follows its edited lines.
                 let closedPricing: Record<string, unknown> = { ...(existing.pricing || {}) };
                 let closedNet: number | null = null;

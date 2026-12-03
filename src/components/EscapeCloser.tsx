@@ -26,7 +26,8 @@ export default function EscapeCloser() {
         };
         const onKey = (e: KeyboardEvent) => {
             if (e.key !== "Escape" || e.defaultPrevented) return;
-            if (document.querySelector(".swal2-container")) return; // the confirm dialogs close themselves
+            // A confirm/alert dialog closes itself; a passing success toast does not block anything.
+            if (document.querySelector(".swal2-container .swal2-popup:not(.swal2-toast)")) return;
             const layer = topLayer();
             if (!layer) return;
             setTimeout(async () => {
@@ -39,10 +40,17 @@ export default function EscapeCloser() {
                 else layer.dispatchEvent(new MouseEvent("click", { bubbles: true }));
             }, 30);
         };
+        // A submitted form is saved: closing it afterwards loses nothing.
+        const onSubmit = (e: Event) => {
+            const layer = (e.target as HTMLElement | null)?.closest?.(LAYER);
+            if (layer) edited.delete(layer);
+        };
+        document.addEventListener("submit", onSubmit, true);
         document.addEventListener("input", onInput, true);
         document.addEventListener("change", onInput, true);
         window.addEventListener("keydown", onKey);
         return () => {
+            document.removeEventListener("submit", onSubmit, true);
             document.removeEventListener("input", onInput, true);
             document.removeEventListener("change", onInput, true);
             window.removeEventListener("keydown", onKey);

@@ -3,7 +3,9 @@
 --
 --  save_inventory_sale checked every line against the item's CURRENT package price, so once a
 --  price changed an old sale could not be saved again at all (not even to fix the customer's
---  phone). Lines the sale already had keep their recorded unit price; new items take today's.
+--  phone). An item the sale already had may keep its recorded unit price, but only for up to the
+--  quantity it was sold in (more of it, or a new item, takes today's price), and today's price is
+--  always accepted. An item later deleted from المخزن (its old line lost its link) is skipped.
 --  Same function as on live otherwise. Idempotent and safe to re-run.
 -- ============================================================================
 
@@ -41,8 +43,10 @@ declare
   expected_total numeric(18,2) := 0;
   line_index integer := 0;
   product_data jsonb;
-  old_prices jsonb := '{}'::jsonb;
-  old_price numeric(18,2);
+  old_lots jsonb := '{}'::jsonb;   -- "item|unit|price" → quantity the old sale had at that price
+  old_key text;
+  old_left numeric;
+  asked_price numeric(18,2);
 begin
   if auth.uid() is null then
     raise exception 'يجب تسجيل الدخول لتسجيل البيع.';
@@ -74,10 +78,13 @@ begin
     if report_row.branch_id is distinct from p_branch_id then
       raise exception 'لا يمكن تغيير فرع فاتورة البيع.';
     end if;
-    -- Editing a sale keeps the price each item was sold at (a later price change used to make the old
-    -- sale impossible to save, e.g. to fix a phone number). New items take today's price.
-    select coalesce(jsonb_object_agg(l.inventory_id::text || '|' || l.package_unit, l.unit_price), '{}'::jsonb)
-      into old_prices from public.inventory_sale_lines l where l.report_id = p_report_id;
+    -- Editing a sale may keep the price each item was sold at, up to the quantity sold then (a later
+    -- price change used to make the old sale impossible to save, e.g. to fix a phone number).
+    select coalesce(jsonb_object_agg(k, q), '{}'::jsonb) into old_lots
+      from (select l.inventory_id::text || '|' || l.package_unit || '|' || round(l.unit_price, 2)::text as k, sum(l.quantity) as q
+              from public.inventory_sale_lines l
+             where l.report_id = p_report_id and l.inventory_id is not null and l.package_unit is not null and l.unit_price is not null
+             group by 1) lots;
     delete from public.inventory_sale_lines where report_id = p_report_id;
     update public.inspection_reports
       set contract_id = p_contract_id,
@@ -142,16 +149,23 @@ begin
       when selected_unit = item.unit3 then coalesce(item.price_unit3, round(item.sell_price * smallest_per_unit / smallest_per_base, 2))
       else null
     end;
-    old_price := nullif(old_prices ->> (item.id::text || '|' || selected_unit), '')::numeric;
-    if old_price is not null then
-      sale_price := old_price;
+    product_data := p_selected_services->0->'products'->(line_index-1);
+    asked_price := round(nullif(product_data->>'price', '')::numeric, 2);
+    if asked_price is distinct from sale_price and asked_price is not null then
+      old_key := item.id::text || '|' || selected_unit || '|' || asked_price::text;
+      old_left := nullif(old_lots ->> old_key, '')::numeric;
+      if old_left is not null and old_left >= sale_qty then
+        sale_price := asked_price;   -- the price this sale was made at, for no more than it sold then
+        old_lots := jsonb_set(old_lots, array[old_key], to_jsonb(old_left - sale_qty));
+      elsif old_left is not null then
+        raise exception 'المادة "%" بيعت في هذه الفاتورة بسعرها القديم لكمية % فقط. الكمية الزائدة تُباع بسعر اليوم: أضفها سطراً جديداً.', item.name, trim(to_char(old_left, 'FM999999990.######'));
+      end if;
     end if;
     if sale_price is null then
       raise exception 'سعر وحدة "%" غير محدد للمادة "%".', selected_unit, item.name;
     end if;
     line_total := round(sale_qty * sale_price, 2);
     gross_total := gross_total + line_total;
-    product_data := p_selected_services->0->'products'->(line_index-1);
     if nullif(product_data->>'inventory_id','')::uuid is distinct from item.id
        or product_data->>'packageUnit' is distinct from selected_unit
        or round((product_data->>'qty')::numeric,6) is distinct from round(sale_qty,6)
