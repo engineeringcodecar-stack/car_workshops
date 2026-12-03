@@ -72,6 +72,11 @@ export default function GlobalSearch({ open, onClose, pages, canOrders, canCusto
                 runs.push(branch(supabase.from("inspection_reports").select(sel))
                     .or(`plate_number.ilike.${like},make.ilike.${like},model.ilike.${like}`, { referencedTable: "vehicles" })
                     .order("created_at", { ascending: false }).limit(5).then((r: { data: unknown }) => ((r.data || []) as OrderRow[]).map(o => orderHit(o))));
+                // Direct sales have no car: their customer is kept on the order itself.
+                runs.push(branch(supabase.from("inspection_reports").select("id, report_number, order_type, created_at, selected_services, vehicles (make, model, plate_number, clients (name, phone))"))
+                    .eq("order_type", "sale")
+                    .or(`selected_services->0->>customerName.ilike.${like}${digits.length >= 4 ? `,selected_services->0->>customerPhone.ilike.%${digits}%` : ""}`)
+                    .order("created_at", { ascending: false }).limit(5).then((r: { data: unknown }) => ((r.data || []) as OrderRow[]).map(o => orderHit(o))));
             }
             if (canCustomers) {
                 runs.push(supabase.from("clients").select("id, name, phone")

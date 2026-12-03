@@ -5,6 +5,7 @@ import { SERVICE_GROUPS, SERVICE_LABEL } from "@/lib/serviceCatalog";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, Plus, Target, Trash2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { fetchAllPaged } from "@/lib/paged";
 import { useAuth } from "@/lib/AuthProvider";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
 
@@ -59,7 +60,7 @@ export default function SalesPlanPage() {
             const [planRow, staffRows, stockRows] = await Promise.all([
                 (supabase as any).from("sales_plans").select("id,branch_id,month,target_amount,notes").eq("branch_id", branchId).eq("month", monthDate).maybeSingle(),
                 (supabase as any).from("employees").select("id,name,role,permission_reception,allowed_pages").eq("branch_id", branchId).is("archived_at", null).in("role", ["Receptionist", "Supervisor"]).order("name"),
-                canEdit ? (supabase as any).from("inventory").select("id,name,base_unit").eq("branch_id", branchId).order("name").limit(2000) : Promise.resolve({ data: [] }),
+                canEdit ? fetchAllPaged((from, to) => (supabase as any).from("inventory").select("id,name,base_unit").eq("branch_id", branchId).order("name").order("id").range(from, to)).then(data => ({ data })) : Promise.resolve({ data: [] }),
             ]);
             if (planRow.error) throw planRow.error;
             const p = planRow.data as Plan | null;

@@ -1162,6 +1162,27 @@ export default function StandardReception({
         return nc!.id;
     };
 
+    /**
+     * Editing an order whose invoice is CLOSED (pricing.accounted): its lines, total and discount are
+     * frozen until it is reopened («إرجاع للعمل», logged in الرقابة), and it cannot be turned into a
+     * direct sale. Notes, phone, plate and other details can still change. The database refuses the
+     * same (closed_invoice_guard, 20261207/20261209). Closed direct sales keep their own path.
+     */
+    const closedEditProblem = async (): Promise<string | null> => {
+        if (!editReportId) return null;
+        const { data: row } = await supabase.from('inspection_reports')
+            .select('selected_services, order_type').eq('id', editReportId).single();
+        const ex = (Array.isArray(row?.selected_services) ? row!.selected_services[0] : row?.selected_services) || {};
+        if ((ex.pricing || {}).accounted !== true || row?.order_type === 'sale') return null;
+        if (isSale) return "الفاتورة محاسَبة ومغلقة ولا تتحوّل إلى بيع مباشر. افتحها أولاً بزر «إرجاع للعمل» (يُسجَّل في الرقابة).";
+        const extras = sumExtraEntries(row?.selected_services);
+        const oldLines = parseFloat(computeNetTotal(ex.services || {}, ex.customServices || [], "0", extras));
+        const newLines = parseFloat(computeNetTotal(services, customServices, "0", extras));
+        return newLines !== oldLines
+            ? "الفاتورة محاسَبة ومغلقة: لا تتغيّر بنودها ولا مجموعها ولا خصمها بالتعديل. افتحها أولاً بزر «إرجاع للعمل» (يُسجَّل في الرقابة)، ثم عدّل."
+            : null;
+    };
+
     const saveWorkOrder = async (status: 'تم الاستلام' | 'قيد العمل', startTime: string | null, skipStep3 = false) => {
         setLoading(true); setError(null);
         try {
@@ -1174,6 +1195,11 @@ export default function StandardReception({
                 const { data: emp } = await supabase.from('employees').select('id, branch_id').eq('auth_id', user.id).maybeSingle();
                 if (emp) { employeeId = emp.id; branchId = emp.branch_id; }
             }
+
+            // A closed invoice is checked BEFORE anything is written, so a refused edit leaves the
+            // customer and the car untouched as well (they used to be saved before the refusal).
+            const closedIssue = await closedEditProblem();
+            if (closedIssue) throw new Error(closedIssue);
 
             const clientId = await resolveClientId();
             // Editing an order: the customer box edits THAT customer. resolveClientId keeps
@@ -1320,13 +1346,11 @@ export default function StandardReception({
                 // epoch and a net from another (e.g. مجموع 95,000, خصم 0, صافي 80,000).
                 // Services/details may still be edited; the closed amounts may not.
                 const isClosedInvoice = (existing.pricing || {}).accounted === true;
-                // ...except the lines themselves: the closed total follows the edited lines (keeping
-                // the reception discount baked into it; audit discount and amount received stay), so
-                // the sheet and the contract balance follow a corrected price. A total left above its
-                // lines by the old frozen-edit behaviour is healed on the next save.
+                // Closed: lines and money stay as they are (closedEditProblem refused any change above).
+                // A closed direct sale still follows its edited lines.
                 let closedPricing: Record<string, unknown> = { ...(existing.pricing || {}) };
                 let closedNet: number | null = null;
-                if (isClosedInvoice) {
+                if (isClosedInvoice && isSale) {
                     const num = (x: unknown) => parseFloat(String(x ?? '').replace(/,/g, '')) || 0;
                     const p = existing.pricing || {};
                     const extras = sumExtraEntries(freshRow?.selected_services);
@@ -1335,11 +1359,6 @@ export default function StandardReception({
                     const hasGrand = p.grandTotal !== undefined && p.grandTotal !== null && p.grandTotal !== "";
                     const oldGrand = hasGrand ? num(p.grandTotal) : num(freshRow?.total_price) + num(p.discount);
                     const grand = Math.max(0, newLines - Math.max(0, oldLines - oldGrand));
-                    // A CLOSED invoice keeps its total: changing it (up or down) is done only after reopening it
-                    // («فتح فاتورة مغلقة» / «إرجاع للعمل», logged in الرقابة). The database refuses it too (20261207).
-                    if (grand !== oldGrand && !isSale) {
-                        throw new Error("الفاتورة محاسَبة ومغلقة: لا يتغيّر مجموعها ولا خصمها بالتعديل. افتحها أولاً بزر «إرجاع للعمل» (يُسجَّل في الرقابة)، ثم عدّل.");
-                    }
                     const fits = num(p.amountReceived) + num(p.discount) <= grand;
                     if (grand !== oldGrand && !fits && newLines !== oldLines) {
                         throw new Error("الفاتورة مغلقة والمبلغ الواصل أو الخصم أكبر من المجموع الجديد. أعد فتح الطلب أولاً ثم عدّل السعر.");
@@ -2196,6 +2215,7 @@ export default function StandardReception({
 
                         {/* Materials from the branch stock, by packaging (deducted when the order is finished). */}
                         {!isSale && <StockMaterials
+                            reportId={editReportId}
                             branchId={selectedBranchId || ""}
                             lines={customServices.filter(isStockLine)}
                             onChange={lines => setCustomServices(prev => [...prev.filter(s => !isStockLine(s)), ...lines])}
