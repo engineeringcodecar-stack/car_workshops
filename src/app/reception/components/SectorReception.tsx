@@ -1484,7 +1484,8 @@ export default function SectorReception({
                                 {fieldErr?.field === "name" && <p role="alert" className="text-xs font-bold text-rose-400 mt-1">{fieldErr.msg}</p>}
                             </div>
                             <ContractBanner contracts={contracts} contractId={contractId} />
-                            {branches.length > 0 && (employeeRole === 'Owner' || employeeRole === 'Admin' || !employeeBranchId) && (
+                            {/* An order being edited stays in its branch: changing it here wiped the form and left edit mode. */}
+                            {!editReportId && branches.length > 0 && (employeeRole === 'Owner' || employeeRole === 'Admin' || !employeeBranchId) && (
                                 <div className="space-y-2">
                                     <label className="text-sm font-medium text-muted-foreground">الفرع <span className="text-rose-500">*</span></label>
                                     <select

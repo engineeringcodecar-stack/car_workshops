@@ -55,6 +55,9 @@ export default function SaleForm({
 
     const [editReportId, setEditReportId] = useState<string | null>(null);
     const [hasLegacyManualSale, setHasLegacyManualSale] = useState(false);
+    // Saved sale: quantity sold per item, packaging and price. The old price is kept for no more than that
+    // (the database refuses more at it); more of the item is a new row at today's price.
+    const [soldAt, setSoldAt] = useState<Record<string, number>>({});
     // The moment the sale was originally settled. Editing a sale must NOT re-stamp it —
     // rewriting accountedAt with "now" silently moved the sale's income to a different
     // day in the daily closing report.
@@ -126,6 +129,12 @@ export default function SaleForm({
                         };
                     });
                     setProducts(normalizedProducts);
+                    const sold: Record<string, number> = {};
+                    for (const p of normalizedProducts) if (p.inventory_id) {
+                        const k = `${p.inventory_id}|${p.packageUnit || ""}|${parseFloat(p.price) || 0}`;
+                        sold[k] = (sold[k] || 0) + (parseFloat(p.qty) || 0);
+                    }
+                    setSoldAt(sold);
                     setHasLegacyManualSale(normalizedProducts.every(product => !product.inventory_id));
                 }
                 const pricing = asRecord(payload.pricing) || {};
@@ -193,6 +202,22 @@ export default function SaleForm({
         if (hasUnlinkedProducts && !(editReportId && hasLegacyManualSale)) {
             showError("اربط المواد بالمخزن", "اختر المادة من المخزن لكل سطر حتى يُخصم رصيدها حسب التعبئة المختارة.");
             return;
+        }
+        // A row still at the sale's old price may not hold more than the sale sold at it.
+        const used: Record<string, number> = {};
+        for (const p of valid) {
+            if (!p.inventory_id) continue;
+            const item = inventoryProducts.find(x => x.id === p.inventory_id);
+            const price = parseFloat(p.price) || 0;
+            if (item && priceForUnit(item, p.packageUnit || baseUnitFor(item)) === price) continue; // today's price
+            const k = `${p.inventory_id}|${p.packageUnit || ""}|${price}`;
+            used[k] = (used[k] || 0) + (parseFloat(p.qty) || 0);
+            if (used[k] > (soldAt[k] || 0)) {
+                showError("سعر قديم", soldAt[k]
+                    ? `«${p.name.trim()}» بسعر الفاتورة القديم لكمية ${soldAt[k]} فقط. الكمية الزائدة أضفها سطراً جديداً واختر المادة ليأخذ سعر اليوم.`
+                    : `سعر «${p.name.trim()}» لا يطابق سعر اليوم. اختر المادة من جديد ليأخذ سعرها الحالي.`);
+                return;
+            }
         }
         setLoading(true);
         try {
