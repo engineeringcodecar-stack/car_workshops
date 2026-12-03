@@ -64,28 +64,41 @@ export default function StockMaterials({ branchId, lines, onChange, request, rep
         return () => { cancelled = true; };
     }, [branchId]);
 
-    // What a FINISHED order already took from stock (inventory_sale_lines). When it is saved again the
-    // database gives that back before taking the new amounts, so it counts as available here.
-    const [heldState, setHeldState] = useState<{ for: string; map: Map<string, number> } | null>(null);
+    // What a FINISHED order already took for these extra materials (its saved stock lines). When it is
+    // saved again the database gives that back before taking the new amounts, so it counts as available
+    // here. Only this picker's own lines: materials of service rows (e.g. the engine-oil row) are not
+    // listed here, so counting them would show stock this picker cannot really use.
+    const [heldState, setHeldState] = useState<{ for: string; lines: { inventory_id: string; unit: string; qty: number }[] } | null>(null);
     useEffect(() => {
         if (!reportId) return;
         let cancelled = false;
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inventory_sale_lines is not in the generated types yet
-        (supabase as any).from("inventory_sale_lines").select("inventory_id,stock_quantity").eq("report_id", reportId)
-            .then(({ data }: { data: { inventory_id: string; stock_quantity: number | string | null }[] | null }) => {
+        supabase.from("inspection_reports").select("status, selected_services").eq("id", reportId).single()
+            .then(({ data }) => {
                 if (cancelled) return;
-                const map = new Map<string, number>();
-                for (const r of data || []) map.set(r.inventory_id, (map.get(r.inventory_id) || 0) + (Number(r.stock_quantity) || 0));
-                setHeldState({ for: reportId, map });
+                const row = data as { status?: string; selected_services?: unknown } | null;
+                const root = (Array.isArray(row?.selected_services) ? row!.selected_services[0] : row?.selected_services) as { customServices?: unknown[] } | undefined;
+                const saved = row?.status === "تم الانتهاء" && Array.isArray(root?.customServices) ? root!.customServices.filter(isStockLine) : [];
+                setHeldState({ for: reportId, lines: saved.map(l => ({ inventory_id: l.stock.inventory_id, unit: l.stock.packageUnit, qty: parseFloat(l.stock.qty) || 0 })) });
             });
         return () => { cancelled = true; };
     }, [reportId]);
-    const held = useMemo(() => (reportId && heldState?.for === reportId ? heldState.map : new Map<string, number>()), [heldState, reportId]);
 
     const byId = useMemo(() => new Map((branchId ? items : []).map(i => [i.id, i])), [items, branchId]);
+    const perPackage = (item: Item, packageUnit: string) => packagingOptions(item).find(o => o.unit === packageUnit)?.stockPerUnit || 0;
+    // Base-unit stock held by the saved order, per item.
+    const held = useMemo(() => {
+        const map = new Map<string, number>();
+        if (!reportId || heldState?.for !== reportId) return map;
+        for (const l of heldState.lines) {
+            const item = byId.get(l.inventory_id);
+            if (!item) continue;
+            const per = packagingOptions(item).find(o => o.unit === l.unit)?.stockPerUnit || 0;
+            map.set(l.inventory_id, (map.get(l.inventory_id) || 0) + l.qty * per);
+        }
+        return map;
+    }, [heldState, reportId, byId]);
     /** Stock (in the item's base unit) this order may use: the shelf plus what it already holds. */
     const baseAvailable = (item: Item) => (Number(item.quantity) || 0) + (held.get(item.id) || 0);
-    const perPackage = (item: Item, packageUnit: string) => packagingOptions(item).find(o => o.unit === packageUnit)?.stockPerUnit || 0;
     /** Base-unit stock the order's lines of this item add up to — the same item on two lines counts once. */
     const usedBy = (item: Item) => lines.filter(l => l.stock.inventory_id === item.id)
         .reduce((t, l) => t + (parseFloat(l.qty) || 0) * perPackage(item, l.stock.packageUnit), 0);

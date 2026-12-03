@@ -370,7 +370,8 @@ export default function SaleForm({
                         <p className="text-muted-foreground">بيع مباشر للعميل بدون فحص أو فني — يُسجَّل بسجل الاستقبال فقط.</p>
                     </div>
                 </div>
-                {branches.length > 1 && (employeeRole === "Owner" || employeeRole === "Admin" || !employeeBranchId) && (
+                {/* A saved sale stays in its branch (the database refuses moving it), so no picker while editing. */}
+                {!editId && branches.length > 1 && (employeeRole === "Owner" || employeeRole === "Admin" || !employeeBranchId) && (
                     <select value={selectedBranchId} onChange={(e) => setSelectedBranchId(e.target.value)} className="bg-card border border-border rounded-xl px-4 py-2.5 text-sm text-foreground focus:outline-none focus:border-emerald-500/50 cursor-pointer">
                         {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                     </select>

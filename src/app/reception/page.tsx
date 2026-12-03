@@ -121,6 +121,11 @@ function ReceptionContainer() {
         if (id) setLastRealBranchId(id);
         try { localStorage.setItem("receptionBranchId", id); } catch {}
     };
+    // Picked inside an open form: while editing, the order itself moves to that branch.
+    const setFormBranch = (id: string) => {
+        if (editId) setEditBranchId(id || null);
+        setWizardBranch(id);
+    };
 
     // ---------- Print Preview States ----------
     const [previewReportId, setPreviewReportId] = useState<string | null>(null);
@@ -592,7 +597,7 @@ function ReceptionContainer() {
                 <InspectionForm
                     branches={branches}
                     selectedBranchId={formBranchId}
-                    setSelectedBranchId={setWizardBranch}
+                    setSelectedBranchId={setFormBranch}
                     onClose={onCloseWizard}
                     initialVehicleId={inspectionParam && inspectionParam !== "1" ? inspectionParam : undefined}
                 />
@@ -617,7 +622,7 @@ function ReceptionContainer() {
                 <SaleForm
                     branches={branches}
                     selectedBranchId={formBranchId}
-                    setSelectedBranchId={setWizardBranch}
+                    setSelectedBranchId={setFormBranch}
                     onClose={onCloseWizard}
                 />
             );
@@ -636,14 +641,14 @@ function ReceptionContainer() {
             <SectorReception
                 branches={branches}
                 selectedBranchId={formBranchId}
-                setSelectedBranchId={setWizardBranch}
+                setSelectedBranchId={setFormBranch}
                 onClose={onCloseWizard}
             />
         ) : (
             <StandardReception
                 branches={branches}
                 selectedBranchId={formBranchId}
-                setSelectedBranchId={setWizardBranch}
+                setSelectedBranchId={setFormBranch}
                 onClose={onCloseWizard}
             />
         );

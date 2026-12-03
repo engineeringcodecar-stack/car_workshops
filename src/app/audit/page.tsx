@@ -553,7 +553,14 @@ export default function AuditPage() {
                         const grand = base + recDiscount;
                         const inp = getInput(o);
                         const net = base - num(inp.discount);
-                        const discountError = accounted ? null : discountProblem(num(inp.discount), base, discountCap);
+                        // Same rule as closing (and the database): the account's limit covers reception's discount
+                        // plus this one, out of the grand total.
+                        const extraDiscount = num(inp.discount);
+                        const discountError = accounted || !extraDiscount ? null
+                            : extraDiscount > base ? "الخصم أكبر من صافي الفاتورة."
+                            : (() => { const dp = discountProblem(recDiscount + extraDiscount, grand, discountCap); return dp && recDiscount > 0 ? `${dp} (الحد يشمل خصم الاستقبال ${recDiscount.toLocaleString('en-US')} د.ع)` : dp; })();
+                        // What the accountant may still add on top of reception's discount.
+                        const discountRoom = discountCap === null ? null : Math.max(0, Math.floor(grand * discountCap / 100) - recDiscount);
                         const open = expanded === o.id;
                         return (
                             <div key={o.id} className="glass-card rounded-2xl border border-border overflow-hidden">
@@ -668,7 +675,7 @@ export default function AuditPage() {
                                                         </p>
                                                     )}
                                                     {discountError && <p role="alert" className="text-xs font-bold text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-lg px-3 py-2">{discountError}</p>}
-                                                    {!discountError && discountCap !== null && <p className="text-[11px] text-muted-foreground">أعلى خصم مسموح لحسابك: {discountCap}% ({Math.floor(base * discountCap / 100).toLocaleString('en-US')} د.ع)</p>}
+                                                    {!discountError && discountCap !== null && discountRoom !== null && <p className="text-[11px] text-muted-foreground">أعلى خصم مسموح لحسابك: {discountCap}% — يمكنك إضافة {discountRoom.toLocaleString('en-US')} د.ع{recDiscount > 0 ? ` (بعد خصم الاستقبال ${recDiscount.toLocaleString('en-US')})` : ''}</p>}
                                                     <div className="flex items-center justify-between text-sm pt-1 border-t border-border/60">
                                                         <span className="text-muted-foreground">الصافي بعد الخصم</span>
                                                         <span className={`font-bold ${net < 0 ? 'text-rose-400' : 'text-foreground'}`}>{discountError ? '—' : `${net.toLocaleString('en-US')} د.ع`}</span>

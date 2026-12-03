@@ -17,12 +17,13 @@ function writeQueue(q: QueueEntry[]) {
     try { localStorage.setItem(QUEUE_KEY, JSON.stringify(q)); } catch { /* storage full/blocked */ }
 }
 
+/** Count one more failed try and move the order to the back, so one order that keeps failing never
+ *  holds up the ones queued after it. */
 function enqueue(reportId: string) {
     const q = readQueue();
     const existing = q.find(e => e.id === reportId);
-    if (existing) existing.attempts += 1;
-    else q.push({ id: reportId, attempts: 1 });
-    writeQueue(q.filter(e => e.attempts <= MAX_ATTEMPTS));
+    const entry = { id: reportId, attempts: (existing?.attempts || 0) + 1 };
+    writeQueue([...q.filter(e => e.id !== reportId), entry].filter(e => e.attempts <= MAX_ATTEMPTS));
 }
 
 /** At most this many queued sends are retried per save, so a long outage never turns one save into hundreds of calls. */

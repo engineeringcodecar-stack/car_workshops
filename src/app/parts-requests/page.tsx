@@ -275,16 +275,8 @@ export default function PartsRequestsPage() {
     );
 }
 
-function useEscape(onClose: () => void) {
-    useEffect(() => {
-        const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-        window.addEventListener("keydown", onKey);
-        return () => window.removeEventListener("keydown", onKey);
-    }, [onClose]);
-}
-
 function Shell({ title, icon, onClose, children, wide }: { title: string; icon: React.ReactNode; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
-    useEscape(onClose);
+    // Escape is handled by EscapeCloser (it asks first when something was typed here).
     return (
         <div className="fixed inset-0 z-[200] bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 print:hidden" dir="rtl" onClick={onClose}>
             <div className={`bg-background border border-border rounded-3xl w-full ${wide ? "max-w-4xl" : "max-w-lg"} max-h-[92vh] overflow-y-auto p-5 space-y-4`} onClick={e => e.stopPropagation()}>

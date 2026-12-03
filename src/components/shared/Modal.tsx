@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { X } from "lucide-react";
 
 interface ModalProps {
@@ -14,12 +14,7 @@ interface ModalProps {
 export function Modal({ isOpen, onClose, title, children, size = "md" }: ModalProps) {
     const overlayRef = useRef<HTMLDivElement>(null);
 
-    useEffect(() => {
-        if (!isOpen) return;
-        const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-        window.addEventListener("keydown", onKey);
-        return () => window.removeEventListener("keydown", onKey);
-    }, [isOpen, onClose]);
+    // Escape is handled by EscapeCloser (it asks first when something was typed here).
 
     if (!isOpen) return null;
 
@@ -45,6 +40,7 @@ export function Modal({ isOpen, onClose, title, children, size = "md" }: ModalPr
                     <h2 className="font-display font-bold text-foreground text-lg">{title}</h2>
                     <button
                         onClick={onClose}
+                        aria-label="إغلاق"
                         className="w-8 h-8 rounded-lg flex items-center justify-center text-emerald-600 hover:text-white hover:bg-rose-500/20 transition-all"
                     >
                         <X size={18} />
