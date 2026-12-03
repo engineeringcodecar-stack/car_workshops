@@ -16,14 +16,14 @@ import {
     UserPlus, Car, Save, Phone, Hash, AlertCircle, Loader2,
     CheckCircle2, ArrowLeft, ArrowRight, FileText, Printer, Play, X
 } from "lucide-react";
-import { showSuccess } from "@/lib/alerts";
+import { showSuccess, showError } from "@/lib/alerts";
 import { withCommas, withCommasDecimal, digitsOnly, decimalsOnly, toLatinDigits } from "@/lib/format";
 import { PrintableInspectionReport } from "@/components/PrintableInspectionReport";
 import { emptyInspection } from "@/lib/comprehensiveInspection";
 import { syncOrderToGoogleSheets } from "@/lib/googleSheetsSync";
 import { useContracts } from "@/lib/contracts";
 import ContractBanner from "@/components/ContractBanner";
-import { matchSavedCar, defaultSavedCar, type SavedCar } from "@/lib/reception";
+import { matchSavedCar, defaultSavedCar, branchFormKind, type SavedCar } from "@/lib/reception";
 
 type Step = 1 | 2 | 3;
 
@@ -398,6 +398,7 @@ export default function SectorReception({
 }) {
     // "بيع منتج" order: same flow, tagged as a sale so it never requires a technician to finish.
     const [isSale, setIsSale] = useState<boolean>(saleMode);
+    const [originalBranchId, setOriginalBranchId] = useState<string | null>(null); // the edited order's branch as saved
     const { t } = useLanguage();
     const { user, employeeRole, employeeBranchId, employeeId } = useAuth();
     const searchParams = useSearchParams();
@@ -684,7 +685,7 @@ export default function SectorReception({
                 setOdometerUnit((data as { odometer_unit?: string }).odometer_unit === 'mi' ? 'mi' : 'km');
                 setNotes(data.notes || "");
                 setBayNumber(data.bay_number || "");
-                if (data.branch_id) setSelectedBranchId(data.branch_id);
+                if (data.branch_id) { setSelectedBranchId(data.branch_id); setOriginalBranchId(data.branch_id); }
                 // Fall back to the linked employee's name; the payload's own
                 // receptionistName (set just below) wins when present.
                 if (data.receptionist_id) {
@@ -1484,7 +1485,40 @@ export default function SectorReception({
                                 {fieldErr?.field === "name" && <p role="alert" className="text-xs font-bold text-rose-400 mt-1">{fieldErr.msg}</p>}
                             </div>
                             <ContractBanner contracts={contracts} contractId={contractId} />
-                            {/* An order being edited stays in its branch: changing it here wiped the form and left edit mode. */}
+                            {/* Moving the order being edited (owner/admin): only to a branch with the same form, and not while
+                                it holds the old branch's stock materials. Saved with the edit; the database checks it again. */}
+                            {editReportId && !isSale && (employeeRole === 'Owner' || employeeRole === 'Admin') && branches.length > 1 && (() => {
+                                const nameOf = (id: string | null) => branches.find(b => b.id === id)?.name || "";
+                                const kind = branchFormKind(nameOf(originalBranchId || selectedBranchId));
+                                const moved = !!originalBranchId && !!selectedBranchId && selectedBranchId !== originalBranchId;
+                                return (
+                                    <div className="space-y-2">
+                                        <label className="text-sm font-medium text-muted-foreground">الفرع</label>
+                                        <select
+                                            aria-label="فرع الأمر"
+                                            value={selectedBranchId}
+                                            onChange={(e) => {
+                                                const to = e.target.value;
+                                                if (!to || to === selectedBranchId) return;
+                                                const holdsStock = Object.values(services).some(s => s.stock && Object.keys(s.stock).some(f => String(s.details?.[f] ?? "").trim() !== ""))
+                                                    || customServices.some(isStockLine);
+                                                if (holdsStock) {
+                                                    showError("احذف مواد المخزن أولاً", `الأمر فيه مواد من مخزن «${nameOf(selectedBranchId)}». احذفها، ثم انقل الأمر واخترها من مخزن الفرع الجديد.`);
+                                                    return;
+                                                }
+                                                setSelectedBranchId(to);
+                                            }}
+                                            className="input-field"
+                                        >
+                                            {branches.filter(b => b.id === selectedBranchId || branchFormKind(b.name) === kind).map(b => (
+                                                <option key={b.id} value={b.id}>{b.name}</option>
+                                            ))}
+                                        </select>
+                                        {moved && <p className="text-xs font-bold text-amber-400">سيُنقل الأمر من «{nameOf(originalBranchId)}» إلى «{nameOf(selectedBranchId)}» عند الحفظ. الفنيون ومواد المخزن تُختار من الفرع الجديد.</p>}
+                                    </div>
+                                );
+                            })()}
+                            {/* A new order: changing the branch starts over (asks first when something was typed). */}
                             {!editReportId && branches.length > 0 && (employeeRole === 'Owner' || employeeRole === 'Admin' || !employeeBranchId) && (
                                 <div className="space-y-2">
                                     <label className="text-sm font-medium text-muted-foreground">الفرع <span className="text-rose-500">*</span></label>

@@ -22,6 +22,14 @@ export function usesMaterialForm(branchName?: string | null): boolean {
     return ["الصناعية", "فرع الصناعية", "الكراج", "فرع الكراج"].includes(name) || /المجر/.test(name);
 }
 
+/** Which work-order form a branch uses: an order moves only between branches of the same form,
+ *  so what was entered keeps its meaning (القطاع has its own form, the material branches another). */
+export function branchFormKind(branchName?: string | null): "sector" | "material" | "standard" {
+    const name = branchName || "";
+    if (name === "القطاع" || name === "فرع القطاع") return "sector";
+    return usesMaterialForm(name) ? "material" : "standard";
+}
+
 /** True when a service line carries anything worth showing (a status or a price). */
 export function serviceInUse(entry?: { status?: string; price?: string | number | null } | null): boolean {
     return !!entry && (!!entry.status || String(entry.price ?? "").trim() !== "");

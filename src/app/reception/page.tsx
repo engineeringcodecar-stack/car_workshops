@@ -567,6 +567,11 @@ function ReceptionContainer() {
     }
 
     // The wizard always runs against one concrete branch, never "كل الفروع"; an edit runs against its order's.
+    // Picked inside an open form: while editing, the order moves to that branch when it is saved.
+    const setFormBranch = (id: string) => {
+        if (editId) setEditBranchId(id || null);
+        setWizardBranch(id);
+    };
     const formBranchId = (editId && editBranchId) || wizardBranchId;
     const selectedBranch = branches.find(b => b.id === formBranchId);
     const isSectorBranch = selectedBranch?.name === 'القطاع' || selectedBranch?.name === 'فرع القطاع';
@@ -637,14 +642,14 @@ function ReceptionContainer() {
             <SectorReception
                 branches={branches}
                 selectedBranchId={formBranchId}
-                setSelectedBranchId={setWizardBranch}
+                setSelectedBranchId={setFormBranch}
                 onClose={onCloseWizard}
             />
         ) : (
             <StandardReception
                 branches={branches}
                 selectedBranchId={formBranchId}
-                setSelectedBranchId={setWizardBranch}
+                setSelectedBranchId={setFormBranch}
                 onClose={onCloseWizard}
             />
         );
