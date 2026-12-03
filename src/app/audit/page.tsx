@@ -329,8 +329,12 @@ export default function AuditPage() {
             // collected at the desk unless the accountant types an amount. Everyone else
             // defaults to paying the full net, as before.
             const received = inp.received === "" ? (o.contract_id ? 0 : base - discount) : num(inp.received);
-            const dp = discountProblem(discount, base, discountCap);
-            if (dp) { showError("الخصم غير مسموح", dp); return; }
+            // The account's limit covers the invoice's WHOLE discount (reception's + this one) out of its
+            // grand total, the way the database checks it (check_invoice_discount); checking only the
+            // accountant's part let the screen accept a discount the database then refused.
+            if (discount > base) { showError("الخصم غير مسموح", "الخصم أكبر من صافي الفاتورة."); return; }
+            const dp = discount > 0 ? discountProblem(recDiscount + discount, base + recDiscount, discountCap) : null;
+            if (dp) { showError("الخصم غير مسموح", recDiscount > 0 ? `${dp} (الحد يشمل خصم الاستقبال ${recDiscount.toLocaleString("en-US")} د.ع)` : dp); return; }
             if (received > (base - discount)) { showError("خطأ", "المبلغ الواصل أكبر من الصافي المطلوب."); return; }
             const net = base - discount;
             const grand = base + recDiscount;

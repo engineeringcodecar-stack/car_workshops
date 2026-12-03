@@ -25,18 +25,31 @@ function enqueue(reportId: string) {
     writeQueue(q.filter(e => e.attempts <= MAX_ATTEMPTS));
 }
 
-/** Public entry point: retry anything previously failed, then sync this order. */
+/** At most this many queued sends are retried per save, so a long outage never turns one save into hundreds of calls. */
+const RETRIES_PER_SAVE = 5;
+let flushing = false;
+
+/** Public entry point: send this order, then retry a few earlier failures if the sheet is reachable again. */
 export async function syncOrderToGoogleSheets(reportId: string) {
-    // Flush queued failures first (oldest first), removing the ones that go through.
-    const q = readQueue();
-    for (const entry of q) {
-        if (entry.id === reportId) continue; // about to send it anyway
-        const ok = await doSync(entry.id);
-        if (ok !== 'fail') writeQueue(readQueue().filter(e => e.id !== entry.id));
-    }
     const result = await doSync(reportId);
-    if (result === 'fail') enqueue(reportId);
-    else writeQueue(readQueue().filter(e => e.id !== reportId));
+    if (result === 'fail') {
+        // The sheet is not taking sends right now: queue this one and leave the backlog for a later save.
+        enqueue(reportId);
+        return;
+    }
+    writeQueue(readQueue().filter(e => e.id !== reportId));
+    if (flushing) return; // another save in this tab is already working through the queue
+    flushing = true;
+    try {
+        // Oldest first. Every try counts toward MAX_ATTEMPTS, and the first failure stops the round.
+        for (const entry of readQueue().slice(0, RETRIES_PER_SAVE)) {
+            const ok = await doSync(entry.id);
+            if (ok === 'fail') { enqueue(entry.id); break; }
+            writeQueue(readQueue().filter(e => e.id !== entry.id));
+        }
+    } finally {
+        flushing = false;
+    }
 }
 
 /**

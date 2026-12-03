@@ -10,9 +10,10 @@
 // be added (finishing the order would fail on the missing stock) and has a «طلب توفير» button that
 // opens a parts request for it.
 import { useEffect, useMemo, useState } from "react";
-import { supabase } from "@/lib/supabase";
 import { formatInventoryStock, packagingOptions, getBaseUnit, isServiceItem, type InventoryPackaging } from "@/lib/inventory";
 import { decimalsOnly, withCommasDecimal } from "@/lib/format";
+import { supabase } from "@/lib/supabase";
+import { fetchBranchStock } from "./serviceStock";
 import PartsRequestModal, { type RequestDraft } from "@/components/PartsRequestModal";
 import { Package, Plus, Trash2, PackageSearch } from "lucide-react";
 
@@ -37,8 +38,10 @@ function makeLine(item: { id: string; name: string; code: string | null }, unit:
     };
 }
 
-export default function StockMaterials({ branchId, lines, onChange, request }: {
+export default function StockMaterials({ branchId, lines, onChange, request, reportId }: {
     branchId: string; lines: StockLine[]; onChange: (lines: StockLine[]) => void;
+    /** The order being edited: what it already took from stock counts as available again. */
+    reportId?: string | null;
     /** Customer, car and order a «طلب توفير» is filed for. */
     request?: Omit<RequestDraft, "part_name" | "inventory_id">;
 }) {
@@ -54,28 +57,54 @@ export default function StockMaterials({ branchId, lines, onChange, request }: {
     useEffect(() => {
         if (!branchId) return;
         let cancelled = false;
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- packaging columns are not in the generated types yet
-        (supabase as any).from("inventory")
-            .select("id,item_code,murabba_id,name,category,quantity,sell_price,base_unit,unit1,unit2,unit3,unit1_to_unit2,unit2_to_unit3,price_unit1,price_unit2,price_unit3")
-            .eq("branch_id", branchId).order("name").limit(5000)
+        fetchBranchStock<Item>(branchId)
             // Labour and services are not materials: left out of this list.
-            .then(({ data }: { data: Item[] | null }) => { if (!cancelled) { setItems((data || []).filter(i => !isServiceItem(i))); setLoadedFor(branchId); } });
+            .then(rows => { if (!cancelled) { setItems(rows.filter(i => !isServiceItem(i))); setLoadedFor(branchId); } })
+            .catch(() => { if (!cancelled) { setItems([]); setLoadedFor(branchId); } });
         return () => { cancelled = true; };
     }, [branchId]);
 
+    // What a FINISHED order already took from stock (inventory_sale_lines). When it is saved again the
+    // database gives that back before taking the new amounts, so it counts as available here.
+    const [heldState, setHeldState] = useState<{ for: string; map: Map<string, number> } | null>(null);
+    useEffect(() => {
+        if (!reportId) return;
+        let cancelled = false;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inventory_sale_lines is not in the generated types yet
+        (supabase as any).from("inventory_sale_lines").select("inventory_id,stock_quantity").eq("report_id", reportId)
+            .then(({ data }: { data: { inventory_id: string; stock_quantity: number | string | null }[] | null }) => {
+                if (cancelled) return;
+                const map = new Map<string, number>();
+                for (const r of data || []) map.set(r.inventory_id, (map.get(r.inventory_id) || 0) + (Number(r.stock_quantity) || 0));
+                setHeldState({ for: reportId, map });
+            });
+        return () => { cancelled = true; };
+    }, [reportId]);
+    const held = useMemo(() => (reportId && heldState?.for === reportId ? heldState.map : new Map<string, number>()), [heldState, reportId]);
+
     const byId = useMemo(() => new Map((branchId ? items : []).map(i => [i.id, i])), [items, branchId]);
+    /** Stock (in the item's base unit) this order may use: the shelf plus what it already holds. */
+    const baseAvailable = (item: Item) => (Number(item.quantity) || 0) + (held.get(item.id) || 0);
+    const perPackage = (item: Item, packageUnit: string) => packagingOptions(item).find(o => o.unit === packageUnit)?.stockPerUnit || 0;
+    /** Base-unit stock the order's lines of this item add up to — the same item on two lines counts once. */
+    const usedBy = (item: Item) => lines.filter(l => l.stock.inventory_id === item.id)
+        .reduce((t, l) => t + (parseFloat(l.qty) || 0) * perPackage(item, l.stock.packageUnit), 0);
+    const EPS = 1e-9;
+    const usable = (item: Item) => baseAvailable(item) > 0;
     // Every item that matches, the ones in stock first.
     const matches = useMemo(() => {
         const s = search.trim().toLowerCase();
+        const has = (i: Item) => (Number(i.quantity) || 0) + (held.get(i.id) || 0) > 0;
         const hit = [...byId.values()].filter(i => !s || i.name.toLowerCase().includes(s) || String(i.murabba_id || i.item_code || "").toLowerCase().includes(s));
-        return [...hit.filter(inStock), ...hit.filter(i => !inStock(i))].slice(0, 60);
-    }, [byId, search]);
+        return [...hit.filter(has), ...hit.filter(i => !has(i))].slice(0, 60);
+    }, [byId, search, held]);
     // The branch has items but no balances yet (zero hour): say so above the list.
     const anyInStock = useMemo(() => [...byId.values()].some(inStock), [byId]);
     const picked = pickId ? byId.get(pickId) : undefined;
     const options = picked ? packagingOptions(picked) : [];
     const chosen = options.find(o => o.unit === unit);
-    const tooMuch = !!chosen && (parseFloat(qty) || 0) > chosen.available;
+    const left = picked ? Math.max(0, baseAvailable(picked) - usedBy(picked)) : 0;
+    const tooMuch = !!picked && !!chosen && (parseFloat(qty) || 0) * chosen.stockPerUnit > left + EPS;
 
     const pick = (item: Item) => {
         setPickId(item.id);
@@ -100,12 +129,12 @@ export default function StockMaterials({ branchId, lines, onChange, request }: {
             {lines.map(line => {
                 const item = byId.get(line.stock.inventory_id);
                 const foreign = loaded && !item;
-                const short = !!item && (parseFloat(line.qty) || 0) > (packagingOptions(item).find(o => o.unit === line.stock.packageUnit)?.available ?? Infinity);
+                const short = !!item && usedBy(item) > baseAvailable(item) + EPS;
                 return <div key={line.id} className={`flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 ${foreign || short ? "border-rose-500/40 bg-rose-500/5" : "border-border bg-background/40"}`}>
                     <div className="flex-1 min-w-[160px]">
                         <div className="text-sm font-bold">{line.stock.name} <span className="text-muted-foreground font-normal">— {line.stock.packageUnit}</span></div>
                         <div className={`text-[11px] ${short ? "text-rose-400 font-bold" : "text-muted-foreground"}`}>{foreign ? "هذه المادة ليست من مخزن هذا الفرع — احذفها واختر من مخزن الفرع"
-                            : short ? `الكمية أكبر من المتوفر (${formatInventoryStock(item)}) — لن يكتمل أمر العمل حتى تُقلَّل أو يُضاف رصيد`
+                            : short ? `الكمية${lines.filter(l => l.stock.inventory_id === item.id).length > 1 ? " (مجموع سطور هذه المادة)" : ""} أكبر من المتوفر (${formatInventoryStock({ ...item, quantity: baseAvailable(item) })}) — لن يكتمل أمر العمل حتى تُقلَّل أو يُضاف رصيد`
                             : `${Number(line.stock.unitPrice).toLocaleString("en-US")} د.ع للـ${line.stock.packageUnit}${item ? ` • المتوفر: ${formatInventoryStock(item)}` : ""}`}</div>
                     </div>
                     <input type="text" inputMode="decimal" aria-label="الكمية" value={withCommasDecimal(line.qty)} onChange={e => setLineQty(line, decimalsOnly(e.target.value))} className="input-field text-xs py-1.5 w-20 text-center" />
@@ -124,7 +153,7 @@ export default function StockMaterials({ branchId, lines, onChange, request }: {
                 {!loaded ? <p className="p-3 text-xs text-muted-foreground">جاري تحميل المخزن...</p>
                     : matches.length === 0 ? <p className="p-3 text-xs text-muted-foreground">لا توجد مادة بهذا الاسم في مخزن الفرع.</p>
                     : matches.map(i => {
-                        const out = !inStock(i);
+                        const out = !usable(i);
                         const code = i.murabba_id || i.item_code;
                         return <div key={i.id} className={`flex items-center gap-2 px-3 py-2 text-xs ${out ? "opacity-60" : pickId === i.id ? "bg-emerald-500/15" : "hover:bg-muted/60 cursor-pointer"}`}
                             onClick={() => { if (!out) pick(i); }} role={out ? undefined : "button"} aria-disabled={out || undefined}>
@@ -151,7 +180,7 @@ export default function StockMaterials({ branchId, lines, onChange, request }: {
                 </label>
                 <button type="button" onClick={add} disabled={!chosen || chosen.price === null || !(parseFloat(qty) > 0) || tooMuch}
                     className="flex items-center justify-center gap-1 px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold disabled:opacity-40"><Plus size={14} />إضافة</button>
-                {tooMuch && <p className="sm:col-span-4 text-[11px] font-bold text-rose-400">المتوفر {formatInventoryStock(picked)} فقط — قلّل الكمية حتى تُضاف.</p>}
+                {tooMuch && <p className="sm:col-span-4 text-[11px] font-bold text-rose-400">المتوفر {formatInventoryStock({ ...picked, quantity: left })} فقط{usedBy(picked) > 0 ? " بعد ما أُضيف منها في هذا الأمر" : ""} — قلّل الكمية حتى تُضاف.</p>}
             </div>}
         </div>}
 

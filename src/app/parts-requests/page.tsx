@@ -5,6 +5,7 @@
 // to the work order it came from; the summary adds up how many of each part are wanted.
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { fetchAllPaged } from "@/lib/paged";
 import { useAuth } from "@/lib/AuthProvider";
 import { showError, showSuccess } from "@/lib/alerts";
 import PartsRequestModal from "@/components/PartsRequestModal";
@@ -54,9 +55,12 @@ export default function PartsRequestsPage() {
         if (!scopeKey) return;
         let cancelled = false;
         (async () => {
-            const { data, error } = await requestsTable().select("*")
-                .in("branch_id", scopeKey.split(",")).is("deleted_at", null)
-                .order("created_at", { ascending: false }).limit(2000);
+            let data: unknown[] | null = null, error: { message: string } | null = null;
+            try {
+                data = await fetchAllPaged<unknown>((from, to) => requestsTable().select("*")
+                    .in("branch_id", scopeKey.split(",")).is("deleted_at", null)
+                    .order("created_at", { ascending: false }).order("id").range(from, to));
+            } catch (e) { error = { message: e instanceof Error ? e.message : String((e as { message?: string })?.message || e) }; }
             if (cancelled) return;
             if (error) { setLoadError(error.message); setFetchedKey(fetchKey); return; }
             const list = (data || []) as PartsRequest[];

@@ -84,6 +84,9 @@ function ReceptionContainer() {
     const [inspectionMode, setInspectionMode] = useState(false);
     // null = still loading order_type for the order being edited; true/false once known.
     const [editIsSale, setEditIsSale] = useState<boolean | null>(null);
+    // The branch of the order being edited: its form, stock and save run against THAT branch, not the
+    // one picked on this page (an owner on «كل الفروع» opened a parts sale with the main workshop).
+    const [editBranchId, setEditBranchId] = useState<string | null>(null);
     const [orders, setOrders] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
 
@@ -139,9 +142,14 @@ function ReceptionContainer() {
             // Editing: look up order_type so we open the sale form for sales, the work-order form otherwise.
             setWizardSaleMode(false);
             setEditIsSale(null);
+            setEditBranchId(null);
             setIsWizardOpen(true);
-            supabase.from('inspection_reports').select('order_type').eq('id', editId).single()
-                .then(({ data }) => setEditIsSale((data as { order_type?: string } | null)?.order_type === 'sale'));
+            supabase.from('inspection_reports').select('order_type, branch_id').eq('id', editId).single()
+                .then(({ data }) => {
+                    const row = data as { order_type?: string; branch_id?: string | null } | null;
+                    setEditBranchId(row?.branch_id || null);
+                    setEditIsSale(row?.order_type === 'sale');
+                });
         } else if (saleParam) {
             // Opened from the "بيع منتج" button (dashboard or reception) -> /reception?sale=1.
             setWizardSaleMode(true);
@@ -557,8 +565,9 @@ function ReceptionContainer() {
         );
     }
 
-    // The wizard always runs against one concrete branch, never "كل الفروع".
-    const selectedBranch = branches.find(b => b.id === wizardBranchId);
+    // The wizard always runs against one concrete branch, never "كل الفروع"; an edit runs against its order's.
+    const formBranchId = (editId && editBranchId) || wizardBranchId;
+    const selectedBranch = branches.find(b => b.id === formBranchId);
     const isSectorBranch = selectedBranch?.name === 'القطاع' || selectedBranch?.name === 'فرع القطاع';
     const isPartsBranch = isPartsBranchName(selectedBranch?.name);
     // The list itself is on the spare-parts branch: sales only, no workshop buttons.
@@ -582,7 +591,7 @@ function ReceptionContainer() {
             return (
                 <InspectionForm
                     branches={branches}
-                    selectedBranchId={wizardBranchId}
+                    selectedBranchId={formBranchId}
                     setSelectedBranchId={setWizardBranch}
                     onClose={onCloseWizard}
                     initialVehicleId={inspectionParam && inspectionParam !== "1" ? inspectionParam : undefined}
@@ -596,7 +605,7 @@ function ReceptionContainer() {
             return (
                 <PartsSaleForm
                     branches={branches}
-                    selectedBranchId={wizardBranchId}
+                    selectedBranchId={formBranchId}
                     onClose={onCloseWizard}
                 />
             );
@@ -607,7 +616,7 @@ function ReceptionContainer() {
             return (
                 <SaleForm
                     branches={branches}
-                    selectedBranchId={wizardBranchId}
+                    selectedBranchId={formBranchId}
                     setSelectedBranchId={setWizardBranch}
                     onClose={onCloseWizard}
                 />
@@ -626,14 +635,14 @@ function ReceptionContainer() {
         return isSectorBranch ? (
             <SectorReception
                 branches={branches}
-                selectedBranchId={wizardBranchId}
+                selectedBranchId={formBranchId}
                 setSelectedBranchId={setWizardBranch}
                 onClose={onCloseWizard}
             />
         ) : (
             <StandardReception
                 branches={branches}
-                selectedBranchId={wizardBranchId}
+                selectedBranchId={formBranchId}
                 setSelectedBranchId={setWizardBranch}
                 onClose={onCloseWizard}
             />
