@@ -55,7 +55,7 @@ export default function MyTasksPage() {
         <header className="glass-card p-6 rounded-2xl flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-4">
                 <div className="w-14 h-14 rounded-2xl bg-cyan-500/10 text-cyan-400 flex items-center justify-center"><ClipboardList size={28} /></div>
-                <div><h1 className="text-2xl font-bold">مهامي</h1><p className="text-muted-foreground text-sm">{open.length ? `${open.length} مهمة مفتوحة${late ? ` • ${late} متأخرة` : ""}` : "لا توجد مهام مفتوحة"}</p></div>
+                <div><h1 className="text-2xl md:text-3xl font-bold font-display">مهامي</h1><p className="text-muted-foreground text-sm">{open.length ? `${open.length} مهمة مفتوحة${late ? ` • ${late} متأخرة` : ""}` : "لا توجد مهام مفتوحة"}</p></div>
             </div>
             <Link href="/my/profile" className="text-sm text-cyan-400 flex items-center gap-2"><UserRound size={16} />حسابي الشخصي</Link>
         </header>

@@ -234,7 +234,7 @@ export default function CustomerProfilePage() {
 
                         {/* Info */}
                         <div className="flex-1 min-w-0">
-                            <h1 className="text-3xl font-display font-bold text-foreground mb-1">{client.name}</h1>
+                            <h1 className="text-2xl md:text-3xl font-display font-bold text-foreground mb-1">{client.name}</h1>
                             <div className="flex flex-wrap gap-x-6 gap-y-2 mt-2">
                                 <div className="flex items-center gap-2 text-muted-foreground text-sm">
                                     <Phone size={14} className="text-rose-400" />

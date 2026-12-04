@@ -19,6 +19,7 @@ import {
     Users, Search, Plus, Lock, UserCheck, Timer, CalendarClock,
     Wallet, Building2, ArrowLeft, UserPlus,
 } from "lucide-react";
+import { StatTile } from "@/components/shared/StatTile";
 
 type MonthAgg = {
     hours: number;
@@ -168,7 +169,7 @@ export default function HrEmployeesPage() {
                 {/* Header */}
                 <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
                     <div>
-                        <h1 className="text-3xl font-display font-bold text-foreground mb-2 flex items-center gap-3">
+                        <h1 className="text-2xl md:text-3xl font-display font-bold text-foreground mb-2 flex items-center gap-3">
                             <Users className="text-rose-500" size={32} />
                             الموظفون
                         </h1>
@@ -213,7 +214,7 @@ export default function HrEmployeesPage() {
                 </div>
 
                 {/* Stat cards */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-5">
                     <StatCard icon={<Users size={20} />} color="text-rose-500 bg-rose-500/10" title="إجمالي الموظفين" value={String(stats.total)} sub="موظف مسجل" />
                     <StatCard icon={<UserCheck size={20} />} color="text-emerald-500 bg-emerald-500/10" title="الموظفون النشطون" value={String(stats.active)} sub="بحالة فعال" />
                     <StatCard icon={<Timer size={20} />} color="text-blue-500 bg-blue-500/10" title="متوسط نسبة الدوام" value={`${stats.avgPct}%`} sub="للموظفين الفعالين هذا الشهر" />
@@ -374,16 +375,7 @@ export default function HrEmployeesPage() {
 }
 
 function StatCard({ icon, color, title, value, sub }: { icon: React.ReactNode; color: string; title: string; value: string; sub: string }) {
-    return (
-        <div className="glass-card p-6 rounded-2xl border border-border flex flex-col justify-between">
-            <div className="flex items-center gap-3 mb-4">
-                <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${color}`}>{icon}</div>
-                <p className="text-muted-foreground font-bold text-sm">{title}</p>
-            </div>
-            <h3 className="text-3xl font-display font-bold text-foreground" dir="ltr">{value}</h3>
-            <p className="text-xs text-muted-foreground mt-2">{sub}</p>
-        </div>
-    );
+    return <StatTile icon={icon} tone={color} title={title} value={<span dir="ltr">{value}</span>} hint={sub} />;
 }
 
 function InfoRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {

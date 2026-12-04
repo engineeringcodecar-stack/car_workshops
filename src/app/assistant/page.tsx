@@ -73,7 +73,7 @@ export default function AssistantPage() {
             <div className="max-w-4xl mx-auto flex flex-col h-[calc(100vh-4rem)] md:h-[calc(100vh-5rem)]">
                 {/* Header */}
                 <div className="pb-4 border-b border-border mb-4 shrink-0">
-                    <h1 className="text-3xl font-display font-bold text-foreground flex items-center gap-3">
+                    <h1 className="text-2xl md:text-3xl font-display font-bold text-foreground flex items-center gap-3">
                         <Sparkles className="text-rose-500" size={30} />
                         المساعد الذكي
                     </h1>

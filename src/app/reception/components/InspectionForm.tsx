@@ -231,7 +231,7 @@ export default function InspectionForm({
                         <button onClick={onClose} className="p-2 bg-muted hover:bg-rose-500 hover:text-white rounded-xl border border-border" title="رجوع">
                             <ArrowRight size={18} />
                         </button>
-                        <h1 className="text-2xl font-display font-bold">فحص شامل جديد</h1>
+                        <h1 className="text-2xl md:text-3xl font-display font-bold">فحص شامل جديد</h1>
                     </div>
                     {branches.length > 1 && (
                         <select value={selectedBranchId} onChange={e => setSelectedBranchId(e.target.value)}

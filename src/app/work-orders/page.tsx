@@ -149,7 +149,7 @@ export default function WorkOrdersListPage() {
                 {/* Header */}
                 <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-6 border-b border-border">
                     <div>
-                        <h1 className="text-3xl font-display font-bold text-foreground mb-2 flex items-center gap-3">
+                        <h1 className="text-2xl md:text-3xl font-display font-bold text-foreground mb-2 flex items-center gap-3">
                             <Wrench className="text-blue-500" size={32} />
                             ساحة الورشة (أوامر العمل)
                         </h1>

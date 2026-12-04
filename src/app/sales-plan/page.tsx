@@ -138,7 +138,7 @@ export default function SalesPlanPage() {
     return <main className="min-h-screen p-5 md:p-8 font-ibm" dir="rtl"><div className="max-w-6xl mx-auto space-y-5">
         <header className="glass-card p-6 rounded-2xl flex flex-wrap items-end justify-between gap-4">
             <div className="flex items-center gap-4"><div className="w-14 h-14 rounded-2xl bg-violet-500/10 text-violet-400 flex items-center justify-center"><Target size={28} /></div>
-                <div><h1 className="text-2xl font-bold">خطة المبيعات الشهرية</h1><p className="text-muted-foreground text-sm">الهدف يتقسم بالتساوي على موظفي الاستقبال بالفرع (ومن عنده استقبال من المشرفين)، والسستم يكتب لكل واحد مهامه اليومية تلقائياً.</p></div></div>
+                <div><h1 className="text-2xl md:text-3xl font-bold font-display">خطة المبيعات الشهرية</h1><p className="text-muted-foreground text-sm">الهدف يتقسم بالتساوي على موظفي الاستقبال بالفرع (ومن عنده استقبال من المشرفين)، والسستم يكتب لكل واحد مهامه اليومية تلقائياً.</p></div></div>
             <div className="flex flex-wrap gap-2">
                 <select className="input-field" value={branchId} onChange={e => setBranchId(e.target.value)} disabled={!isAdmin && !!employeeBranchId}>{branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
                 <MonthPicker value={month} onChange={setMonth} />

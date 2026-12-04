@@ -537,7 +537,7 @@ export default function SuggestionsPage() {
             {/* Header */}
             <div className="flex flex-col md:flex-row justify-between gap-4 items-start md:items-center">
                 <div>
-                    <h1 className="text-3xl font-display font-bold text-foreground flex items-center gap-3">
+                    <h1 className="text-2xl md:text-3xl font-display font-bold text-foreground flex items-center gap-3">
                         <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-rose-500 to-pink-600 flex items-center justify-center shadow-lg shadow-rose-500/20">
                             <FileSpreadsheet className="text-white" size={24} />
                         </div>

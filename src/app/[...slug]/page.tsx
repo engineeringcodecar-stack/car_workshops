@@ -20,7 +20,7 @@ export default async function MockModulePage({ params }: { params: Promise<{ slu
                 </div>
                 
                 <div className="space-y-2">
-                    <h1 className="text-2xl font-bold text-foreground font-display">
+                    <h1 className="text-2xl md:text-3xl font-bold text-foreground font-display">
                         نظام الإدارة قيد التطوير
                     </h1>
                     <p className="text-muted-foreground text-sm leading-relaxed">

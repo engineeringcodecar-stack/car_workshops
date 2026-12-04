@@ -13,14 +13,19 @@ export type Contract = { id: string; name: string };
 /** Active contracts, loaded once per mount. A tiny table that almost never
  *  changes — deliberately no realtime subscription on it. */
 export function useContracts(): Contract[] {
-    const [contracts, setContracts] = useState<Contract[]>([]);
+    return useContractsState().contracts;
+}
+
+/** The active contracts, and whether they have been read (an empty list is then really empty). */
+export function useContractsState(): { contracts: Contract[]; loaded: boolean } {
+    const [state, setState] = useState<{ contracts: Contract[]; loaded: boolean }>({ contracts: [], loaded: false });
     useEffect(() => {
         let alive = true;
         supabase.from("contracts").select("id, name").eq("is_active", true).order("name")
-            .then(({ data }) => { if (alive && data) setContracts(data); });
+            .then(({ data }) => { if (alive) setState({ contracts: data || [], loaded: true }); });
         return () => { alive = false; };
     }, []);
-    return contracts;
+    return state;
 }
 
 const num = (v: unknown) => parseFloat(String(v ?? "").replace(/[^\d.]/g, "")) || 0;

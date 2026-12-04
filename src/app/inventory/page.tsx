@@ -13,6 +13,7 @@ import {
     stockUnitsPerPackage,
     isServiceItem,
 } from "@/lib/inventory";
+import { StatTile } from "@/components/shared/StatTile";
 
 type Branch = { id: string; name: string };
 type InventoryRow = {
@@ -367,7 +368,7 @@ export default function InventoryPage() {
         <div className="min-h-screen p-5 md:p-8 space-y-6 font-ibm" dir="rtl">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div>
-                    <h1 className="text-3xl font-display font-bold flex items-center gap-3"><Package className="text-rose-500" /> المخزن الموحد</h1>
+                    <h1 className="text-2xl md:text-3xl font-display font-bold flex items-center gap-3"><Package className="text-rose-500" /> المخزن الموحد</h1>
                     <p className="text-muted-foreground mt-2">مخزون كل فرع بوحدة التعبئة، مع أسعار التعبئة والتحويلات.</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -383,10 +384,10 @@ export default function InventoryPage() {
                     </div>
                 )}
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                    <div className="glass-card rounded-2xl p-4"><div className="text-xs text-muted-foreground">المواد</div><div className="text-2xl font-bold mt-1">{counts.materials.toLocaleString("en-US")}</div><div className="text-xs text-muted-foreground mt-1">منها {counts.withStock.toLocaleString("en-US")} لها رصيد</div></div>
-                    <div className="glass-card rounded-2xl p-4"><div className="text-xs text-muted-foreground">منخفضة عن الحد الأدنى</div><div className="text-2xl font-bold mt-1 text-amber-400">{counts.low.toLocaleString("en-US")}</div><div className="text-xs text-muted-foreground mt-1">ونافدة (صفر): {counts.out.toLocaleString("en-US")}</div></div>
-                    {canSeePrices && <div className="glass-card rounded-2xl p-4"><div className="text-xs text-muted-foreground">قيمة الرصيد بسعر الشراء</div><div className="text-xl font-bold mt-1">{items.filter(i => !isServiceItem(i)).reduce((sum, i) => sum + Number(i.quantity || 0) * Number(i.purchase_price || 0), 0).toLocaleString("en-US")} د.ع</div></div>}
-                    <div className="glass-card rounded-2xl p-4"><div className="text-xs text-muted-foreground">خدمات وأجور</div><div className="text-2xl font-bold mt-1">{counts.services.toLocaleString("en-US")}</div><div className="text-xs text-muted-foreground mt-1">بدون رصيد، تُعرض منفصلة</div></div>
+                    <StatTile icon={<Package size={18} />} tone="text-rose-400 bg-rose-500/10" title="المواد" value={counts.materials.toLocaleString("en-US")} hint={`منها ${counts.withStock.toLocaleString("en-US")} لها رصيد`} />
+                    <StatTile icon={<ShieldAlert size={18} />} tone="text-amber-400 bg-amber-500/10" valueClass="text-amber-400" title="منخفضة عن الحد الأدنى" value={counts.low.toLocaleString("en-US")} hint={`ونافدة (صفر): ${counts.out.toLocaleString("en-US")}`} />
+                    {canSeePrices && <StatTile title="قيمة الرصيد بسعر الشراء" value={<>{items.filter(i => !isServiceItem(i)).reduce((sum, i) => sum + Number(i.quantity || 0) * Number(i.purchase_price || 0), 0).toLocaleString("en-US")} <span className="text-sm">د.ع</span></>} />}
+                    <StatTile title="خدمات وأجور" value={counts.services.toLocaleString("en-US")} hint="بدون رصيد، تُعرض منفصلة" />
                 </div>
                 <div className="flex flex-wrap gap-2">
                     {([["materials", `المواد (${counts.materials})`], ["services", `الخدمات والأجور (${counts.services})`], ["all", "الكل"]] as const).map(([k, label]) =>

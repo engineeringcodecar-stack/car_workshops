@@ -816,7 +816,7 @@ export default function WorkOrderDetailPage() {
                 <div>
                     <div className="flex items-center gap-2 mb-2">
                         <button onClick={() => router.back()} className="text-muted-foreground hover:text-foreground transition-colors p-1 bg-muted rounded-md border border-border" title="رجوع خطوة"><ArrowRight size={16}/></button>
-                        <h1 className="text-3xl font-display font-bold text-foreground flex items-center gap-3">
+                        <h1 className="text-2xl md:text-3xl font-display font-bold text-foreground flex items-center gap-3">
                             تفاصيل أمر العمل <span className="bg-rose-500/10 text-rose-500 border border-rose-500/20 px-3 py-1 rounded-xl text-lg flex items-center font-mono font-black">#{order.report_number}</span>
                         </h1>
                     </div>

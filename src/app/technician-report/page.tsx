@@ -7,6 +7,7 @@ import { useAuth } from "@/lib/AuthProvider";
 import { Wrench, Loader2, Car, ClipboardCheck, Users, Printer, ChevronLeft, Search, Download, Wallet } from "lucide-react";
 import * as XLSX from 'xlsx';
 import { buildTechReport, UNSET, type OrderItem, type ReportRow } from "./report";
+import { StatTile } from "@/components/shared/StatTile";
 
 // Supervisor rating levels, worst -> best (used for the ratings breakdown/export).
 const RATING_LEVELS = ['رديء', 'متوسط', 'جيد', 'جيد جداً', 'ممتاز'];
@@ -198,7 +199,7 @@ export default function TechnicianReportPage() {
                 {/* Header */}
                 <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-border">
                     <div>
-                        <h1 className="text-3xl font-display font-bold text-foreground mb-2 flex items-center gap-3">
+                        <h1 className="text-2xl md:text-3xl font-display font-bold text-foreground mb-2 flex items-center gap-3">
                             <Wrench className="text-rose-500" size={30} />
                             تقرير أداء الفنيين
                         </h1>
@@ -372,22 +373,10 @@ export default function TechnicianReportPage() {
                     <>
                         {/* The money card spans the row below xl so the total never breaks onto two lines. */}
                         <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
-                            <div className="glass-card p-4 sm:p-5 rounded-2xl border border-border flex flex-col sm:flex-row items-start sm:items-center gap-3 sm:gap-4">
-                                <div className="w-12 h-12 rounded-xl bg-rose-500/10 text-rose-400 flex items-center justify-center shrink-0"><Users size={24} /></div>
-                                <div className="min-w-0"><p className="text-2xl font-black text-foreground">{groups.filter((g) => g.name !== UNSET).length}</p><p className="text-sm text-muted-foreground">عدد الفنيين</p><p className="text-xs leading-snug text-muted-foreground/80 mt-1">من اشتغل على سيارة واحدة على الأقل.</p></div>
-                            </div>
-                            <div className="glass-card p-4 sm:p-5 rounded-2xl border border-border flex flex-col sm:flex-row items-start sm:items-center gap-3 sm:gap-4">
-                                <div className="w-12 h-12 rounded-xl bg-blue-500/10 text-blue-400 flex items-center justify-center shrink-0"><Car size={24} /></div>
-                                <div className="min-w-0"><p className="text-2xl font-black text-foreground">{totalCars.toLocaleString("en-US")}</p><p className="text-sm text-muted-foreground">إجمالي السيارات</p><p className="text-xs leading-snug text-muted-foreground/80 mt-1">كل أوامر العمل المستلمة بالفترة (المنجزة وغير المنجزة، بدون الملغاة).</p></div>
-                            </div>
-                            <div className="glass-card p-4 sm:p-5 rounded-2xl border border-border flex flex-col sm:flex-row items-start sm:items-center gap-3 sm:gap-4">
-                                <div className="w-12 h-12 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center shrink-0"><ClipboardCheck size={24} /></div>
-                                <div className="min-w-0"><p className="text-2xl font-black text-foreground">{totalServices.toLocaleString("en-US")}</p><p className="text-sm text-muted-foreground">إجمالي الخدمات</p><p className="text-xs leading-snug text-muted-foreground/80 mt-1">الخدمات المعلّمة «يحتاج تغيير» أو المسعّرة.</p></div>
-                            </div>
-                            <div className="glass-card p-4 sm:p-5 rounded-2xl border border-border flex flex-col sm:flex-row items-start sm:items-center gap-3 sm:gap-4 col-span-2 xl:col-span-1">
-                                <div className="w-12 h-12 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center shrink-0 xl:hidden 2xl:flex"><Wallet size={24} /></div>
-                                <div className="min-w-0"><p className="text-2xl xl:text-xl 2xl:text-2xl font-black text-foreground whitespace-nowrap" dir="ltr">{money(totalValue)}</p><p className="text-sm text-muted-foreground">إجمالي القيمة (د.ع)</p><p className="text-xs leading-snug text-muted-foreground/80 mt-1">أسعار الخدمات قبل الخصم؛ السيارة المشتركة تنقسم بين فنييها.</p></div>
-                            </div>
+                            <StatTile icon={<Users size={18} />} tone="text-rose-400 bg-rose-500/10" title="عدد الفنيين" value={<span dir="ltr">{groups.filter((g) => g.name !== UNSET).length}</span>} hint={<>من اشتغل على سيارة واحدة على الأقل.</>} />
+                            <StatTile icon={<Car size={18} />} tone="text-blue-400 bg-blue-500/10" title="إجمالي السيارات" value={<span dir="ltr">{totalCars.toLocaleString("en-US")}</span>} hint={<>كل أوامر العمل المستلمة بالفترة (المنجزة وغير المنجزة، بدون الملغاة).</>} />
+                            <StatTile icon={<ClipboardCheck size={18} />} tone="text-emerald-400 bg-emerald-500/10" title="إجمالي الخدمات" value={<span dir="ltr">{totalServices.toLocaleString("en-US")}</span>} hint={<>الخدمات المعلّمة «يحتاج تغيير» أو المسعّرة.</>} />
+                            <div className="col-span-2 xl:col-span-1"><StatTile icon={<Wallet size={18} />} tone="text-amber-400 bg-amber-500/10" title="إجمالي القيمة (د.ع)" value={<span dir="ltr" className="whitespace-nowrap text-2xl xl:text-xl 2xl:text-2xl">{money(totalValue)}</span>} hint={<>أسعار الخدمات قبل الخصم؛ السيارة المشتركة تنقسم بين فنييها.</>} /></div>
                         </div>
 
                         <div className="flex flex-col sm:flex-row gap-3">
