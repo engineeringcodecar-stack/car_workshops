@@ -120,14 +120,14 @@ function Preview({ e, branches }: { e: Entry; branches: Record<string, string> }
     return <span className="flex flex-wrap gap-1.5 mt-2">
         {keys.slice(0, 3).map(k => {
             const d = (c[k] || {}) as { old?: unknown; new?: unknown };
-            return <span key={k} className="inline-flex items-center gap-1.5 max-w-full text-[11px] rounded-lg bg-muted/40 border border-border/60 px-2 py-1">
+            return <span key={k} className="inline-flex items-center gap-1.5 max-w-full text-xs rounded-lg bg-muted/40 border border-border/60 px-2 py-1">
                 <span className="text-muted-foreground shrink-0">{FIELDS[k] || k}</span>
                 {e.action === "create"
                     ? <span className="font-bold truncate">{val(k, c[k])}</span>
                     : <><span className="line-through text-rose-300/80 truncate max-w-[8rem]">{val(k, d.old)}</span><span className="text-muted-foreground">←</span><span className="font-bold text-emerald-300 truncate max-w-[8rem]">{val(k, d.new)}</span></>}
             </span>;
         })}
-        {keys.length > 3 && <span className="text-[11px] text-muted-foreground self-center">+{keys.length - 3}</span>}
+        {keys.length > 3 && <span className="text-xs text-muted-foreground self-center">+{keys.length - 3}</span>}
     </span>;
 }
 
@@ -141,7 +141,7 @@ function Details({ e, branches }: { e: Entry; branches: Record<string, string> }
                 {keys.map(k => <div key={k} className="flex gap-2"><span className="text-muted-foreground shrink-0">{FIELDS[k] || k}:</span><span className="font-bold break-all">{fieldValue(k, c[k])}</span></div>)}
             </div>}
             {e.action === "delete" && <details className="text-xs"><summary className="cursor-pointer text-muted-foreground">كل البيانات المحذوفة</summary>
-                <pre dir="ltr" className="mt-2 p-3 rounded-xl bg-muted/40 overflow-auto max-h-72 text-[11px] leading-relaxed">{JSON.stringify(c, null, 2)}</pre></details>}
+                <pre dir="ltr" className="mt-2 p-3 rounded-xl bg-muted/40 overflow-auto max-h-72 text-xs leading-relaxed">{JSON.stringify(c, null, 2)}</pre></details>}
         </div>;
     }
     return <table className="text-xs w-full"><tbody>
@@ -323,7 +323,7 @@ export default function OversightPage() {
             <aside className="glass-card rounded-2xl overflow-hidden lg:sticky lg:top-6">
                 <div className="px-4 py-3.5 border-b border-border flex items-center justify-between gap-2">
                     <h2 className="font-bold flex items-center gap-2"><Users size={16} className="text-muted-foreground" />الحسابات</h2>
-                    <span className="text-[11px] text-muted-foreground">اضغط للفلترة</span>
+                    <span className="text-xs text-muted-foreground">اضغط للفلترة</span>
                 </div>
                 {actors.length === 0 ? <div className="text-center text-sm text-muted-foreground py-10 px-4">ماكو أي حذف أو تعديل مسجّل بهالفترة.</div>
                 : <ul className="p-2 space-y-1 max-h-[32rem] overflow-y-auto custom-scrollbar">{actors.map(a => {
@@ -337,9 +337,9 @@ export default function OversightPage() {
                             <div className="min-w-0 flex-1">
                                 <div className="flex items-center justify-between gap-2">
                                     <span className="font-bold text-sm truncate">{name}</span>
-                                    {del > 0 && <span className="text-[11px] font-bold text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-md px-1.5 py-0.5 shrink-0 flex items-center gap-1"><Trash2 size={11} />{del}</span>}
+                                    {del > 0 && <span className="text-xs font-bold text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-md px-1.5 py-0.5 shrink-0 flex items-center gap-1"><Trash2 size={11} />{del}</span>}
                                 </div>
-                                <div className="text-[11px] text-muted-foreground mt-0.5 truncate">{a.actor_role ? `${ROLES[a.actor_role] || a.actor_role} • ` : ""}{oth} تعديل • آخر عملية {fmtClock(a.last_at)}</div>
+                                <div className="text-xs text-muted-foreground mt-0.5 truncate">{a.actor_role ? `${ROLES[a.actor_role] || a.actor_role} • ` : ""}{oth} تعديل • آخر عملية {fmtClock(a.last_at)}</div>
                                 <div className="h-1 rounded-full bg-muted/60 mt-2 overflow-hidden flex">
                                     <div className="h-full bg-rose-500/80" style={{ width: `${(del / maxActivity) * 100}%` }} />
                                     <div className="h-full bg-violet-500/60" style={{ width: `${(oth / maxActivity) * 100}%` }} />
@@ -369,12 +369,12 @@ export default function OversightPage() {
                                 <span className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 ${act.cls}`}>{ACTION_ICONS[e.action] || <Pencil size={15} />}</span>
                                 <span className="flex-1 min-w-0">
                                     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                                        <span className={`px-2 py-0.5 rounded-md border text-[11px] font-bold ${act.cls}`}>{act.label}</span>
-                                        <span className="text-[11px] text-muted-foreground bg-muted/40 rounded-md px-2 py-0.5">{TABLES[e.table_name] || e.table_name}</span>
+                                        <span className={`px-2 py-0.5 rounded-md border text-xs font-bold ${act.cls}`}>{act.label}</span>
+                                        <span className="text-xs text-muted-foreground bg-muted/40 rounded-md px-2 py-0.5">{TABLES[e.table_name] || e.table_name}</span>
                                     </span>
                                     <span className="block text-sm font-bold mt-1.5 break-words leading-relaxed">{e.summary || "—"}{e.via === "cascade" && <span className="font-normal text-xs text-muted-foreground"> (انحذف ويه حذف السجل الأصلي)</span>}</span>
                                     {!isOpen && <Preview e={e} branches={branchNames} />}
-                                    <span className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-[11px] text-muted-foreground">
+                                    <span className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-xs text-muted-foreground">
                                         <span className="flex items-center gap-1"><UserRound size={12} /><b className="text-foreground/90 font-bold">{actorLabel(e.actor_name)}</b>{e.actor_role ? ` · ${ROLES[e.actor_role] || e.actor_role}` : ""}</span>
                                         <span className="flex items-center gap-1"><Clock size={12} />{fmtClock(e.at)}</span>
                                         {e.branch_name && <span className="flex items-center gap-1"><Building2 size={12} />{e.branch_name}</span>}

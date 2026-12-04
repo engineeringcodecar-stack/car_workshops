@@ -497,7 +497,7 @@ export default function HrEmployeeProfilePage() {
                         <div>
                             <p className="text-xs font-bold text-muted-foreground mb-1">نسبة الدوام</p>
                             <p className={`text-2xl font-display font-black ${pctColor(monthStats.pct)}`} dir="ltr">{monthStats.pct}%</p>
-                            <p className="text-[11px] text-muted-foreground mt-1">آخر تحديث: {monthStats.lastDate || "—"}</p>
+                            <p className="text-xs text-muted-foreground mt-1">آخر تحديث: {monthStats.lastDate || "—"}</p>
                         </div>
                     </div>
                 </div>
@@ -569,14 +569,14 @@ export default function HrEmployeeProfilePage() {
                                     <div className="flex flex-wrap items-center gap-2 text-xs">
                                         <span className="font-bold text-muted-foreground">الفترة:</span>
                                         <div className="flex items-center gap-1.5 bg-muted/80 border border-border rounded-xl px-2.5 py-1.5">
-                                            <span className="text-muted-foreground text-[11px]">من</span>
+                                            <span className="text-muted-foreground text-xs">من</span>
                                             <input
                                                 type="date"
                                                 value={rangeStart}
                                                 onChange={async e => { const v = e.target.value; if (await okToDropEdits()) setRangeStart(v); }}
                                                 className="bg-transparent text-foreground font-mono text-xs focus:outline-none cursor-pointer"
                                             />
-                                            <span className="text-muted-foreground text-[11px] mr-1">إلى</span>
+                                            <span className="text-muted-foreground text-xs mr-1">إلى</span>
                                             <input
                                                 type="date"
                                                 value={rangeEnd}
@@ -588,12 +588,12 @@ export default function HrEmployeeProfilePage() {
 
                                     {/* Quick Preset Buttons */}
                                     <div className="flex flex-wrap items-center gap-1.5">
-                                        <button onClick={() => applyPreset("month-to-date")} className="px-2.5 py-1 bg-muted/60 hover:bg-rose-500/10 hover:text-rose-500 border border-border/80 rounded-lg text-[11px] font-bold text-muted-foreground transition-colors">هذا الشهر (حتى اليوم)</button>
-                                        <button onClick={() => applyPreset("full-month")} className="px-2.5 py-1 bg-muted/60 hover:bg-rose-500/10 hover:text-rose-500 border border-border/80 rounded-lg text-[11px] font-bold text-muted-foreground transition-colors">الشهر بالكامل</button>
-                                        <button onClick={() => applyPreset("this-week")} className="px-2.5 py-1 bg-muted/60 hover:bg-rose-500/10 hover:text-rose-500 border border-border/80 rounded-lg text-[11px] font-bold text-muted-foreground transition-colors">هذا الأسبوع</button>
-                                        <button onClick={() => applyPreset("last-7")} className="px-2.5 py-1 bg-muted/60 hover:bg-rose-500/10 hover:text-rose-500 border border-border/80 rounded-lg text-[11px] font-bold text-muted-foreground transition-colors">آخر 7 أيام</button>
-                                        <button onClick={() => applyPreset("last-15")} className="px-2.5 py-1 bg-muted/60 hover:bg-rose-500/10 hover:text-rose-500 border border-border/80 rounded-lg text-[11px] font-bold text-muted-foreground transition-colors">آخر 15 يوم</button>
-                                        <button onClick={() => applyPreset("prev-month")} className="px-2.5 py-1 bg-muted/60 hover:bg-rose-500/10 hover:text-rose-500 border border-border/80 rounded-lg text-[11px] font-bold text-muted-foreground transition-colors">الشهر السابق</button>
+                                        <button onClick={() => applyPreset("month-to-date")} className="px-2.5 py-1 bg-muted/60 hover:bg-rose-500/10 hover:text-rose-500 border border-border/80 rounded-lg text-xs font-bold text-muted-foreground transition-colors">هذا الشهر (حتى اليوم)</button>
+                                        <button onClick={() => applyPreset("full-month")} className="px-2.5 py-1 bg-muted/60 hover:bg-rose-500/10 hover:text-rose-500 border border-border/80 rounded-lg text-xs font-bold text-muted-foreground transition-colors">الشهر بالكامل</button>
+                                        <button onClick={() => applyPreset("this-week")} className="px-2.5 py-1 bg-muted/60 hover:bg-rose-500/10 hover:text-rose-500 border border-border/80 rounded-lg text-xs font-bold text-muted-foreground transition-colors">هذا الأسبوع</button>
+                                        <button onClick={() => applyPreset("last-7")} className="px-2.5 py-1 bg-muted/60 hover:bg-rose-500/10 hover:text-rose-500 border border-border/80 rounded-lg text-xs font-bold text-muted-foreground transition-colors">آخر 7 أيام</button>
+                                        <button onClick={() => applyPreset("last-15")} className="px-2.5 py-1 bg-muted/60 hover:bg-rose-500/10 hover:text-rose-500 border border-border/80 rounded-lg text-xs font-bold text-muted-foreground transition-colors">آخر 15 يوم</button>
+                                        <button onClick={() => applyPreset("prev-month")} className="px-2.5 py-1 bg-muted/60 hover:bg-rose-500/10 hover:text-rose-500 border border-border/80 rounded-lg text-xs font-bold text-muted-foreground transition-colors">الشهر السابق</button>
                                     </div>
                                 </div>
                             </div>
@@ -605,7 +605,7 @@ export default function HrEmployeeProfilePage() {
                                     <span>الأيام المعبأة: <strong className="text-foreground font-mono">{periodStats.filledDays}</strong></span>
                                     <span>مجموع الساعات بالفترة: <strong className="text-emerald-500 font-mono font-bold">{periodStats.totalHours} س</strong></span>
                                 </div>
-                                <div className="text-[11px] text-muted-foreground">
+                                <div className="text-xs text-muted-foreground">
                                     💡 يمكنك نسخ صفوف من Excel والضغط على زر <strong className="text-emerald-400">لصق جدول</strong> لتعبئة كل شيء تلقائياً.
                                 </div>
                             </div>
@@ -638,7 +638,7 @@ export default function HrEmployeeProfilePage() {
                                                     <tr key={r.date} className={`${isToday ? "bg-rose-500/5 font-semibold" : isFriday ? "bg-muted/20 text-muted-foreground" : "hover:bg-muted/30"} transition-colors`}>
                                                         <td className="py-2.5 px-4 font-bold text-foreground">
                                                             {r.dayName}
-                                                            {isToday && <span className="text-[10px] bg-rose-500/10 text-rose-500 px-1.5 py-0.5 rounded-full mr-1.5">اليوم</span>}
+                                                            {isToday && <span className="text-xs bg-rose-500/10 text-rose-500 px-1.5 py-0.5 rounded-full mr-1.5">اليوم</span>}
                                                         </td>
                                                         <td className="py-2.5 px-4 font-mono text-muted-foreground" dir="ltr">{r.date}</td>
                                                         <td className="py-2.5 px-4">
@@ -737,7 +737,7 @@ export default function HrEmployeeProfilePage() {
                                                     <td className="py-2.5 px-4 font-mono text-muted-foreground" dir="ltr">{r.check_out ? r.check_out.slice(0, 5) : "—"}</td>
                                                     <td className="py-2.5 px-4 font-mono font-bold" dir="ltr">{Number(r.calculated_hours) || "—"}</td>
                                                     <td className="py-2.5 px-4">
-                                                        <span className={`text-[11px] px-2 py-1 rounded border font-bold ${ATT_STATUS_STYLE[r.attendance_status] || "bg-muted text-muted-foreground border-border"}`}>{r.attendance_status}</span>
+                                                        <span className={`text-xs px-2 py-1 rounded border font-bold ${ATT_STATUS_STYLE[r.attendance_status] || "bg-muted text-muted-foreground border-border"}`}>{r.attendance_status}</span>
                                                     </td>
                                                     <td className="py-2.5 px-4 text-muted-foreground text-xs max-w-[180px] truncate">{r.note || "—"}</td>
                                                     <td className="py-2.5 px-4">
@@ -894,7 +894,7 @@ export default function HrEmployeeProfilePage() {
                                             <CheckCircle2 size={15} className="text-emerald-500" />
                                             معاينة البيانات المكتشفة ({parsedPastedRows.length} صف):
                                         </h4>
-                                        <span className="text-[11px] text-muted-foreground">
+                                        <span className="text-xs text-muted-foreground">
                                             {parsedPastedRows.filter(r => r.date).length} صف يحمل تاريخاً محدداً
                                         </span>
                                     </div>
@@ -927,8 +927,8 @@ export default function HrEmployeeProfilePage() {
                                                                 <td className="py-1.5 px-3 font-mono" dir="ltr">{r.check_in || "—"}</td>
                                                                 <td className="py-1.5 px-3 font-mono" dir="ltr">{r.check_out || "—"}</td>
                                                                 <td className="py-1.5 px-3 font-mono font-bold">{h ? `${h} س` : "—"}</td>
-                                                                <td className="py-1.5 px-3"><span className="px-1.5 py-0.5 bg-emerald-500/10 text-emerald-500 rounded text-[10px] font-bold">{r.status || "حاضر"}</span></td>
-                                                                <td className="py-1.5 px-3 text-muted-foreground text-[11px] truncate max-w-[120px]">{r.note || "—"}</td>
+                                                                <td className="py-1.5 px-3"><span className="px-1.5 py-0.5 bg-emerald-500/10 text-emerald-500 rounded text-xs font-bold">{r.status || "حاضر"}</span></td>
+                                                                <td className="py-1.5 px-3 text-muted-foreground text-xs truncate max-w-[120px]">{r.note || "—"}</td>
                                                             </tr>
                                                         );
                                                     })}
@@ -980,7 +980,7 @@ function SummaryCard({ icon, color, title, value, sub }: { icon: React.ReactNode
                 <p className="text-xs font-bold text-muted-foreground">{title}</p>
             </div>
             <p className="text-xl font-display font-bold text-foreground" dir="ltr">{value}</p>
-            <p className="text-[11px] text-muted-foreground mt-1">{sub}</p>
+            <p className="text-xs text-muted-foreground mt-1">{sub}</p>
         </div>
     );
 }

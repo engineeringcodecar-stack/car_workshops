@@ -262,11 +262,11 @@ export default function HrEmployeesPage() {
                                         <Avatar photo={emp.photo} name={emp.full_name} size="w-16 h-16 text-xl" />
                                         <div className="min-w-0">
                                             <h3 className="text-lg font-bold text-foreground truncate">{emp.full_name}</h3>
-                                            {emp.account_id !== undefined && <p className={`text-[11px] font-bold ${emp.account_id ? "text-cyan-400" : "text-muted-foreground/70"}`}>{emp.account_id ? "له حساب دخول" : "بدون حساب دخول"}</p>}
+                                            {emp.account_id !== undefined && <p className={`text-xs font-bold ${emp.account_id ? "text-cyan-400" : "text-muted-foreground/70"}`}>{emp.account_id ? "له حساب دخول" : "بدون حساب دخول"}</p>}
                                             <p className="text-xs text-muted-foreground font-mono" dir="ltr">{emp.employee_code}</p>
                                             <div className="flex flex-wrap items-center gap-2 mt-1.5">
-                                                <span className={`text-[11px] px-2 py-0.5 rounded border font-bold ${EMP_STATUS_STYLE[emp.status]}`}>{EMP_STATUS_LABEL[emp.status]}</span>
-                                                <span className="text-[11px] px-2 py-0.5 rounded border border-border bg-muted text-muted-foreground">{WAGE_TYPE_LABEL[emp.wage_type]}</span>
+                                                <span className={`text-xs px-2 py-0.5 rounded border font-bold ${EMP_STATUS_STYLE[emp.status]}`}>{EMP_STATUS_LABEL[emp.status]}</span>
+                                                <span className="text-xs px-2 py-0.5 rounded border border-border bg-muted text-muted-foreground">{WAGE_TYPE_LABEL[emp.wage_type]}</span>
                                             </div>
                                         </div>
                                     </div>
@@ -332,7 +332,7 @@ export default function HrEmployeesPage() {
                                                         <Avatar photo={emp.photo} name={emp.full_name} size="w-9 h-9 text-xs" />
                                                         <div>
                                                             <span className="font-bold text-foreground group-hover:text-rose-500 transition-colors block">{emp.full_name}</span>
-                                                            <span className="text-[11px] text-muted-foreground font-mono" dir="ltr">{emp.employee_code}</span>
+                                                            <span className="text-xs text-muted-foreground font-mono" dir="ltr">{emp.employee_code}</span>
                                                         </div>
                                                     </Link>
                                                 </td>
@@ -348,7 +348,7 @@ export default function HrEmployeesPage() {
                                                 </td>
                                                 <td className="py-3 px-4 font-mono font-bold text-emerald-500" dir="ltr">{fmt(a.salary)}</td>
                                                 <td className="py-3 px-4">
-                                                    <span className={`text-[11px] px-2 py-1 rounded border font-bold ${EMP_STATUS_STYLE[emp.status]}`}>{EMP_STATUS_LABEL[emp.status]}</span>
+                                                    <span className={`text-xs px-2 py-1 rounded border font-bold ${EMP_STATUS_STYLE[emp.status]}`}>{EMP_STATUS_LABEL[emp.status]}</span>
                                                 </td>
                                             </tr>
                                         );
@@ -389,7 +389,7 @@ function StatCard({ icon, color, title, value, sub }: { icon: React.ReactNode; c
 function InfoRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
     return (
         <div className="flex flex-col">
-            <span className="text-[11px] text-muted-foreground">{label}</span>
+            <span className="text-xs text-muted-foreground">{label}</span>
             <span className={`text-foreground font-bold truncate ${mono ? "font-mono text-[13px]" : ""}`} dir={mono ? "ltr" : undefined}>{value}</span>
         </div>
     );

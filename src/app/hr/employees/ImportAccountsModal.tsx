@@ -121,7 +121,7 @@ export default function ImportAccountsModal({ branches, onClose, onSaved }: {
                                             <input type="checkbox" checked={picked.has(a.id)} onChange={() => toggle(a.id)} className="w-4 h-4 accent-rose-600" />
                                             <span className="flex-1 min-w-0">
                                                 <span className="block font-bold text-sm truncate">{a.name.trim()}</span>
-                                                <span className="block text-[11px] text-muted-foreground truncate">
+                                                <span className="block text-xs text-muted-foreground truncate">
                                                     {ROLE_TITLE[a.role || ""] || a.role || "—"} • {branchName(a.branch_id)}{a.phone ? <> • <span dir="ltr">{a.phone}</span></> : null}
                                                 </span>
                                             </span>

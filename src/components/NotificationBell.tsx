@@ -40,7 +40,7 @@ export default function NotificationBell({ direction = 'down', align = 'right' }
             >
                 <Bell size={22} className={unreadCount > 0 ? "animate-pulse text-amber-400" : ""} />
                 {unreadCount > 0 && (
-                    <span className="absolute top-1 right-1 flex items-center justify-center w-4 h-4 text-[10px] font-bold text-white bg-rose-500 rounded-full border border-card shadow-sm">
+                    <span className="absolute top-1 right-1 flex items-center justify-center w-4 h-4 text-xs font-bold text-white bg-rose-500 rounded-full border border-card shadow-sm">
                         {unreadCount > 9 ? "9+" : unreadCount}
                     </span>
                 )}
@@ -90,7 +90,7 @@ export default function NotificationBell({ direction = 'down', align = 'right' }
                                                 <h4 className={`text-sm font-bold truncate ${notif.read ? "text-muted-foreground" : "text-foreground"}`}>
                                                     {notif.title}
                                                 </h4>
-                                                <span className="text-[10px] text-muted-foreground whitespace-nowrap shrink-0" dir="ltr">
+                                                <span className="text-xs text-muted-foreground whitespace-nowrap shrink-0" dir="ltr">
                                                     {notif.time.toLocaleTimeString('ar-IQ', { hour: '2-digit', minute: '2-digit' })}
                                                 </span>
                                             </div>

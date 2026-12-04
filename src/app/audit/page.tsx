@@ -501,14 +501,14 @@ export default function AuditPage() {
                             className="bg-transparent text-sm text-foreground focus:outline-none font-bold"
                         />
                     </div>
-                    <button onClick={() => window.print()} className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold flex items-center gap-2 transition-colors" title="طباعة تقرير إغلاق اليوم">
+                    <button onClick={() => window.print()} className="px-4 py-2 rounded-xl bg-card hover:bg-muted border border-border text-foreground text-sm font-bold flex items-center gap-2 transition-colors" title="طباعة تقرير إغلاق اليوم">
                         <Printer size={15} /> تقرير اليوم
                     </button>
                 </div>
             </div>
 
             {/* Financial summary (closed orders) — ذمم removed per client request (misleading readings) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
                 <SummaryCard icon={<Wallet size={18} />} label="المجموع الكلي (المُحاسَب)" value={summary.grand} color="text-blue-400" />
                 <SummaryCard icon={<Percent size={18} />} label="إجمالي الخصم" value={summary.discount} color="text-amber-400" />
                 <SummaryCard icon={<HandCoins size={18} />} label="إجمالي الواصل" value={summary.received} color="text-emerald-400" />
@@ -576,7 +576,7 @@ export default function AuditPage() {
                                                 : accounted ? 'وقت المحاسبة' : 'وقت الإنهاء';
                                             return (
                                                 <>
-                                                <span className="text-[10px] text-muted-foreground whitespace-nowrap flex items-center gap-1" title={stampLabel}>
+                                                <span className="text-xs text-muted-foreground whitespace-nowrap flex items-center gap-1" title={stampLabel}>
                                                     <Clock size={10} /> {fmtDateTime(stampIso)}
                                                 </span>
                                                 {!accounted && !isAuditExcluded(o) && <WaitAge iso={stampIso} />}
@@ -588,7 +588,7 @@ export default function AuditPage() {
                                         <User size={16} className="text-blue-400 shrink-0" />
                                         <span className="font-bold text-sm truncate">{c?.name || "عميل نقدي"}</span>
                                         {o.contract_id && (
-                                            <span className="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30" title="فاتورة آجلة على العقد">
+                                            <span className="shrink-0 text-xs font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30" title="فاتورة آجلة على العقد">
                                                 عقد {o.contract?.name || ""} · آجل
                                             </span>
                                         )}
@@ -598,7 +598,7 @@ export default function AuditPage() {
                                         <span className="text-sm text-muted-foreground truncate">{o.order_type === 'sale' ? 'بيع منتج' : `${v?.make || ''} ${v?.model || ''}`}</span>
                                     </div>
                                     <div className="text-left shrink-0">
-                                        <div className="text-[10px] text-muted-foreground">المبلغ المستحق</div>
+                                        <div className="text-xs text-muted-foreground">المبلغ المستحق</div>
                                         <div className="font-black text-emerald-500">{!accounted && (discountError || net < 0) ? '—' : `${(accounted ? grand - num(p.discount) : net).toLocaleString('en-US')} د.ع`}</div>
                                     </div>
                                     <button onClick={() => setExpanded(open ? null : o.id)} className="px-3 py-2 rounded-xl bg-muted hover:bg-muted/70 text-sm font-bold flex items-center gap-1 border border-border">
@@ -626,8 +626,8 @@ export default function AuditPage() {
                                                 <div key={i} className="flex items-center justify-between text-sm py-1 border-b border-border/40">
                                                     <span className="flex items-center gap-2">
                                                         {l.label}
-                                                        {l.added && <span className="text-[10px] bg-amber-500/15 text-amber-400 border border-amber-500/30 rounded px-1.5 py-0.5 flex items-center gap-1"><Plus size={10} /> أُضيفت أثناء العمل</span>}
-                                                        {l.note && <span className="text-[10px] text-muted-foreground">({l.note})</span>}
+                                                        {l.added && <span className="text-xs bg-amber-500/15 text-amber-400 border border-amber-500/30 rounded px-1.5 py-0.5 flex items-center gap-1"><Plus size={10} /> أُضيفت أثناء العمل</span>}
+                                                        {l.note && <span className="text-xs text-muted-foreground">({l.note})</span>}
                                                     </span>
                                                     <span className="font-mono text-muted-foreground">{l.price.toLocaleString('en-US')} د.ع</span>
                                                 </div>
@@ -670,12 +670,12 @@ export default function AuditPage() {
                                                         </div>
                                                     </div>
                                                     {o.contract_id && (
-                                                        <p className="text-[11px] text-amber-400 leading-relaxed">
+                                                        <p className="text-xs text-amber-400 leading-relaxed">
                                                             فاتورة آجلة على عقد {o.contract?.name || ""}: تُغلق بصفر واصل ويُضاف صافيها إلى رصيد العقد. اكتب مبلغاً فقط إذا دُفع شيء الآن.
                                                         </p>
                                                     )}
                                                     {discountError && <p role="alert" className="text-xs font-bold text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-lg px-3 py-2">{discountError}</p>}
-                                                    {!discountError && discountCap !== null && discountRoom !== null && <p className="text-[11px] text-muted-foreground">أعلى خصم مسموح لحسابك: {discountCap}% — يمكنك إضافة {discountRoom.toLocaleString('en-US')} د.ع{recDiscount > 0 ? ` (بعد خصم الاستقبال ${recDiscount.toLocaleString('en-US')})` : ''}</p>}
+                                                    {!discountError && discountCap !== null && discountRoom !== null && <p className="text-xs text-muted-foreground">أعلى خصم مسموح لحسابك: {discountCap}% — يمكنك إضافة {discountRoom.toLocaleString('en-US')} د.ع{recDiscount > 0 ? ` (بعد خصم الاستقبال ${recDiscount.toLocaleString('en-US')})` : ''}</p>}
                                                     <div className="flex items-center justify-between text-sm pt-1 border-t border-border/60">
                                                         <span className="text-muted-foreground">الصافي بعد الخصم</span>
                                                         <span className={`font-bold ${net < 0 ? 'text-rose-400' : 'text-foreground'}`}>{discountError ? '—' : `${net.toLocaleString('en-US')} د.ع`}</span>
@@ -713,7 +713,7 @@ export default function AuditPage() {
                                 <p>عدد الفواتير: <b>{rows.length}</b></p>
                             </div>
                         </div>
-                        <table className="w-full text-right border-collapse text-[11px]">
+                        <table className="w-full text-right border-collapse text-xs">
                             <thead>
                                 <tr className="bg-gray-200">
                                     <th className="p-1.5 border border-gray-500">#</th>
@@ -769,9 +769,9 @@ export default function AuditPage() {
 function SummaryCard({ icon, label, value, color, hint }: { icon: React.ReactNode; label: string; value: number; color: string; hint?: string }) {
     return (
         <div className="glass-card rounded-2xl border border-border p-4">
-            <div className={`flex items-center gap-2 mb-1 ${color}`}>{icon}<span className="text-[11px] text-muted-foreground font-bold">{label}</span></div>
+            <div className={`flex items-center gap-2 mb-1 ${color}`}>{icon}<span className="text-xs text-muted-foreground font-bold">{label}</span></div>
             <div className={`text-xl font-black ${color}`}>{value.toLocaleString('en-US')} <span className="text-xs">د.ع</span></div>
-            {hint && <p className="text-[11px] text-muted-foreground/80 mt-1 leading-snug">{hint}</p>}
+            {hint && <p className="text-xs text-muted-foreground/80 mt-1 leading-snug">{hint}</p>}
         </div>
     );
 }
@@ -783,7 +783,7 @@ function WaitAge({ iso }: { iso?: string | null }) {
     const days = Math.floor(hours / 24);
     const text = days === 0 ? (hours < 1 ? "أقل من ساعة" : `منذ ${Math.floor(hours)} ساعة`) : days === 1 ? "منذ يوم" : days === 2 ? "منذ يومين" : days <= 10 ? `منذ ${days} أيام` : `منذ ${days} يوماً`;
     const cls = days >= 3 ? "bg-rose-500/15 text-rose-400 border-rose-500/30" : days >= 1 ? "bg-amber-500/15 text-amber-400 border-amber-500/30" : "bg-emerald-500/10 text-emerald-400 border-emerald-500/30";
-    return <span className={`text-[10px] font-bold text-center rounded-full px-2 py-0.5 border whitespace-nowrap ${cls}`} title="مدة الانتظار بدون محاسبة">{text}</span>;
+    return <span className={`text-xs font-bold text-center rounded-full px-2 py-0.5 border whitespace-nowrap ${cls}`} title="مدة الانتظار بدون محاسبة">{text}</span>;
 }
 
 function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {

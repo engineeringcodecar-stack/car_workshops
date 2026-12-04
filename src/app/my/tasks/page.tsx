@@ -62,7 +62,7 @@ export default function MyTasksPage() {
 
         <section className="space-y-3">
             {open.map(task => { const isLate = !!task.due_date && task.due_date < today; return <div key={task.id} className={`glass-card rounded-2xl p-5 border ${isLate ? "border-rose-500/40" : "border-transparent"}`}>
-                <div className="flex justify-between gap-3"><b className="text-lg">{task.source === "auto" && <span className="text-[11px] align-middle ml-2 px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300 font-bold">تلقائية</span>}{task.title}</b>
+                <div className="flex justify-between gap-3"><b className="text-lg">{task.source === "auto" && <span className="text-xs align-middle ml-2 px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300 font-bold">تلقائية</span>}{task.title}</b>
                     <span className={`text-xs whitespace-nowrap ${isLate ? "text-rose-400 font-bold" : "text-muted-foreground"}`}>{task.due_date ? `${isLate ? "متأخرة • " : task.due_date === today ? "اليوم • " : ""}${task.due_date}` : "بدون موعد"}</span></div>
                 {task.details && <p className="text-sm text-muted-foreground mt-2 whitespace-pre-line">{task.details}</p>}
                 {task.source === "auto" && Number(task.auto_target) > 0 && <div className="mt-3"><div className="h-2 bg-muted rounded-full overflow-hidden"><div className="h-full bg-violet-500" style={{ width: `${Math.min(100, Math.round(Number(task.auto_done || 0) / Number(task.auto_target) * 100))}%` }} /></div><div className="text-xs text-muted-foreground mt-1">المنجز اليوم {Number(task.auto_done || 0).toLocaleString("en-US")} من {Number(task.auto_target).toLocaleString("en-US")} {task.auto_unit || ""}</div></div>}

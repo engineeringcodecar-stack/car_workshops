@@ -202,9 +202,9 @@ export default function WarrantyPage() {
                                                 </span>
                                             </td>
                                             <td className="p-4 text-center">
-                                                {rec.status === 'active' && <span className="text-[11px] font-bold px-3 py-1.5 bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 rounded-full inline-block min-w-[80px]">ساري</span>}
-                                                {rec.status === 'expired' && <span className="text-[11px] font-bold px-3 py-1.5 bg-muted text-muted-foreground border border-border rounded-full inline-block min-w-[80px]">منتهي</span>}
-                                                {rec.status === 'void' && <span className="text-[11px] font-bold px-3 py-1.5 bg-rose-500/10 text-rose-600 border border-rose-500/20 rounded-full inline-block min-w-[80px]">ملغى (مخالفة)</span>}
+                                                {rec.status === 'active' && <span className="text-xs font-bold px-3 py-1.5 bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 rounded-full inline-block min-w-[80px]">ساري</span>}
+                                                {rec.status === 'expired' && <span className="text-xs font-bold px-3 py-1.5 bg-muted text-muted-foreground border border-border rounded-full inline-block min-w-[80px]">منتهي</span>}
+                                                {rec.status === 'void' && <span className="text-xs font-bold px-3 py-1.5 bg-rose-500/10 text-rose-600 border border-rose-500/20 rounded-full inline-block min-w-[80px]">ملغى (مخالفة)</span>}
                                             </td>
                                             <td className="p-4 text-center">
                                                 <button onClick={() => openEdit(rec)} className="p-2.5 bg-background border border-border hover:border-blue-500 hover:text-blue-500 text-muted-foreground rounded-xl transition-all shadow-sm" title="تعديل حالة الضمان">
@@ -280,13 +280,13 @@ export default function WarrantyPage() {
                                             </button>
                                         ))}
                                     </div>
-                                    <p className="text-[11px] text-muted-foreground mt-3">
+                                    <p className="text-xs text-muted-foreground mt-3">
                                         ينتهي هذا الضمان في: <strong className="text-foreground">{(() => { const d = new Date(); d.setMonth(d.getMonth() + formDurationMonths); return d.toLocaleDateString('en-GB'); })()}</strong>
                                     </p>
                                 </div>
                             )}
 
-                            <p className="text-[11px] text-muted-foreground leading-relaxed">
+                            <p className="text-xs text-muted-foreground leading-relaxed">
                              ملاحظة: النظام يُنهي الضمان بشكل تلقائي عند تجاوز الموعد الزمني. التدخل اليدوي مطلوب فقط للإلغاء بسبب مخالفات.
                             </p>
                         </div>

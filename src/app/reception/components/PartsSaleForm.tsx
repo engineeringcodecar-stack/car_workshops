@@ -402,8 +402,8 @@ export default function PartsSaleForm({ branches, selectedBranchId, onClose }: {
                                         return (
                                             <tr key={k} className="border-t border-border/70">
                                                 <td className="p-4"><p className="font-bold text-base">{l.name}</p>{l.code && <p className="text-xs text-muted-foreground mt-1">رقم القطعة: <span dir="ltr">{l.code}</span></p>}
-                                                    {l.gone ? <p className="text-[11px] text-amber-400 mt-1">حُذفت من المخزن: تبقى في الفاتورة كما بيعت أو احذفها.</p>
-                                                        : l.lockedQty !== undefined && <p className="text-[11px] text-muted-foreground mt-1">من الفاتورة الأصلية بسعرها. للزيادة ابحث عن القطعة وأضفها: تُضاف سطراً بسعر اليوم.</p>}</td>
+                                                    {l.gone ? <p className="text-xs text-amber-400 mt-1">حُذفت من المخزن: تبقى في الفاتورة كما بيعت أو احذفها.</p>
+                                                        : l.lockedQty !== undefined && <p className="text-xs text-muted-foreground mt-1">من الفاتورة الأصلية بسعرها. للزيادة ابحث عن القطعة وأضفها: تُضاف سطراً بسعر اليوم.</p>}</td>
                                                 <td className="p-4 text-center">
                                                     <span className={`px-3 py-1 rounded-full text-xs font-bold border whitespace-nowrap ${ok ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30" : "bg-amber-500/10 text-amber-400 border-amber-500/30"}`}>{ok ? "متوفرة" : `المتاح ${fmt(have)} — يصبح بالسالب`}</span>
                                                 </td>

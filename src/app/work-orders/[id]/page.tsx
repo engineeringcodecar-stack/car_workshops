@@ -951,7 +951,7 @@ export default function WorkOrderDetailPage() {
                                 <div className="flex items-center justify-between mb-1.5">
                                     <label className="text-xs font-bold text-muted-foreground">الفنيون وتقييماتهم</label>
                                     <button type="button" onClick={addTechnician}
-                                        className="text-[11px] font-bold text-blue-500 hover:text-blue-400 flex items-center gap-1">
+                                        className="text-xs font-bold text-blue-500 hover:text-blue-400 flex items-center gap-1">
                                         <Plus size={13} /> إضافة فني
                                     </button>
                                 </div>
@@ -995,9 +995,9 @@ export default function WorkOrderDetailPage() {
                                     ))}
                                 </div>
                                 {techOptions.length === 0 && (
-                                    <p className="text-[11px] text-amber-500 mt-1">لا يوجد فنيون مسجلون لهذا الفرع. أضفهم من الإعدادات (حساب بدور فني أو قائمة أسماء الفنيين).</p>
+                                    <p className="text-xs text-amber-500 mt-1">لا يوجد فنيون مسجلون لهذا الفرع. أضفهم من الإعدادات (حساب بدور فني أو قائمة أسماء الفنيين).</p>
                                 )}
-                                <p className="text-[10px] text-muted-foreground mt-1">لكل فني تقييم أداء خاص به. اضغط "حفظ التفاصيل فقط" لحفظ التغييرات.</p>
+                                <p className="text-xs text-muted-foreground mt-1">لكل فني تقييم أداء خاص به. اضغط "حفظ التفاصيل فقط" لحفظ التغييرات.</p>
                             </div>
                             
                             <div>
@@ -1653,7 +1653,7 @@ export default function WorkOrderDetailPage() {
                                     <div key={idx} className="flex justify-between items-center p-3 bg-card border border-border rounded-xl shadow-sm hover:border-rose-500/30 transition-colors">
                                         <div>
                                             <p className="font-bold text-foreground text-sm">{svc.name}</p>
-                                            <p className="text-[10px] text-muted-foreground">{svc.category} {(svc as any).details ? `• ${(svc as any).details}` : ''}</p>
+                                            <p className="text-xs text-muted-foreground">{svc.category} {(svc as any).details ? `• ${(svc as any).details}` : ''}</p>
                                         </div>
                                         <div className="flex items-center gap-2">
                                             {(svc as any).price !== undefined && (svc as any).price > 0 && (
@@ -1750,7 +1750,7 @@ export default function WorkOrderDetailPage() {
                         <div className="flex flex-wrap justify-between items-center gap-2 mb-4 pb-3 border-b border-amber-500/10">
                             <h2 className="text-lg font-bold text-foreground flex items-center gap-2"><Droplet className="text-amber-500" size={20}/> حالة المحرك عند الاستلام</h2>
                             {existingEngineColor && (
-                                <span className="text-[11px] font-bold text-emerald-500 bg-emerald-500/10 border border-emerald-500/20 px-3 py-1.5 rounded-lg">مسجّل مسبقاً — مرة واحدة لكل مركبة</span>
+                                <span className="text-xs font-bold text-emerald-500 bg-emerald-500/10 border border-emerald-500/20 px-3 py-1.5 rounded-lg">مسجّل مسبقاً — مرة واحدة لكل مركبة</span>
                             )}
                         </div>
                         <p className="text-xs text-muted-foreground mb-3">لون المحرك من الداخل قبل تبديل الزيت:</p>

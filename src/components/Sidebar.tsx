@@ -311,7 +311,7 @@ export function Sidebar() {
                         <span className="font-display font-bold text-xs text-foreground leading-none">هندسة السيارات</span>
                         {(employeeRole === 'Owner' || employeeRole === 'Admin') && branches.length > 0 ? (
                             <select 
-                                className="text-[10px] bg-transparent text-rose-400 font-bold outline-none cursor-pointer w-max mt-0.5"
+                                className="text-xs bg-transparent text-rose-400 font-bold outline-none cursor-pointer w-max mt-0.5"
                                 value={employeeBranchId || ""}
                                 onChange={(e) => setEmployeeBranchId(e.target.value)}
                             >
@@ -321,7 +321,7 @@ export function Sidebar() {
                                 ))}
                             </select>
                         ) : (
-                            <span className="text-[9px] text-rose-400 mt-0.5">إدارة الورشة المتكامل</span>
+                            <span className="text-xs text-rose-400 mt-0.5">إدارة الورشة المتكامل</span>
                         )}
                     </div>
                 </div>
@@ -354,7 +354,7 @@ export function Sidebar() {
                 <nav className="flex-1 p-3 mt-2 overflow-y-auto overflow-x-hidden">
                     {(employeeRole === 'Owner' || employeeRole === 'Admin') && branches.length > 0 && (
                         <div className="mb-4 px-3 py-2 bg-rose-500/5 rounded-xl border border-rose-500/10">
-                            <label className="text-[10px] font-bold text-rose-400 block mb-1">الفرع النشط:</label>
+                            <label className="text-xs font-bold text-rose-400 block mb-1">الفرع النشط:</label>
                             <select
                                 className="w-full bg-transparent text-sm font-bold text-foreground outline-none cursor-pointer"
                                 value={employeeBranchId || ""}
@@ -369,7 +369,7 @@ export function Sidebar() {
                     )}
                     {authorizedCategories.map((category, idx) => (
                         <div key={idx} className="mb-6 last:mb-0">
-                            <h3 className="px-3 mb-2 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
+                            <h3 className="px-3 mb-2 text-xs font-bold text-muted-foreground uppercase tracking-wider">
                                 {category.title}
                             </h3>
                             <div className="space-y-1">
@@ -388,7 +388,7 @@ export function Sidebar() {
                                             <span className={`font-medium text-sm ${isActive ? "text-foreground" : "text-muted-foreground"}`}>
                                                 {item.label}
                                             </span>
-                                            {item.href === "/my/tasks" && openTasks > 0 && <span className="mr-auto min-w-5 h-5 px-1.5 rounded-full bg-rose-600 text-white text-[11px] font-bold flex items-center justify-center">{openTasks > 9 ? "9+" : openTasks}</span>}
+                                            {item.href === "/my/tasks" && openTasks > 0 && <span className="mr-auto min-w-5 h-5 px-1.5 rounded-full bg-rose-600 text-white text-xs font-bold flex items-center justify-center">{openTasks > 9 ? "9+" : openTasks}</span>}
                                         </Link>
                                     );
                                 })}
@@ -435,7 +435,7 @@ export function Sidebar() {
                                         ))}
                                     </select>
                                 ) : (
-                                    <span className="text-[10px] text-rose-400 mt-1 truncate">إدارة الورشة المتكامل</span>
+                                    <span className="text-xs text-rose-400 mt-1 truncate">إدارة الورشة المتكامل</span>
                                 )}
                             </div>
                         )}
@@ -461,7 +461,7 @@ export function Sidebar() {
                     <button onClick={() => setSearchOpen(true)} title="بحث (Ctrl+K)"
                         className={`w-full h-10 rounded-xl border border-border bg-background/40 hover:border-rose-500/40 text-muted-foreground text-sm flex items-center gap-2 transition-colors ${isCollapsed ? "justify-center" : "px-3"}`}>
                         <Search size={17} />
-                        {!isCollapsed && <><span className="flex-1 text-right">بحث…</span><kbd dir="ltr" className="text-[10px] font-sans border border-border rounded px-1.5 py-0.5">Ctrl K</kbd></>}
+                        {!isCollapsed && <><span className="flex-1 text-right">بحث…</span><kbd dir="ltr" className="text-xs font-sans border border-border rounded px-1.5 py-0.5">Ctrl K</kbd></>}
                     </button>
                 </div>
 
@@ -470,7 +470,7 @@ export function Sidebar() {
                     {authorizedCategories.map((category, idx) => (
                         <div key={idx} className={`${isCollapsed ? "mb-2" : "mb-6"} last:mb-0`}>
                             {!isCollapsed ? (
-                                <h3 className="px-3 mb-2 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
+                                <h3 className="px-3 mb-2 text-xs font-bold text-muted-foreground uppercase tracking-wider">
                                     {category.title}
                                 </h3>
                             ) : (
@@ -495,7 +495,7 @@ export function Sidebar() {
                                                 </span>
                                             )}
                                             {isCollapsed && item.href === "/my/tasks" && openTasks > 0 && <span className="absolute top-1 left-1 w-2.5 h-2.5 rounded-full bg-rose-500" />}
-                                            {!isCollapsed && item.href === "/my/tasks" && openTasks > 0 && <span className="mr-auto min-w-5 h-5 px-1.5 rounded-full bg-rose-600 text-white text-[11px] font-bold flex items-center justify-center">{openTasks > 9 ? "9+" : openTasks}</span>}
+                                            {!isCollapsed && item.href === "/my/tasks" && openTasks > 0 && <span className="mr-auto min-w-5 h-5 px-1.5 rounded-full bg-rose-600 text-white text-xs font-bold flex items-center justify-center">{openTasks > 9 ? "9+" : openTasks}</span>}
                                         </Link>
                                     );
                                 })}
