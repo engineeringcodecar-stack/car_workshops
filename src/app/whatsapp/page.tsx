@@ -536,7 +536,7 @@ WHERE
                         <div className="w-10 h-10 rounded-xl bg-green-500/10 border border-green-500/20 flex items-center justify-center text-green-500 animate-pulse">
                             <MessageCircle size={24} />
                         </div>
-                        <h1 className="text-2xl font-bold font-display text-foreground">
+                        <h1 className="text-2xl md:text-3xl font-bold font-display text-foreground">
                             ربط خدمة الواتساب وإرسال الإشعارات التلقائية
                         </h1>
                     </div>

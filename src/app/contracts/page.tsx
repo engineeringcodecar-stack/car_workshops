@@ -18,10 +18,11 @@ import * as XLSX from "xlsx";
 import { Landmark, Car, FileText, Wallet, Loader2, RefreshCcw, Download, Plus, Trash2, Clock, ShoppingCart, X, Link2, Copy, Undo2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
-import { useContracts, invoiceMoney, type Contract } from "@/lib/contracts";
+import { useContractsState, invoiceMoney, type Contract } from "@/lib/contracts";
 import { withCommas, digitsOnly } from "@/lib/format";
 import { showSuccess, showError, showConfirm } from "@/lib/alerts";
 import CustomersRegistry from "../customers/CustomersRegistry";
+import { StatTile } from "@/components/shared/StatTile";
 
 type Joined<T> = T | T[] | null;
 
@@ -72,14 +73,25 @@ export default function ContractsPage() {
     const { employeeRole, allowedPages, loading: authLoading } = useAuth();
     const isAdmin = employeeRole === "Owner" || employeeRole === "Admin";
     const isAuthorized = isAdmin || (Array.isArray(allowedPages) && allowedPages.includes("contracts"));
-    const contracts = useContracts();
+    const { contracts, loaded } = useContractsState();
     const [pickedId, setPickedId] = useState("");
     const contract = contracts.find(c => c.id === (pickedId || contracts[0]?.id)) || null;
 
     // Guards live here, not in the registry: the registry must never render without a
     // contract, or it would fall back to showing the ordinary customers on this tab.
-    if (authLoading || (isAuthorized && !contract)) {
+    if (authLoading || (isAuthorized && !contract && !loaded)) {
         return <div className="min-h-screen bg-background flex items-center justify-center"><Loader2 className="animate-spin text-amber-500 w-12 h-12" /></div>;
+    }
+    // No active contract at all: say so (the page used to spin forever).
+    if (isAuthorized && !contract) {
+        return (
+            <div className="min-h-screen bg-background flex items-center justify-center p-4 text-center font-ibm" dir="rtl">
+                <div className="glass-card p-8 rounded-3xl border border-border max-w-md w-full space-y-2">
+                    <h2 className="text-2xl font-bold text-foreground">لا توجد عقود فعّالة</h2>
+                    <p className="text-muted-foreground">عند إضافة جهة متعاقدة تظهر هنا مع سياراتها وفواتيرها وحسابها.</p>
+                </div>
+            </div>
+        );
     }
     if (!isAuthorized || !contract) {
         return (
@@ -265,16 +277,7 @@ function ContractBalance({ contract, contracts, onPick }: { contract: Contract; 
 }
 
 function Card({ label, value, sub, icon, tone }: { label: string; value: string; sub?: string; icon: React.ReactNode; tone: string }) {
-    return (
-        <div className="glass-card p-4 rounded-2xl border border-border">
-            <div className="flex items-start justify-between gap-2 mb-1">
-                <span className="text-xs md:text-sm text-muted-foreground font-bold">{label}</span>
-                <span className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 ${tone}`}>{icon}</span>
-            </div>
-            <div className="text-lg md:text-2xl font-black" dir="ltr" style={{ textAlign: "right" }}>{value}</div>
-            {sub && <div className="text-xs text-muted-foreground mt-1">{sub}</div>}
-        </div>
-    );
+    return <StatTile icon={icon} tone={tone} title={label} value={<span dir="ltr">{value}</span>} hint={sub} />;
 }
 
 function PaymentsModal({ contract, payments, total, canDelete, pinnedBranch, employeeName, onClose, onChanged }: {

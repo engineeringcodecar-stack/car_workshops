@@ -6,6 +6,7 @@ import Link from "next/link";
 import { BarChart3, CalendarDays, Loader2, Package, TrendingDown, TrendingUp, Users, Wrench } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
+import { StatTile } from "@/components/shared/StatTile";
 
 type SaleLine = { name: string; qty: number; amount: number; inventory_id?: string | null };
 type Employee = { id: string; name: string; role: string; branch_id: string | null };
@@ -109,12 +110,12 @@ export default function SalesReportsPage() {
 
     return <main className="min-h-screen p-5 md:p-8 font-ibm" dir="rtl"><div className="max-w-7xl mx-auto space-y-6">
         <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-border pb-5">
-            <div><h1 className="text-2xl md:text-3xl font-bold flex items-center gap-3"><BarChart3 className="text-emerald-400 shrink-0" />تقارير المبيعات وتحليل الأداء</h1><p className="text-muted-foreground mt-2">مبيعات الورشة ونقطة البيع، المواد المطلوبة والراكدة، وأداء الموظفين المرتبط بأوامر العمل والـCRM.</p></div>
+            <div><h1 className="text-2xl md:text-3xl font-bold flex items-center gap-3 font-display"><BarChart3 className="text-emerald-400 shrink-0" />تقارير المبيعات وتحليل الأداء</h1><p className="text-muted-foreground mt-2">مبيعات الورشة ونقطة البيع، المواد المطلوبة والراكدة، وأداء الموظفين المرتبط بأوامر العمل والـCRM.</p></div>
             <div className="flex flex-wrap gap-2 items-end"><label className="text-xs text-muted-foreground">من<input type="date" value={from} onChange={e => setFrom(e.target.value)} className="input-field block mt-1" /></label><label className="text-xs text-muted-foreground">إلى<input type="date" value={to} onChange={e => setTo(e.target.value)} className="input-field block mt-1" /></label>{isAdmin && <label className="text-xs text-muted-foreground">الفرع<select value={branch} onChange={e => setBranch(e.target.value)} className="input-field block mt-1"><option value="">كل الفروع</option>{branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}</div>
         </header>
         {error && <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-amber-200 text-sm">{error}<button onClick={fetchReport} className="underline mr-3">إعادة المحاولة</button></div>}
         {loading ? <div className="glass-card p-12 rounded-2xl text-center"><Loader2 className="animate-spin inline ml-2" />جاري تحليل المبيعات والمخزون...</div> : <>
-            <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+            <section className="grid grid-cols-2 xl:grid-cols-4 gap-3">
                 {canSeePrices && <Kpi title="إيراد أوامر الصيانة المكتملة" value={money(analysis.maintenanceRevenue)} icon={<Wrench size={20} />} hint="مجموع فواتير أوامر الصيانة بحالة «تم الانتهاء» بالفترة." />}
                 {canSeePrices && <Kpi title="إيراد مبيعات المواد" value={money(analysis.productRevenue)} icon={<TrendingUp size={20} />} hint="بيع المنتجات من الاستقبال ونقطة البيع." />}
                 <Kpi title="سيارات مكتملة" value={analysis.completedOrders.length.toLocaleString("en-US")} icon={<CalendarDays size={20} />} hint="أوامر الصيانة المنتهية فقط؛ تقرير الفنيين يعدّ كل السيارات المستلمة، لذلك رقمه أكبر." />
@@ -131,5 +132,5 @@ export default function SalesReportsPage() {
     </div></main>;
 }
 
-function Kpi({ title, value, icon, hint }: { title: string; value: string; icon: React.ReactNode; hint?: string }) { return <div className="glass-card rounded-2xl p-5 min-w-0"><div className="flex justify-between text-muted-foreground text-sm"><span>{title}</span>{icon}</div><div className="font-bold text-2xl mt-3 break-all">{value}</div>{hint && <p className="text-xs leading-snug text-muted-foreground/80 mt-1">{hint}</p>}</div>; }
+function Kpi({ title, value, icon, hint }: { title: string; value: string; icon: React.ReactNode; hint?: string }) { return <StatTile icon={icon} tone="text-emerald-400 bg-emerald-500/10" title={title} value={value} hint={hint} />; }
 function ProductTable({ rows, showPrices }: { rows: (SaleLine & { key: string; count: number })[]; showPrices: boolean }) { return <div className="overflow-auto"><table className="w-full min-w-[440px] text-sm text-right"><thead className="bg-muted/40 text-muted-foreground"><tr><th className="p-3">المنتج</th><th className="p-3">الكمية المباعة</th>{showPrices && <th className="p-3">مجموع البيع</th>}</tr></thead><tbody>{rows.map((row, i) => <tr key={row.key} className="border-t border-border"><td className="p-3"><span className="text-muted-foreground ml-2">{i + 1}.</span>{row.name}</td><td className="p-3 font-bold">{row.qty.toLocaleString("en-US")}</td>{showPrices && <td className="p-3">{money(row.amount)}</td>}</tr>)}{rows.length === 0 && <tr><td colSpan={showPrices ? 3 : 2} className="p-7 text-center text-muted-foreground">لا توجد منتجات مباعة خلال الفترة.</td></tr>}</tbody></table></div>; }

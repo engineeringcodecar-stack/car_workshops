@@ -9,6 +9,7 @@ import { useAuth } from "@/lib/AuthProvider";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
 import { SERVICE_LABELS } from "@/app/technician-report/report";
 import { badgesOf, dutyOf, levelOf, pointsOf, rulesFor, type Badge, type LevelInput } from "@/lib/staffLevel";
+import { StatTile } from "@/components/shared/StatTile";
 
 type TargetRow = { id: string; metric_key: string; title: string; target_value: number; unit: string; period_start: string; period_end: string; inventory_id?: string | null; service_filter?: string | null };
 type Task = { id: string; title: string; details: string | null; due_date: string | null; status: string; created_at: string; completed_at?: string | null; source?: string | null };
@@ -313,7 +314,7 @@ export default function EmployeeProfilePage() {
         <header className="glass-card p-6 rounded-2xl flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-4">
                 <div className="w-14 h-14 rounded-2xl bg-cyan-500/10 text-cyan-400 flex items-center justify-center"><UserRound size={28} /></div>
-                <div><h1 className="text-2xl font-bold">{isOwn ? "حسابي الشخصي" : employee.name}</h1><p className="text-muted-foreground">{isOwn && `${employee.name} • `}{roleLabel} • {branchName}</p></div>
+                <div><h1 className="text-2xl md:text-3xl font-bold font-display">{isOwn ? "حسابي الشخصي" : employee.name}</h1><p className="text-muted-foreground">{isOwn && `${employee.name} • `}{roleLabel} • {branchName}</p></div>
             </div>
             {(canManage || canManageComplaints) && <div className="flex flex-wrap gap-2">
                 {canManage && <button onClick={() => openTarget()} className="px-4 py-2 rounded-xl bg-card hover:bg-muted border border-border text-foreground font-bold">إضافة هدف</button>}
@@ -456,7 +457,7 @@ export default function EmployeeProfilePage() {
     </main>;
 }
 
-function Stat({ title, value }: { title: string; value: number | string }) { return <div className="glass-card p-4 rounded-2xl"><div className="text-xs text-muted-foreground">{title}</div><div className="text-2xl font-bold mt-2">{typeof value === "number" ? value.toLocaleString("en-US") : value}</div></div>; }
+function Stat({ title, value }: { title: string; value: number | string }) { return <StatTile title={title} value={typeof value === "number" ? value.toLocaleString("en-US") : value} />; }
 function Empty({ children }: { children: React.ReactNode }) { return <div className="text-sm text-muted-foreground text-center py-6">{children}</div>; }
 function RowActions({ onEdit, onDelete }: { onEdit: () => void; onDelete: () => void }) {
     return <span className="flex items-center gap-2">

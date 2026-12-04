@@ -445,7 +445,7 @@ export default function HrEmployeeProfilePage() {
                         <Avatar photo={emp.photo} name={emp.full_name} size="w-24 h-24 text-3xl" />
                         <div className="flex-1 min-w-0">
                             <div className="flex flex-wrap items-center gap-3 mb-2">
-                                <h1 className="text-2xl font-display font-bold text-foreground">{emp.full_name}</h1>
+                                <h1 className="text-2xl md:text-3xl font-display font-bold text-foreground">{emp.full_name}</h1>
                                 <span className={`text-xs px-2.5 py-1 rounded-full border font-bold ${EMP_STATUS_STYLE[emp.status]}`}>{EMP_STATUS_LABEL[emp.status]}</span>
                             </div>
                             <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">

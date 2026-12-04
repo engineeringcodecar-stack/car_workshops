@@ -1232,7 +1232,7 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                 {/* Header */}
                 <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
                     <div>
-                        <h1 className="text-3xl font-display font-bold text-foreground mb-2 flex items-center gap-3">
+                        <h1 className="text-2xl md:text-3xl font-display font-bold text-foreground mb-2 flex items-center gap-3">
                             {contract ? <Landmark className="text-amber-400" size={32} /> : <User className="text-rose-500" size={32} />}
                             {contract ? "العقود" : "سجل العملاء والمركبات الشامل"}
                             {contract && <span className="text-base font-bold rounded-xl px-3 py-1 bg-amber-500/10 text-amber-400 border border-amber-500/30">{contract.name}</span>}

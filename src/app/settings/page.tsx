@@ -403,7 +403,7 @@ export default function SettingsPage() {
         <div className="p-6 md:p-8 space-y-8 animate-fade-in pb-24" dir={t.common.dashboard === "لوحة التحكم" ? "rtl" : "ltr"}>
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
-                    <h1 className="text-3xl font-display font-bold text-foreground mb-2 flex items-center gap-3">
+                    <h1 className="text-2xl md:text-3xl font-display font-bold text-foreground mb-2 flex items-center gap-3">
                         <Settings className="text-rose-500" size={32} />
                         الإعدادات المركزية
                     </h1>

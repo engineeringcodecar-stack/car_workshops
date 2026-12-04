@@ -12,6 +12,7 @@ import {
     ClipboardCheck, Loader2, Car, User, Receipt, ChevronDown, ChevronUp,
     CheckCircle2, Wallet, Percent, HandCoins, Plus, Printer, Trash2, Clock, RotateCcw,
 } from "lucide-react";
+import { StatTile } from "@/components/shared/StatTile";
 
 type Order = any;
 
@@ -470,7 +471,7 @@ export default function AuditPage() {
             {/* Header */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
-                    <h1 className="text-3xl font-display font-bold text-foreground mb-1 flex items-center gap-3">
+                    <h1 className="text-2xl md:text-3xl font-display font-bold text-foreground mb-1 flex items-center gap-3">
                         <ClipboardCheck className="text-emerald-500" size={30} /> التدقيق والمحاسبة
                     </h1>
                     <p className="text-muted-foreground text-sm">المركبات المنتهية بانتظار التدقيق والمحاسبة، مع تفاصيل الفواتير والمبالغ.</p>
@@ -767,13 +768,8 @@ export default function AuditPage() {
 }
 
 function SummaryCard({ icon, label, value, color, hint }: { icon: React.ReactNode; label: string; value: number; color: string; hint?: string }) {
-    return (
-        <div className="glass-card rounded-2xl border border-border p-4">
-            <div className={`flex items-center gap-2 mb-1 ${color}`}>{icon}<span className="text-xs text-muted-foreground font-bold">{label}</span></div>
-            <div className={`text-xl font-black ${color}`}>{value.toLocaleString('en-US')} <span className="text-xs">د.ع</span></div>
-            {hint && <p className="text-xs text-muted-foreground/80 mt-1 leading-snug">{hint}</p>}
-        </div>
-    );
+    return <StatTile icon={icon} tone={`${color} bg-muted/40`} title={label} valueClass={color} hint={hint}
+        value={<>{value.toLocaleString('en-US')} <span className="text-sm">د.ع</span></>} />;
 }
 
 // How long a finished invoice has waited for the accountant: green today, amber from one day, red from three.

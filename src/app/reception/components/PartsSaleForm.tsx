@@ -297,7 +297,7 @@ export default function PartsSaleForm({ branches, selectedBranchId, onClose }: {
             <div className="flex items-center gap-4">
                 <button onClick={async () => { if (await mayLeave()) onClose(); }} className="p-2 bg-muted hover:bg-rose-500 hover:text-white rounded-xl border border-border transition-colors" title="رجوع إلى السجل"><ArrowRight size={24} /></button>
                 <div>
-                    <h1 className="text-2xl md:text-3xl font-bold flex items-center gap-3"><Package className="text-rose-500" size={30} /> {editReport ? "تعديل فاتورة قطع غيار" : "بيع قطع غيار"}</h1>
+                    <h1 className="text-2xl md:text-3xl font-bold flex items-center gap-3 font-display"><Package className="text-rose-500" size={30} /> {editReport ? "تعديل فاتورة قطع غيار" : "بيع قطع غيار"}</h1>
                     <p className="text-muted-foreground text-sm mt-1">{branch?.name || ""} — القطع تُخصم من مخزن الفرع عند تأكيد البيع.</p>
                 </div>
             </div>

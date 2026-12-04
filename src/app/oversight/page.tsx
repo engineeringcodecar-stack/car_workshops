@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { ShieldAlert, Trash2, Loader2, RefreshCw, ChevronDown, UserRound, Pencil, Percent, Ban, RotateCcw, LockOpen, EyeOff, Undo2, Plus, Activity, CalendarDays, SlidersHorizontal, Users, Building2, Clock, X } from "lucide-react";
+import { StatTile } from "@/components/shared/StatTile";
 
 type Entry = {
     id: number; at: string; actor_id: string | null; actor_name: string | null; actor_role: string | null;
@@ -256,7 +257,7 @@ export default function OversightPage() {
             <div className="flex items-center gap-4 min-w-0">
                 <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-rose-500/25 to-rose-500/5 border border-rose-500/20 text-rose-400 flex items-center justify-center shrink-0"><ShieldAlert size={24} /></div>
                 <div className="min-w-0">
-                    <h1 className="text-2xl md:text-3xl font-bold">الرقابة الإدارية</h1>
+                    <h1 className="text-2xl md:text-3xl font-bold font-display">الرقابة الإدارية</h1>
                     <p className="text-muted-foreground text-sm mt-1">كل حذف وتعديل على الفواتير والخصومات والمخزن والحسابات، مع الحساب اللي سواه. السجل يكتبه النظام وحده ولا أحد يقدر يعدّله أو يمسحه.</p>
                 </div>
             </div>
@@ -273,13 +274,7 @@ export default function OversightPage() {
                 { label: "تعديلات وإضافات", value: totalOthers, icon: <Pencil size={18} />, cls: "text-violet-400 bg-violet-500/10 border-violet-500/20" },
                 { label: "حسابات نشطة", value: actors.length, icon: <Users size={18} />, cls: "text-emerald-400 bg-emerald-500/10 border-emerald-500/20" },
             ].map(s => (
-                <div key={s.label} className="glass-card rounded-2xl p-4 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                        <p className="text-xs text-muted-foreground">{s.label}</p>
-                        <p className="text-2xl font-bold mt-1 tabular-nums">{loading && !error ? "—" : s.value.toLocaleString("en-US")}</p>
-                    </div>
-                    <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${s.cls}`}>{s.icon}</div>
-                </div>
+                <StatTile key={s.label} icon={s.icon} tone={s.cls} title={s.label} value={loading && !error ? "—" : s.value.toLocaleString("en-US")} />
             ))}
         </section>
 

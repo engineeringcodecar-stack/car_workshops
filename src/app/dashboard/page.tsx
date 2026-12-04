@@ -24,6 +24,7 @@ import {
     Pie,
     Cell
 } from "recharts";
+import { StatTile } from "@/components/shared/StatTile";
 
 type WorkOrder = {
     id: string;
@@ -316,7 +317,7 @@ export default function Home() {
                 {/* 2. Page Title & Actions */}
                 <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
                     <div>
-                        <h1 className="text-3xl font-display font-bold text-foreground mb-2">لوحة التحكم الرئيسية</h1>
+                        <h1 className="text-2xl md:text-3xl font-display font-bold text-foreground mb-2">لوحة التحكم الرئيسية</h1>
                         <p className="text-muted-foreground flex items-center gap-2">
                             نظرة عامة على أداء ومسار أوامر العمل - {new Date().toLocaleDateString('en-GB')}
                         </p>
@@ -335,70 +336,11 @@ export default function Home() {
                 </div>
 
                 {/* 3. KPI Cards */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                    {/* Orders Today */}
-                    <div className="glass-card p-6 flex flex-col justify-between rounded-2xl border-border hover:border-blue-500/50 transition-all duration-300 relative group overflow-hidden">
-                        <div className="absolute -inset-2 bg-blue-500/5 blur-xl rounded-full opacity-0 group-hover:opacity-100 transition-opacity"></div>
-                        <div className="flex justify-between items-start mb-4 relative z-10">
-                            <div className="flex items-center gap-4">
-                                <div className="w-12 h-12 rounded-xl bg-blue-500/15 text-blue-400 flex flex-col items-center justify-center border border-blue-500/20 shadow-[0_0_15px_rgba(59,130,246,0.15)]">
-                                    <FileText size={24} />
-                                </div>
-                                <div>
-                                    <p className="text-muted-foreground text-sm font-medium mb-1">تم استقبالها اليوم</p>
-                                    <h3 className="text-3xl font-bold text-foreground">{loading ? "..." : (stats.today || 0)}</h3>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Completed */}
-                    <div className="glass-card p-6 flex flex-col justify-between rounded-2xl border-border hover:border-emerald-500/50 transition-all duration-300 relative group overflow-hidden">
-                        <div className="absolute -inset-2 bg-emerald-500/5 blur-xl rounded-full opacity-0 group-hover:opacity-100 transition-opacity"></div>
-                        <div className="flex justify-between items-start mb-4 relative z-10">
-                            <div className="flex items-center gap-4">
-                                <div className="w-12 h-12 rounded-xl bg-emerald-500/15 text-emerald-400 flex flex-col items-center justify-center border border-emerald-500/20 shadow-[0_0_15px_rgba(16,185,129,0.15)]">
-                                    <CheckCircle2 size={24} />
-                                </div>
-                                <div>
-                                    <p className="text-muted-foreground text-sm font-medium mb-1">السيارات المكتملة</p>
-                                    <h3 className="text-3xl font-bold text-foreground">{loading ? "..." : (stats.completed || 0)}</h3>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* In Progress */}
-                    <div className="glass-card p-6 flex flex-col justify-between rounded-2xl border-border hover:border-amber-500/50 transition-all duration-300 relative group overflow-hidden">
-                        <div className="absolute -inset-2 bg-amber-500/5 blur-xl rounded-full opacity-0 group-hover:opacity-100 transition-opacity"></div>
-                        <div className="flex justify-between items-start mb-4 relative z-10">
-                            <div className="flex items-center gap-4">
-                                <div className="w-12 h-12 rounded-xl bg-amber-500/15 text-amber-500 flex flex-col items-center justify-center border border-amber-500/20 shadow-[0_0_15px_rgba(245,158,11,0.15)]">
-                                    <Wrench size={24} />
-                                </div>
-                                <div>
-                                    <p className="text-muted-foreground text-sm font-medium mb-1">سيارات قيد العمل</p>
-                                    <h3 className="text-3xl font-bold text-foreground">{loading ? "..." : (stats.inProgress || 0)}</h3>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Waiting */}
-                    <div className="glass-card p-6 flex flex-col justify-between rounded-2xl border-border hover:border-rose-500/50 transition-all duration-300 relative group overflow-hidden">
-                        <div className="absolute -inset-2 bg-rose-500/5 blur-xl rounded-full opacity-0 group-hover:opacity-100 transition-opacity"></div>
-                        <div className="flex justify-between items-start mb-4 relative z-10">
-                            <div className="flex items-center gap-4">
-                                <div className="w-12 h-12 rounded-xl bg-rose-500/15 text-rose-500 flex flex-col items-center justify-center border border-rose-500/20 shadow-[0_0_15px_rgba(244,63,94,0.15)]">
-                                    <Clock size={24} />
-                                </div>
-                                <div>
-                                    <p className="text-muted-foreground text-sm font-medium mb-1">السيارات قيد الانتظار</p>
-                                    <h3 className="text-3xl font-bold text-foreground">{loading ? "..." : (stats.waiting || 0)}</h3>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-5">
+                    <StatTile icon={<FileText size={18} />} tone="text-blue-400 bg-blue-500/10" title="تم استقبالها اليوم" value={loading ? "…" : (stats.today || 0)} />
+                    <StatTile icon={<CheckCircle2 size={18} />} tone="text-emerald-400 bg-emerald-500/10" title="السيارات المكتملة" value={loading ? "…" : (stats.completed || 0)} />
+                    <StatTile icon={<Wrench size={18} />} tone="text-amber-400 bg-amber-500/10" title="سيارات قيد العمل" value={loading ? "…" : (stats.inProgress || 0)} />
+                    <StatTile icon={<Clock size={18} />} tone="text-rose-400 bg-rose-500/10" title="السيارات قيد الانتظار" value={loading ? "…" : (stats.waiting || 0)} />
                 </div>
 
                 {/* 4. Chart & Modules Grid */}

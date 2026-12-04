@@ -1493,7 +1493,7 @@ export default function StandardReception({
                         <ArrowRight size={24} />
                     </button>
                     <div>
-                        <h1 className="text-3xl font-display font-bold text-foreground mb-2 flex items-center gap-3">
+                        <h1 className="text-2xl md:text-3xl font-display font-bold text-foreground mb-2 flex items-center gap-3">
                             <FileText className="text-rose-500" size={32} />
                             {editReportId
                                 ? `${isSale ? "تعديل بيع" : "تعديل أمر العمل"}${reportNumber ? ` #${reportNumber}` : ""}`

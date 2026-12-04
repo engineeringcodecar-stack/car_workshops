@@ -18,6 +18,7 @@ import {
     Search, Plus, FileText, Zap, Boxes, Package, User, Phone, PhoneCall, Check, Loader2, X, Printer, ClipboardList,
     Archive, CircleAlert, PackageCheck, Link2, CirclePause, Ban, Pencil, ChevronLeft, Building2,
 } from "lucide-react";
+import { StatTile } from "@/components/shared/StatTile";
 
 type Branch = { id: string; name: string };
 type StatusFilter = "open" | RequestStatus | "all";
@@ -153,7 +154,7 @@ export default function PartsRequestsPage() {
             {/* Header */}
             <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
                 <div>
-                    <h1 className="text-3xl md:text-4xl font-display font-bold text-foreground">طلبات قطع الغيار</h1>
+                    <h1 className="text-2xl md:text-3xl font-display font-bold text-foreground">طلبات قطع الغيار</h1>
                     <p className="text-muted-foreground mt-1">القطع اللي يحتاجها الزبائن: نطلبها، نستلمها، نبلّغ الزبون، ونسلّمها.</p>
                 </div>
                 <div className="flex flex-col sm:flex-row gap-3 lg:w-[36rem]">
@@ -175,9 +176,8 @@ export default function PartsRequestsPage() {
                     { label: "وصلت — بلّغ الزبون", value: stats.arrived, icon: <PackageCheck size={22} />, tone: "bg-emerald-500/15 text-emerald-400", go: () => setStatusFilter("وصلت") },
                     { label: "موجودة بالمخزن", value: stats.inStock, icon: <Boxes size={22} />, tone: "bg-teal-500/15 text-teal-400", go: () => { setStatusFilter("open"); setInStockOnly(true); } },
                 ].map(s => (
-                    <button key={s.label} onClick={s.go} className="glass-card rounded-2xl border border-border p-4 flex items-center justify-between text-right hover:border-rose-500/30 transition-colors">
-                        <div><p className="text-sm font-bold text-foreground">{s.label}</p><p className="text-3xl font-black mt-1 tabular-nums">{fmtNum(s.value)}</p></div>
-                        <div className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 ${s.tone}`}>{s.icon}</div>
+                    <button key={s.label} onClick={s.go} className="text-right rounded-2xl transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-500">
+                        <StatTile icon={s.icon} tone={s.tone} title={s.label} value={fmtNum(s.value)} />
                     </button>
                 ))}
             </div>

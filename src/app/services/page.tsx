@@ -343,7 +343,7 @@ export default function ServicesPage() {
         <div className="p-4 md:p-8 space-y-6 animate-fade-in pb-32" dir={t.common.dashboard === "لوحة التحكم" ? "rtl" : "ltr"}>
             {/* Header */}
             <div>
-                <h1 className="text-3xl font-display font-bold text-foreground mb-2 flex items-center gap-3">
+                <h1 className="text-2xl md:text-3xl font-display font-bold text-foreground mb-2 flex items-center gap-3">
                     <Wrench className="text-rose-500" size={32} />
                     إدارة الفحص المفصل
                 </h1>
