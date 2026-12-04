@@ -115,6 +115,8 @@ export function deriveBaseQuantity(row: Record<string, unknown>): number | null 
 export function formatInventoryStock(item: InventoryPackaging): string {
     const quantity = parseInventoryNumber(item.quantity);
     if (quantity === null) return "—";
+    // Sold past zero (20261215): the same breakdown, with a minus sign in front.
+    if (quantity < 0) return `-${formatInventoryStock({ ...item, quantity: -quantity })}`;
     const { smallestPerUnit1, smallestPerUnit2, smallestPerBase } = factors(item);
     if (!item.unit2 && !item.unit3) return `${quantity.toLocaleString("en-US")} ${getBaseUnit(item)}`;
     let remainder = quantity * smallestPerBase;

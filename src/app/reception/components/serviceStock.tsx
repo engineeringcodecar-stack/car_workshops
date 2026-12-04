@@ -42,8 +42,7 @@ export function useBranchStock(branchId: string) {
 const inStock = (i: StockItem) => Number(i.quantity || 0) > 0;
 
 /** Branch items matching what was typed (name or code), in-stock ones first. Out-of-stock ones are
- *  listed too, marked «نافد» (they used to be hidden, so with every balance at zero the field only
- *  offered the plain name list and picking wrote the name alone). */
+ *  listed too, marked «نافد», and can be picked: the balance then reads negative (20261215). */
 export function stockHits(items: StockItem[], text: string, limit = 6): StockItem[] {
     const s = text.trim().toLowerCase();
     // Labour and services are not materials (byId still holds them, so an old link keeps its name).
@@ -109,20 +108,16 @@ export function StockHitList({ hits, onPick }: { hits: StockItem[]; onPick: (ite
     if (!hits.length) return null;
     return <>
         <div className="px-3 pt-2 pb-1 text-[10px] font-bold text-emerald-400">من مخزن الفرع</div>
-        {hits.map(it => inStock(it) ? (
-            <button key={it.id} type="button" className="suggestion-item" onMouseDown={() => onPick(it)}>
+        {hits.map(it => (
+            <button key={it.id} type="button" className="suggestion-item" onMouseDown={() => onPick(it)}
+                title={inStock(it) ? undefined : "لا يوجد رصيد: تُضاف ويصبح رصيدها بالسالب"}>
                 <span className="font-bold truncate text-right flex-1">{it.name}</span>
                 <div className="flex items-center gap-1.5 shrink-0" dir="ltr">
-                    <span className="suggestion-price">{formatInventoryStock(it)}</span>
+                    {inStock(it) ? <span className="suggestion-price">{formatInventoryStock(it)}</span>
+                        : <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-400" dir="rtl">نافد{Number(it.quantity) < 0 ? ` (${formatInventoryStock(it)})` : ""}</span>}
                     {(it.murabba_id || it.item_code) && <span className="suggestion-serial">{it.murabba_id || it.item_code}</span>}
                 </div>
             </button>
-        ) : (
-            // No stock left: shown greyed, not linkable (finishing the order would fail on it).
-            <div key={it.id} className="suggestion-item opacity-50 cursor-not-allowed" title="لا يوجد رصيد لهذه المادة في الفرع" onMouseDown={e => e.preventDefault()}>
-                <span className="font-bold truncate text-right flex-1">{it.name}</span>
-                <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold text-muted-foreground">نافد</span>
-            </div>
         ))}
     </>;
 }
