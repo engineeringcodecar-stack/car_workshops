@@ -42,19 +42,56 @@ function readDate(row: unknown[], index: Map<string, number>, aliases: string[])
     return Number.isFinite(parsed) ? new Date(parsed).toISOString() : text;
 }
 
+/** How many of `unit` the «موجود المخزن» text holds, e.g. "2 كارتون و 2 دبة و 1.3 لتر" → 2 for كارتون. */
+function countInStockText(text: string, unit: string): number {
+    if (!text || !unit) return 0;
+    const match = text.match(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*${unit.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=\\s|$)`));
+    return match ? Number(match[1]) : 0;
+}
+
+/** A factor worked out from rounded counts: a whole number when it is that within the rounding, else 2 decimals. */
+function snapFactor(value: number, tolerance: number): number {
+    const whole = Math.round(value);
+    return whole > 0 && Math.abs(value - whole) <= tolerance * value ? whole : Math.round(value * 100) / 100;
+}
+
+/** «عدد تعبئة 1» (how many تعبئة2 in one تعبئة1) when the sheet leaves it out, as the exported stock sheet does.
+ *  In order: the «موجود المخزن» text against the smaller count (exact), عدد2 ÷ عدد1 (عدد1 is rounded to 2 decimals),
+ *  then a whole-number ratio of سعر العام to سعر التعبئة 2. Null when none of them says. */
+function guessFirstFactor(stockText: string, units: [string, string, string], secondFactor: number | null,
+    counts: [number | null, number | null, number | null], prices: [number | null, number | null]): number | null {
+    const [unit1, unit2, unit3] = units;
+    const [q1, q2, q3] = counts.map(v => v ?? 0);
+    const n1 = countInStockText(stockText, unit1);
+    if (n1 > 0) {
+        const n2 = countInStockText(stockText, unit2);
+        const exact = unit3
+            ? (secondFactor && secondFactor > 0 && q3 > 0 ? (q3 - n2 * secondFactor - countInStockText(stockText, unit3)) / (n1 * secondFactor) : 0)
+            : (q2 > 0 ? (q2 - n2) / n1 : 0);
+        if (exact > 0) return snapFactor(exact, 0.002);
+    }
+    if (q1 >= 0.1 && q2 > 0) return snapFactor(q2 / q1, 0.005 / q1 + 0.002);
+    const [p1, p2] = prices;
+    if (p1 && p2 && p1 / p2 >= 2 && Number.isInteger(p1 / p2)) return p1 / p2;
+    return null;
+}
+
 function cleanKey(value: unknown): string {
     return String(value ?? "").trim().replace(/\.0+$/, "");
 }
 
 /** Reads one sheet of the inventory template (row 0 = headers) into the rows sent to import_inventory_rows,
  *  plus a note for every row that cannot be imported. */
-export function parseInventorySheet(matrix: unknown[][], selectedMode: ImportMode, branches: { id: string; name: string }[], importBranch: string | null | undefined): { parsed: ParsedRow[]; warnings: string[] } {
+export function parseInventorySheet(matrix: unknown[][], selectedMode: ImportMode, branches: { id: string; name: string }[], importBranch: string | null | undefined): { parsed: ParsedRow[]; warnings: string[]; notes: string[] } {
     const headers = matrix[0].map(normalizeInventoryHeader);
     const headerMap = new Map<string, number>();
     headers.forEach((header, i) => { if (header && !headerMap.has(header)) headerMap.set(header, i); });
     const branchByName = new Map(branches.map(branch => [normalizeInventoryHeader(branch.name), branch.id]));
     const parsed: ParsedRow[] = [];
     const warnings: string[] = [];
+    // Rows that are imported but with something filled in for them, so the user can check it.
+    const notes: string[] = [];
+    let plainCount = 0;
     const seen = new Set<string>();
 
     matrix.slice(1).forEach((rawRow, rowOffset) => {
@@ -100,15 +137,25 @@ export function parseInventorySheet(matrix: unknown[][], selectedMode: ImportMod
             }
         } else {
             if (!name) { warnings.push(`السطر ${excelRow}: اسم المادة مطلوب.`); return; }
-            const unit1 = readText(row, headerMap, ["تعبئة1", "unit1"]);
+            let unit1 = readText(row, headerMap, ["تعبئة1", "unit1"]);
             const unit2 = readText(row, headerMap, ["تعبئة2", "unit2"]);
             const unit3 = readText(row, headerMap, ["تعبئة3", "unit3"]);
             const baseUnitText = readText(row, headerMap, ["التعبئة", "base_unit"]);
+            // An item with no packaging at all (a service, a battery) is a plain piece.
+            if (!unit1 && !unit2 && !unit3 && !baseUnitText) { unit1 = "قطعة"; plainCount++; }
             const baseUnit = baseUnitText || unit1 || "قطعة";
-            const unit1To2 = readNumber(row, headerMap, ["عدد تعبئة 1", "unit1_to_unit2"]);
+            let unit1To2 = readNumber(row, headerMap, ["عدد تعبئة 1", "unit1_to_unit2"]);
             const unit2To3 = readNumber(row, headerMap, ["عدد تعبئة 2", "unit2_to_unit3"]);
+            const qty1 = readNumber(row, headerMap, ["عدد1", "qty_unit1"]);
+            const qty2 = readNumber(row, headerMap, ["عدد2", "qty_unit2"]);
+            const qty3 = readNumber(row, headerMap, ["عدد3", "qty_unit3"]);
             if (!unit1) { warnings.push(`السطر ${excelRow}: تعبئة1 مطلوبة للمادة «${name}».`); return; }
-            if (unit2 && (!unit1To2 || unit1To2 <= 0)) { warnings.push(`السطر ${excelRow}: عامل تحويل تعبئة1 إلى تعبئة2 غير صالح.`); return; }
+            if (unit2 && (!unit1To2 || unit1To2 <= 0)) {
+                unit1To2 = guessFirstFactor(readText(row, headerMap, ["موجود المخزن"]), [unit1, unit2, unit3], unit2To3, [qty1, qty2, qty3],
+                    [readNumber(row, headerMap, ["سعر العام", "price_public", "sell_price"]), readNumber(row, headerMap, ["سعر التعبئة 2", "سعر التعئبة 2", "price_unit2"])]);
+                if (!unit1To2) { warnings.push(`السطر ${excelRow}: لا يُعرف كم ${unit2} في ${unit1} للمادة «${name}» (الرصيد صفر). اكتب «عدد تعبئة 1».`); return; }
+                notes.push(`السطر ${excelRow}: «${name}»: 1 ${unit1} = ${unit1To2} ${unit2}`);
+            }
             if (unit3 && (!unit2 || !unit2To3 || unit2To3 <= 0)) { warnings.push(`السطر ${excelRow}: تعبئة3 تحتاج تعبئة2 وعامل تحويل صالح.`); return; }
             if (![unit1, unit2, unit3].includes(baseUnit)) { warnings.push(`السطر ${excelRow}: التعبئة «${baseUnit}» ليست من تعبئات المادة (تعبئة1/2/3).`); return; }
             const sellPrice = readNumber(row, headerMap, ["سعر العام", "price_public", "sell_price"]);
@@ -116,11 +163,18 @@ export function parseInventorySheet(matrix: unknown[][], selectedMode: ImportMod
             const raw: Record<string, unknown> = {
                 name, base_unit: baseUnit, unit1, unit2: unit2 || null, unit3: unit3 || null,
                 unit1_to_unit2: unit1To2, unit2_to_unit3: unit2To3,
-                qty_unit1: readNumber(row, headerMap, ["عدد1", "qty_unit1"]),
-                qty_unit2: readNumber(row, headerMap, ["عدد2", "qty_unit2"]),
-                qty_unit3: readNumber(row, headerMap, ["عدد3", "qty_unit3"]),
+                qty_unit1: qty1, qty_unit2: qty2, qty_unit3: qty3,
                 quantity: readNumber(row, headerMap, ["العدد", "qty", "quantity"]),
             };
+            // العدد is rounded to 2 decimals of the big packaging (2.57 كارتون); the smallest packaging's count
+            // (51.3 لتر) is exact, so it wins when the two agree within that rounding.
+            const smallestCount = unit3 ? qty3 : unit2 ? qty2 : null;
+            const smallPerUnit1 = unit3 ? (unit1To2 ?? 0) * (unit2To3 ?? 0) : unit2 ? unit1To2 ?? 0 : 0;
+            if (baseUnit === unit1 && smallestCount && smallestCount > 0 && smallPerUnit1 > 0) {
+                const exact = smallestCount / smallPerUnit1;
+                const rounded = raw.quantity as number | null;
+                if (rounded === null || Math.abs(exact - rounded) <= 0.006 + 0.01 * rounded) raw.quantity = Math.round(exact * 1e6) / 1e6;
+            }
             const quantity = deriveBaseQuantity(raw);
             if (quantity === null || quantity < 0) { warnings.push(`السطر ${excelRow}: لا يمكن تحديد الرصيد. أدخل العدد أو عدد1/عدد2/عدد3.`); return; }
             const unitSet = new Set(INVENTORY_UNITS);
@@ -152,5 +206,7 @@ export function parseInventorySheet(matrix: unknown[][], selectedMode: ImportMod
         }
         parsed.push(output);
     });
-    return { parsed, warnings };
+    if (notes.length) notes.unshift(`حُسب «عدد تعبئة 1» من الكميات أو الأسعار لـ ${notes.length} مادة (العمود غير موجود في الملف). راجعها:`);
+    if (plainCount) notes.unshift(`${plainCount} مادة بدون تعبئة سُجّلت بـ«قطعة».`);
+    return { parsed, warnings, notes };
 }
