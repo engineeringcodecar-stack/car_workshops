@@ -27,7 +27,7 @@ type InventoryRow = {
 };
 type InventoryColumn = { key: string; label: string; price?: boolean; defaultVisible?: boolean; value: (item: InventoryRow, branches: Branch[]) => ReactNode; exportValue?: (item: InventoryRow, branches: Branch[]) => unknown };
 /** skipped: the file's rows left out (header row first, the reason in a last column), to download, fix and import again. */
-type Preview = { mode: ImportMode; fileName: string; sheetName: string; rows: ParsedRow[]; warnings: string[]; skipped: unknown[][] };
+type Preview = { mode: ImportMode; fileName: string; sheetName: string; rows: ParsedRow[]; warnings: string[]; notes: string[]; skipped: unknown[][] };
 
 const MODE_LABEL: Record<ImportMode, string> = {
     full: "تحميل/تحديث المخزن الكامل",
@@ -288,7 +288,7 @@ export default function InventoryPage() {
         if (!ws) { showError("ورقة غير موجودة", "تعذر العثور على ورقة البيانات المحددة."); return; }
         const matrix = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: "", raw: true, blankrows: false });
         if (matrix.length < 2) { showError("لا توجد بيانات", "يجب أن يحتوي الملف على صف عناوين وصف بيانات واحد على الأقل."); return; }
-        const { parsed, warnings } = parseInventorySheet(matrix, modeForSheet(sheetName) || mode, branches, importBranch);
+        const { parsed, warnings, notes } = parseInventorySheet(matrix, modeForSheet(sheetName) || mode, branches, importBranch);
         const selectedMode = modeForSheet(sheetName) || mode;
         // Rows with missing data are skipped and listed; the valid ones can be imported now.
         if (!parsed.length) {
@@ -303,7 +303,7 @@ export default function InventoryPage() {
         }
         const skipped = reasons.size ? [[...(matrix[0] as unknown[]), "سبب التخطي", "سطر الملف"],
             ...[...reasons].sort((a, b) => a[0] - b[0]).map(([row, why]) => [...((matrix[row - 1] as unknown[]) || []), why, row])] : [];
-        setPreview({ mode: selectedMode, fileName, sheetName, rows: parsed, warnings, skipped });
+        setPreview({ mode: selectedMode, fileName, sheetName, rows: parsed, warnings, notes, skipped });
     };
 
     const commitImport = async () => {
@@ -451,6 +451,10 @@ export default function InventoryPage() {
                 </div>
                 {preview && <div className="glass-card rounded-2xl p-5 space-y-4">
                     <div className="flex flex-wrap justify-between items-center gap-3"><div><h3 className="text-lg font-bold">المعاينة: {MODE_LABEL[preview.mode]}</h3><p className="text-sm text-muted-foreground">{preview.fileName} • {preview.sheetName} • {preview.rows.length.toLocaleString("en-US")} صف صالح</p></div><button onClick={commitImport} disabled={importing} className="px-5 py-2.5 rounded-xl bg-emerald-600 disabled:opacity-60 text-white font-bold">{importing ? <><Loader2 className="animate-spin inline ml-2" size={16} />جارٍ التطبيق...</> : "تطبيق الاستيراد"}</button></div>
+                    {preview.notes.length > 0 && <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3 text-sm text-sky-200 space-y-2">
+                        {preview.notes.filter(n => !n.startsWith("السطر")).map((n, i) => <p key={i} className="font-bold">{n}</p>)}
+                        {preview.notes.some(n => n.startsWith("السطر")) && <ul className="max-h-40 overflow-y-auto text-xs space-y-0.5 list-disc pr-5">{preview.notes.filter(n => n.startsWith("السطر")).map((n, i) => <li key={i}>{n}</li>)}</ul>}
+                    </div>}
                     {preview.warnings.length > 0 && <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200 space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="font-bold">سيُتخطّى {preview.warnings.length.toLocaleString("en-US")} صف لبيانات ناقصة أو مكررة، ويُستورد الباقي.</span>
