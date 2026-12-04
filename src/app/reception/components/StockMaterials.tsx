@@ -137,7 +137,7 @@ export default function StockMaterials({ branchId, lines, onChange, request, rep
     return <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5">
         <div className="flex flex-wrap items-center justify-between gap-2 p-3">
             <span className="font-bold text-sm flex items-center gap-2"><Package size={16} className="text-emerald-400" />مواد إضافية من المخزن</span>
-            <span className="text-[11px] text-muted-foreground">تُخصم من مخزن الفرع عند إنجاز أمر العمل، وتعود للمخزن إذا حُذف الأمر أو أُلغي أو أُعيد فتحه.</span>
+            <span className="text-xs text-muted-foreground">تُخصم من مخزن الفرع عند إنجاز أمر العمل، وتعود للمخزن إذا حُذف الأمر أو أُلغي أو أُعيد فتحه.</span>
         </div>
 
         {lines.length > 0 && <div className="px-3 pb-3 space-y-2">
@@ -148,7 +148,7 @@ export default function StockMaterials({ branchId, lines, onChange, request, rep
                 return <div key={line.id} className={`flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 ${foreign ? "border-rose-500/40 bg-rose-500/5" : short ? "border-amber-500/40 bg-amber-500/5" : "border-border bg-background/40"}`}>
                     <div className="flex-1 min-w-[160px]">
                         <div className="text-sm font-bold">{line.stock.name} <span className="text-muted-foreground font-normal">— {line.stock.packageUnit}</span></div>
-                        <div className={`text-[11px] ${foreign ? "text-rose-400 font-bold" : short ? "text-amber-400 font-bold" : "text-muted-foreground"}`}>{foreign ? "هذه المادة ليست من مخزن هذا الفرع — احذفها واختر من مخزن الفرع"
+                        <div className={`text-xs ${foreign ? "text-rose-400 font-bold" : short ? "text-amber-400 font-bold" : "text-muted-foreground"}`}>{foreign ? "هذه المادة ليست من مخزن هذا الفرع — احذفها واختر من مخزن الفرع"
                             : short ? `الكمية${lines.filter(l => l.stock.inventory_id === item.id).length > 1 ? " (مجموع سطور هذه المادة)" : ""} أكبر من المتوفر (${formatInventoryStock({ ...item, quantity: baseAvailable(item) })}) — عند إنهاء الأمر يصبح رصيدها بالسالب`
                             : `${Number(line.stock.unitPrice).toLocaleString("en-US")} د.ع للـ${line.stock.packageUnit}${item ? ` • المتوفر: ${formatInventoryStock(item)}` : ""}`}</div>
                     </div>
@@ -162,7 +162,7 @@ export default function StockMaterials({ branchId, lines, onChange, request, rep
         {!canAdd ? null : loaded && byId.size === 0 ? (
             <p className="border-t border-emerald-500/20 px-3 py-2.5 text-xs text-muted-foreground">لا توجد مواد في مخزن هذا الفرع بعد. تظهر هنا بعد تحميل مخزن الفرع.</p>
         ) : <div className="border-t border-emerald-500/20 p-3 space-y-2">
-            {loaded && !anyInStock && <p className="text-[11px] text-amber-400">أرصدة مخزن هذا الفرع لم تُدخل بعد، لذلك كل المواد «نافد» الآن. تُضاف المواد بعد إدخال الجرد، ويمكن طلب توفير أي مادة.</p>}
+            {loaded && !anyInStock && <p className="text-xs text-amber-400">أرصدة مخزن هذا الفرع لم تُدخل بعد، لذلك كل المواد «نافد» الآن. تُضاف المواد بعد إدخال الجرد، ويمكن طلب توفير أي مادة.</p>}
             <input type="text" value={search} onChange={e => setSearch(e.target.value)} placeholder="ابحث باسم المادة أو رقمها" aria-label="بحث في مخزن الفرع" className="input-field text-xs py-1.5 w-full" />
             <div className="max-h-56 overflow-y-auto rounded-lg border border-border divide-y divide-border/60 bg-background/40">
                 {!loaded ? <p className="p-3 text-xs text-muted-foreground">جاري تحميل المخزن...</p>
@@ -174,28 +174,28 @@ export default function StockMaterials({ branchId, lines, onChange, request, rep
                             onClick={() => pick(i)} role="button">
                             <span className={`flex-1 min-w-0 truncate font-bold ${out ? "text-muted-foreground" : ""}`}>{i.name}{code ? <span className="font-normal text-muted-foreground"> — {code}</span> : null}</span>
                             {out ? <>
-                                <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold text-muted-foreground" dir="rtl">نافد{Number(i.quantity) < 0 ? ` (${formatInventoryStock(i)})` : ""}</span>
+                                <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-bold text-muted-foreground" dir="rtl">نافد{Number(i.quantity) < 0 ? ` (${formatInventoryStock(i)})` : ""}</span>
                                 <button type="button" onClick={e => { e.stopPropagation(); setAsking(i); }}
-                                    className="shrink-0 flex items-center gap-1 rounded-lg border border-amber-500/40 px-2 py-1 text-[10px] font-bold text-amber-400 hover:bg-amber-500/10">
+                                    className="shrink-0 flex items-center gap-1 rounded-lg border border-amber-500/40 px-2 py-1 text-xs font-bold text-amber-400 hover:bg-amber-500/10">
                                     <PackageSearch size={12} /> طلب توفير
                                 </button>
-                            </> : <span className="shrink-0 text-[10px] text-emerald-400" dir="ltr">{formatInventoryStock(i)}</span>}
+                            </> : <span className="shrink-0 text-xs text-emerald-400" dir="ltr">{formatInventoryStock(i)}</span>}
                         </div>;
                     })}
             </div>
             {picked && <div className="grid gap-2 sm:grid-cols-[1fr_9rem_5rem_auto] items-end">
                 <div className="text-xs font-bold self-center">{picked.name}</div>
-                <label className="text-[11px] text-muted-foreground">التعبئة
+                <label className="text-xs text-muted-foreground">التعبئة
                     <select value={unit} onChange={e => setUnit(e.target.value)} className="input-field text-xs py-1.5 w-full mt-1">
                         {options.map(o => <option key={o.unit} value={o.unit} disabled={o.price === null}>{o.unit}{o.price === null ? " — بدون سعر" : ` — ${o.price.toLocaleString("en-US")}`}</option>)}
                     </select>
                 </label>
-                <label className="text-[11px] text-muted-foreground">الكمية
+                <label className="text-xs text-muted-foreground">الكمية
                     <input type="text" inputMode="decimal" value={withCommasDecimal(qty)} onChange={e => setQty(decimalsOnly(e.target.value))} className="input-field text-xs py-1.5 w-full mt-1 text-center" />
                 </label>
                 <button type="button" onClick={add} disabled={!chosen || chosen.price === null || !(parseFloat(qty) > 0)}
                     className="flex items-center justify-center gap-1 px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold disabled:opacity-40"><Plus size={14} />إضافة</button>
-                {tooMuch && <p className="sm:col-span-4 text-[11px] font-bold text-amber-400">المتوفر {formatInventoryStock({ ...picked, quantity: left })} فقط{usedBy(picked) > 0 ? " بعد ما أُضيف منها في هذا الأمر" : ""} — تُضاف ويصبح رصيدها بالسالب.</p>}
+                {tooMuch && <p className="sm:col-span-4 text-xs font-bold text-amber-400">المتوفر {formatInventoryStock({ ...picked, quantity: left })} فقط{usedBy(picked) > 0 ? " بعد ما أُضيف منها في هذا الأمر" : ""} — تُضاف ويصبح رصيدها بالسالب.</p>}
             </div>}
         </div>}
 

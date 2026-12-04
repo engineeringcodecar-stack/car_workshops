@@ -373,7 +373,7 @@ export default function CustomerProfilePage() {
                                                         </span>
                                                     )}
                                                     {report.vehicles?.plate_number && (
-                                                        <span className="text-[10px] font-mono bg-muted border border-border px-1.5 py-0.5 rounded text-muted-foreground">
+                                                        <span className="text-xs font-mono bg-muted border border-border px-1.5 py-0.5 rounded text-muted-foreground">
                                                             {report.vehicles.plate_number}
                                                         </span>
                                                     )}
@@ -394,7 +394,7 @@ export default function CustomerProfilePage() {
 
                                             {/* Right side: status + price + link */}
                                             <div className="flex flex-row sm:flex-col items-center sm:items-end gap-2 sm:gap-1.5 shrink-0">
-                                                <span className={`px-2.5 py-1 text-[11px] font-bold rounded-lg border ${st.cls}`}>
+                                                <span className={`px-2.5 py-1 text-xs font-bold rounded-lg border ${st.cls}`}>
                                                     {st.label}
                                                 </span>
                                                 {report.total_price > 0 && (
@@ -404,7 +404,7 @@ export default function CustomerProfilePage() {
                                                 )}
                                                 <Link
                                                     href={`/work-orders/${report.id}`}
-                                                    className="text-[11px] text-rose-400 hover:text-rose-300 flex items-center gap-1 transition-colors"
+                                                    className="text-xs text-rose-400 hover:text-rose-300 flex items-center gap-1 transition-colors"
                                                 >
                                                     <FileText size={11} />
                                                     عرض التقرير

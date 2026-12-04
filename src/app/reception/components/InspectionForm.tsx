@@ -245,7 +245,7 @@ export default function InspectionForm({
                 <div className="glass-card p-5 rounded-2xl grid grid-cols-2 md:grid-cols-4 gap-3">
                     <Field label="اسم الزبون">
                         <input className="input-field" value={name} onChange={e => setName(e.target.value)} placeholder="—" />
-                        {selectedClientId && <span className="text-[10px] text-emerald-400 font-bold mt-1 block">✓ مرتبط بزبون موجود</span>}
+                        {selectedClientId && <span className="text-xs text-emerald-400 font-bold mt-1 block">✓ مرتبط بزبون موجود</span>}
                     </Field>
                     <Field label="رقم الهاتف / الدفتر (للبحث)">
                         <div className="relative">
@@ -353,7 +353,7 @@ export default function InspectionForm({
                                     const capped = raw === "" ? "" : String(Math.min(100, parseInt(raw, 10)));
                                     setInsp(p => ({ ...p, percentage: capped }));
                                 }} placeholder="0 - 100" />
-                            <span className="text-[10px] text-muted-foreground mt-1 block">النسبة من 0 إلى 100% فقط.</span>
+                            <span className="text-xs text-muted-foreground mt-1 block">النسبة من 0 إلى 100% فقط.</span>
                         </Field>
                     </div>
                 </div>

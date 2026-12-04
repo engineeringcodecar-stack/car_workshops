@@ -148,7 +148,7 @@ export default function SalesPlanPage() {
         {loading ? <div className="flex justify-center py-16"><Loader2 className="animate-spin" /></div> : <>
             {canEdit && <section className="glass-card p-5 rounded-2xl flex flex-wrap items-end gap-3">
                 <label className="text-sm">هدف المبيعات للشهر (د.ع) — اختياري<input inputMode="numeric" className="input-field w-full mt-1 min-w-56" value={amountDraft} onChange={e => setAmountDraft(e.target.value)} placeholder="مثال: 25000000" /></label>
-                <button onClick={savePlan} className="px-5 py-2.5 rounded-xl bg-violet-600 text-white font-bold">{plan ? "حفظ الهدف" : "إنشاء خطة الشهر"}</button>
+                <button onClick={savePlan} className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold">{plan ? "حفظ الهدف" : "إنشاء خطة الشهر"}</button>
                 {!plan && <span className="text-xs text-muted-foreground">لا توجد خطة لهذا الفرع في هذا الشهر.</span>}
             </section>}
 
@@ -166,7 +166,7 @@ export default function SalesPlanPage() {
                 <div className="p-5 border-b border-border flex flex-wrap justify-between gap-2"><h2 className="font-bold text-lg">التقدم</h2>
                     <span className="text-xs text-muted-foreground">مضى {monthInfo.passed} من {monthInfo.days} يوم • المتوقع حتى الآن {Math.round(monthInfo.expected * 100)}% • موظفو الاستقبال: {staff.length || "لا يوجد"}</span></div>
                 <div className="overflow-auto"><table className="w-full min-w-[760px] text-sm text-right">
-                    <thead className="bg-muted/40"><tr><th className="p-3">البند</th><th className="p-3">الهدف</th><th className="p-3">المنجز (الفرع)</th><th className="p-3 w-48">النسبة</th>{staff.map(s => <th key={s.id} className="p-3">{s.name}<div className="text-[10px] text-muted-foreground font-normal">المنجز / الحصة</div></th>)}{isAdmin && <th className="p-3"></th>}</tr></thead>
+                    <thead className="bg-muted/40"><tr><th className="p-3">البند</th><th className="p-3">الهدف</th><th className="p-3">المنجز (الفرع)</th><th className="p-3 w-48">النسبة</th>{staff.map(s => <th key={s.id} className="p-3">{s.name}<div className="text-xs text-muted-foreground font-normal">المنجز / الحصة</div></th>)}{isAdmin && <th className="p-3"></th>}</tr></thead>
                     <tbody>{rows.map(r => { const sold = soldOf(r.id, null); const pct = r.target ? Math.round(sold / r.target * 100) : 0; const behind = pct / 100 < monthInfo.expected - 0.05; return <tr key={r.id || "amount"} className="border-t border-border">
                         <td className="p-3 font-bold">{r.label}</td>
                         <td className="p-3 whitespace-nowrap">{fmt(r.target)} {r.unit}</td>

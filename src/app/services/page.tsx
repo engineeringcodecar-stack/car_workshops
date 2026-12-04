@@ -469,7 +469,7 @@ export default function ServicesPage() {
                                                                     <button
                                                                         key={statusOption}
                                                                         onClick={() => handleStatusChange(itemName, statusOption)}
-                                                                        className={`flex-1 py-1.5 rounded-lg border border-transparent transition-all text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 ${activeColors}`}
+                                                                        className={`flex-1 py-1.5 rounded-lg border border-transparent transition-all text-xs sm:text-xs font-bold flex items-center justify-center gap-1.5 ${activeColors}`}
                                                                     >
                                                                         <Icon size={12} className="shrink-0" />
                                                                         <span className="truncate">{statusOption}</span>
@@ -486,20 +486,20 @@ export default function ServicesPage() {
                                                                     placeholder="ملاحظة الفحص..."
                                                                     value={notes[itemName] || ''}
                                                                     onChange={(e) => handleNoteChange(itemName, e.target.value)}
-                                                                    className="input-field text-xs sm:pr-9 h-9 w-full bg-background border-border focus:border-rose-400 focus:bg-card placeholder:text-[10px] sm:placeholder:text-xs"
+                                                                    className="input-field text-xs sm:pr-9 h-9 w-full bg-background border-border focus:border-rose-400 focus:bg-card placeholder:text-xs sm:placeholder:text-xs"
                                                                 />
                                                             </div>
                                                         </div>
 
                                                         <div className="col-span-1 lg:col-span-2">
                                                             <div className="relative">
-                                                                <span className="absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground text-[9px] font-bold">IQD</span>
+                                                                <span className="absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground text-xs font-bold">IQD</span>
                                                                 <input 
                                                                     type="number" 
                                                                     placeholder="أجور اليد"
                                                                     value={prices[itemName] || ''}
                                                                     onChange={(e) => handlePriceChange(itemName, e.target.value)}
-                                                                    className="input-field pl-8 h-9 shrink-0 w-full text-xs text-right bg-background border-border placeholder:text-[10px] sm:placeholder:text-xs focus:border-rose-400 focus:bg-card"
+                                                                    className="input-field pl-8 h-9 shrink-0 w-full text-xs text-right bg-background border-border placeholder:text-xs sm:placeholder:text-xs focus:border-rose-400 focus:bg-card"
                                                                     dir="ltr"
                                                                 />
                                                             </div>

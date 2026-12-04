@@ -659,7 +659,7 @@ WHERE
                                                 />
                                                 <span className="text-xs text-muted-foreground font-mono">.api.infobip.com</span>
                                             </div>
-                                            <span className="text-[10px] text-muted-foreground mt-1 block">
+                                            <span className="text-xs text-muted-foreground mt-1 block">
                                                 💡 توفر لك Infobip مضيفاً فريداً لكل حساب عند التسجيل لتأمين المكالمات.
                                             </span>
                                         </div>
@@ -794,7 +794,7 @@ WHERE
                                 <div className="space-y-1 p-3 bg-slate-900/20 border border-border/50 rounded-xl">
                                     <div className="flex justify-between text-xs font-semibold mb-1">
                                         <span className="text-muted-foreground">نص القالب المعتمد (قابل للتعديل)</span>
-                                        <span className="text-green-500 text-[10px] bg-green-500/10 px-1.5 py-0.5 rounded border border-green-500/25">قالب معتمد في ميتا ✅</span>
+                                        <span className="text-green-500 text-xs bg-green-500/10 px-1.5 py-0.5 rounded border border-green-500/25">قالب معتمد في ميتا ✅</span>
                                     </div>
                                     <textarea
                                         value={templates[selectedTemplate]}
@@ -803,7 +803,7 @@ WHERE
                                         className="w-full text-xs bg-slate-950 border border-border rounded-lg p-2.5 text-foreground focus:border-rose-500 focus:outline-none leading-relaxed"
                                         placeholder="اكتب نص الرسالة هنا... استخدم {name} لاسم العميل، {car} لنوع السيارة، {param} للمتغير الآخر"
                                     />
-                                    <span className="text-[10px] text-muted-foreground mt-0.5 block">
+                                    <span className="text-xs text-muted-foreground mt-0.5 block">
                                         💡 المتغيرات: <strong>{"{name}"}</strong> (اسم العميل)، <strong>{"{car}"}</strong> (السيارة)، <strong>{"{param}"}</strong> (العداد/التاريخ).
                                     </span>
                                 </div>
@@ -854,7 +854,7 @@ WHERE
                                     <span className="w-2.5 h-2.5 rounded-full bg-green-500/80"></span>
                                 </div>
                             </div>
-                            <div className="p-4 font-mono text-[10px] space-y-4 max-h-[220px] overflow-y-auto text-left" dir="ltr">
+                            <div className="p-4 font-mono text-xs space-y-4 max-h-[220px] overflow-y-auto text-left" dir="ltr">
                                 {apiLogs.length === 0 ? (
                                     <div className="text-slate-600 italic text-center py-6">
                                         لا توجد طلبات API نشطة حالياً. اضغط على "إرسال التنبيه" لتشغيل المحاكي ومراقبة الاتصال.
@@ -863,7 +863,7 @@ WHERE
                                     apiLogs.map(log => (
                                         <div key={log.id} className="border-b border-slate-900 pb-3 last:border-0 last:pb-0">
                                             <div className="flex items-center justify-between mb-1">
-                                                <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                                                <span className={`px-1.5 py-0.5 rounded text-xs font-bold ${
                                                     log.type === "request" ? "bg-blue-500/10 text-blue-400" : "bg-green-500/10 text-green-400"
                                                 }`}>
                                                     {log.type === "request" ? "API REQUEST" : "API RESPONSE"}
@@ -874,13 +874,13 @@ WHERE
                                                 {log.method} {log.url} - <span className={log.status === 200 ? "text-green-400" : "text-yellow-400"}>{log.status}</span>
                                             </div>
                                             <div className="mb-2">
-                                                <span className="text-slate-500 block text-[9px]">Headers:</span>
-                                                <pre className="bg-slate-900/60 p-1.5 rounded text-slate-400 text-[9px] overflow-x-auto">
+                                                <span className="text-slate-500 block text-xs">Headers:</span>
+                                                <pre className="bg-slate-900/60 p-1.5 rounded text-slate-400 text-xs overflow-x-auto">
                                                     {Object.entries(log.headers).map(([k, v]) => `${k}: ${v}`).join("\n")}
                                                 </pre>
                                             </div>
                                             <div>
-                                                <span className="text-slate-500 block text-[9px]">JSON Body Payload:</span>
+                                                <span className="text-slate-500 block text-xs">JSON Body Payload:</span>
                                                 <pre className="bg-slate-900 p-2 rounded text-slate-400 overflow-x-auto whitespace-pre-wrap max-h-28">
                                                     {log.payload}
                                                 </pre>
@@ -906,11 +906,11 @@ WHERE
                             {/* Phone Screen */}
                             <div className="flex-1 rounded-[38px] bg-[#0b141a] overflow-hidden flex flex-col relative border border-slate-900">
                                 {/* Phone Header Status Bar */}
-                                <div className="h-10 bg-[#0b141a] px-6 flex items-center justify-between text-white text-[11px] font-medium z-20">
+                                <div className="h-10 bg-[#0b141a] px-6 flex items-center justify-between text-white text-xs font-medium z-20">
                                     <span>{new Date().toLocaleTimeString("ar-IQ", { hour: "numeric", minute: "2-digit" })}</span>
                                     <div className="flex items-center gap-1.5">
                                         <span className="w-4 h-2.5 border border-white/80 rounded-sm relative flex items-center p-0.5"><span className="w-2.5 h-full bg-white rounded-2xs"></span></span>
-                                        <span className="text-[10px]">LTE</span>
+                                        <span className="text-xs">LTE</span>
                                         <span className="opacity-90">📶</span>
                                     </div>
                                 </div>
@@ -927,9 +927,9 @@ WHERE
                                         <div className="flex flex-col items-start leading-tight">
                                             <div className="flex items-center gap-1">
                                                 <span className="font-bold text-[13px]">هندسة السيارات (العراق)</span>
-                                                <span className="text-blue-400 text-[9px] bg-blue-500/10 px-1 rounded-sm border border-blue-500/20">حساب موثق</span>
+                                                <span className="text-blue-400 text-xs bg-blue-500/10 px-1 rounded-sm border border-blue-500/20">حساب موثق</span>
                                             </div>
-                                            <span className="text-[10px] text-green-400">نشط الآن</span>
+                                            <span className="text-xs text-green-400">نشط الآن</span>
                                         </div>
                                     </div>
                                     <div className="flex gap-3 text-slate-300 text-sm">
@@ -943,7 +943,7 @@ WHERE
                                 <div className="flex-1 p-3 overflow-y-auto space-y-3 flex flex-col bg-[url('https://user-images.githubusercontent.com/15075759/28719144-86dc0f70-73b1-11e7-911d-60d70fcded21.png')] bg-repeat bg-contain">
                                     <div className="flex-1" />
                                     {/* Date separator */}
-                                    <div className="self-center bg-[#182229] text-slate-400 text-[9px] px-2 py-0.5 rounded-md shadow-sm border border-slate-800 flex-shrink-0">
+                                    <div className="self-center bg-[#182229] text-slate-400 text-xs px-2 py-0.5 rounded-md shadow-sm border border-slate-800 flex-shrink-0">
                                         اليوم
                                     </div>
 
@@ -961,7 +961,7 @@ WHERE
                                             {msg.hasImage && msg.sender === "workshop" && (
                                                 <div className="w-full h-28 bg-slate-900/60 relative flex items-center justify-center border-b border-emerald-800/40">
                                                     <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-2 bg-gradient-to-t from-slate-950/80 to-transparent">
-                                                        <span className="text-[11px] font-bold text-white tracking-wide">⚙️ مركز هندسة السيارات</span>
+                                                        <span className="text-xs font-bold text-white tracking-wide">⚙️ مركز هندسة السيارات</span>
                                                         <span className="text-[8px] text-slate-300 mt-0.5">الصيانة الموثقة والأداء المتكامل</span>
                                                     </div>
                                                     {/* Styled graphic to mimic image placeholder banner */}
@@ -979,7 +979,7 @@ WHERE
                                                 <div className="flex items-center justify-end gap-1 self-end">
                                                     <span className="text-[8px] text-slate-300 opacity-70">{msg.time}</span>
                                                     {msg.sender === "workshop" && (
-                                                        <span className="text-[10px]">
+                                                        <span className="text-xs">
                                                             {msg.status === "sent" && <span className="text-slate-400">✓</span>}
                                                             {msg.status === "delivered" && <span className="text-slate-400">✓✓</span>}
                                                             {msg.status === "read" && <span className="text-blue-400">✓✓</span>}
@@ -1013,7 +1013,7 @@ WHERE
                                             <span className="w-1.5 h-1.5 bg-white/70 rounded-full animate-bounce"></span>
                                             <span className="w-1.5 h-1.5 bg-white/70 rounded-full animate-bounce [animation-delay:0.2s]"></span>
                                             <span className="w-1.5 h-1.5 bg-white/70 rounded-full animate-bounce [animation-delay:0.4s]"></span>
-                                            <span className="text-[9px] text-emerald-200">يكتب الآن...</span>
+                                            <span className="text-xs text-emerald-200">يكتب الآن...</span>
                                         </div>
                                     )}
                                     <div ref={chatEndRef} />
@@ -1037,7 +1037,7 @@ WHERE
 
                         {/* Interactive UI Mockup Legend */}
                         <div className="mt-4 max-w-md text-center bg-slate-900/30 p-3 rounded-xl border border-border/40">
-                            <span className="text-[11px] text-muted-foreground leading-relaxed font-sans">
+                            <span className="text-xs text-muted-foreground leading-relaxed font-sans">
                                 💡 <strong>تنبيه تفاعلي:</strong> هاد هاتف ذكي افتراضي يوريك كيف توصل الرسالة للعميل. غير محتوى الرسالة من القائمة اليمين واضغط إرسال، أو انقر الأزرار التفاعلية على شاشة الموبايل للرد التلقائي!
                             </span>
                         </div>
@@ -1055,7 +1055,7 @@ WHERE
                                 <TrendingUp size={24} />
                             </div>
                             <div className="space-y-1">
-                                <span className="text-[11px] text-muted-foreground block">معدل تقليل النسيان للعملاء</span>
+                                <span className="text-xs text-muted-foreground block">معدل تقليل النسيان للعملاء</span>
                                 <h4 className="text-xl font-bold text-foreground">أكثر من 80%</h4>
                             </div>
                         </div>
@@ -1065,7 +1065,7 @@ WHERE
                                 <Users size={24} />
                             </div>
                             <div className="space-y-1">
-                                <span className="text-[11px] text-muted-foreground block">معدل العودة لصيانة الورشة</span>
+                                <span className="text-xs text-muted-foreground block">معدل العودة لصيانة الورشة</span>
                                 <h4 className="text-xl font-bold text-foreground">زيادة 5% - 15%</h4>
                             </div>
                         </div>
@@ -1075,7 +1075,7 @@ WHERE
                                 <Activity size={24} />
                             </div>
                             <div className="space-y-1">
-                                <span className="text-[11px] text-muted-foreground block">تقليل الاتصالات اليدوية</span>
+                                <span className="text-xs text-muted-foreground block">تقليل الاتصالات اليدوية</span>
                                 <h4 className="text-xl font-bold text-foreground">يصل إلى 90%</h4>
                             </div>
                         </div>
@@ -1085,7 +1085,7 @@ WHERE
                                 <ShieldCheck size={24} />
                             </div>
                             <div className="space-y-1">
-                                <span className="text-[11px] text-muted-foreground block">تفعيل الرقم الرسمي</span>
+                                <span className="text-xs text-muted-foreground block">تفعيل الرقم الرسمي</span>
                                 <h4 className="text-sm font-bold text-foreground text-amber-500">يتكفل به الـ BSP بالكامل</h4>
                             </div>
                         </div>
@@ -1289,11 +1289,11 @@ WHERE
 
                                         {/* Big ROI Box */}
                                         <div className="bg-gradient-to-br from-green-500/10 to-emerald-500/5 p-3 rounded-lg border border-green-500/20 text-center space-y-1">
-                                            <span className="text-[10px] text-green-400 font-bold block uppercase tracking-wider">الأرباح الصافية الإضافية (شهرياً)</span>
+                                            <span className="text-xs text-green-400 font-bold block uppercase tracking-wider">الأرباح الصافية الإضافية (شهرياً)</span>
                                             <h3 className="text-2xl font-black text-green-400 font-display">
                                                 +{roi.netProfit} {roiCurrency}
                                             </h3>
-                                            <span className="text-[9px] text-muted-foreground block">
+                                            <span className="text-xs text-muted-foreground block">
                                                 نسبة زيادة الأرباح مقارنة بالتكلفة: <strong className="text-green-400">{roi.roiPercent}%</strong>
                                             </span>
                                         </div>
@@ -1338,7 +1338,7 @@ WHERE
                                         نسخ الكود
                                     </button>
                                 </div>
-                                <pre className="bg-slate-950 p-4 rounded-xl border border-slate-800 font-mono text-[11px] text-slate-300 overflow-x-auto text-left h-[420px]" dir="ltr">
+                                <pre className="bg-slate-950 p-4 rounded-xl border border-slate-800 font-mono text-xs text-slate-300 overflow-x-auto text-left h-[420px]" dir="ltr">
                                     {codeCSharp}
                                 </pre>
                             </div>
@@ -1356,7 +1356,7 @@ WHERE
                                         نسخ الكود
                                     </button>
                                 </div>
-                                <pre className="bg-slate-950 p-4 rounded-xl border border-slate-800 font-mono text-[11px] text-slate-300 overflow-x-auto text-left h-[420px]" dir="ltr">
+                                <pre className="bg-slate-950 p-4 rounded-xl border border-slate-800 font-mono text-xs text-slate-300 overflow-x-auto text-left h-[420px]" dir="ltr">
                                     {codeSql}
                                 </pre>
                             </div>

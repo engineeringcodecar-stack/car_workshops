@@ -252,7 +252,7 @@ export default function DocumentsPage() {
 
                                             <h4 className="font-bold text-foreground text-sm mb-1 truncate leading-relaxed pr-2" title={doc.name}>{doc.name}</h4>
                                             
-                                            <div className="mt-auto pt-4 flex items-center justify-between text-[11px] text-muted-foreground font-bold">
+                                            <div className="mt-auto pt-4 flex items-center justify-between text-xs text-muted-foreground font-bold">
                                                 <span className="font-mono bg-muted px-2 py-0.5 rounded">{doc.size}</span>
                                                 <span className="font-mono" dir="ltr">{doc.date}</span>
                                             </div>

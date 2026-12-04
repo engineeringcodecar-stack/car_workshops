@@ -468,7 +468,7 @@ export default function ReportsPage() {
                         )}
 
                         <div className="flex flex-col gap-3 mt-4">
-                            <button onClick={() => generateReport(false)} disabled={loading} className="w-full py-3 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-xl transition-all flex items-center justify-center gap-2 shadow-lg shadow-blue-500/20">
+                            <button onClick={() => generateReport(false)} disabled={loading} className="w-full py-3 bg-rose-600 hover:bg-rose-500 text-white font-bold rounded-xl transition-all flex items-center justify-center gap-2 shadow-lg shadow-blue-500/20">
                                 <Filter size={18} /> {loading ? 'جاري التوليد...' : 'توليد التقرير المحدد'}
                             </button>
                             {activeTab !== 'inventory' && activeTab !== 'analytics' && (
@@ -695,21 +695,21 @@ export default function ReportsPage() {
                                                             <span className="line-clamp-2">{row.services}</span>
                                                         </td>
                                                         <td className="p-3 text-center">
-                                                            <span className={`whitespace-nowrap inline-block px-2 py-1 rounded-full text-[10px] font-bold border ${row.status === 'تم الانتهاء' ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-500' : row.status === 'قيد العمل' ? 'bg-blue-500/10 border-blue-500/30 text-blue-400' : 'bg-amber-500/10 border-amber-500/30 text-amber-400'}`}>
+                                                            <span className={`whitespace-nowrap inline-block px-2 py-1 rounded-full text-xs font-bold border ${row.status === 'تم الانتهاء' ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-500' : row.status === 'قيد العمل' ? 'bg-blue-500/10 border-blue-500/30 text-blue-400' : 'bg-amber-500/10 border-amber-500/30 text-amber-400'}`}>
                                                                 {row.status}
                                                             </span>
                                                         </td>
                                                     </>
                                                 ) : (
                                                     <>
-                                                        <td className="p-3 font-mono text-xs text-muted-foreground whitespace-nowrap">#{row.id}<span className="block text-[11px]">{new Date(row.created_at).toLocaleDateString('en-GB')}</span></td>
+                                                        <td className="p-3 font-mono text-xs text-muted-foreground whitespace-nowrap">#{row.id}<span className="block text-xs">{new Date(row.created_at).toLocaleDateString('en-GB')}</span></td>
                                                         <td className="p-3 font-mono font-bold text-muted-foreground whitespace-nowrap">{row.total_price.toLocaleString("en-US")}</td>
                                                         <td className="p-3 font-mono font-bold text-base text-emerald-500 whitespace-nowrap">{row.received.toLocaleString("en-US")}</td>
                                                         <td className="p-3">
                                                             <p className="text-foreground font-bold mb-1">{row.client}</p>
                                                             <p className="text-xs text-muted-foreground">{row.details}</p>
                                                         </td>
-                                                        <td className="p-3 text-xs"><div className="flex flex-col items-center gap-1"><span className={`px-2 py-1 rounded text-[10px] font-bold border flex items-center gap-1 w-max ${row.type === 'بيع مباشر' ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20' : 'bg-blue-500/10 text-blue-600 border-blue-500/20'}`}>
+                                                        <td className="p-3 text-xs"><div className="flex flex-col items-center gap-1"><span className={`px-2 py-1 rounded text-xs font-bold border flex items-center gap-1 w-max ${row.type === 'بيع مباشر' ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20' : 'bg-blue-500/10 text-blue-600 border-blue-500/20'}`}>
                                                                 {row.type === 'بيع مباشر' ? <ShoppingCart size={12}/> : <Wrench size={12} />} {row.type}
                                                             </span><span className={`whitespace-nowrap inline-flex justify-center px-2 py-1 rounded-full border ${row.status === 'تم الانتهاء' || row.status === 'مكتمل' ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600' : 'bg-muted border-border text-muted-foreground'}`}>
                                                                 {row.status}

@@ -1723,7 +1723,7 @@ export default function StandardReception({
                                         <input data-field="tireSize" type="text" inputMode="numeric" placeholder="205 / 55 / 16" title="العرض / الارتفاع / قطر الجنط" className="input-field text-center w-full" value={tireSize} onChange={e => setTireSize(formatTireSize(e.target.value))} />
                                     </div>
                                     {fieldErr?.field === "tireSize" && <p role="alert" className="text-xs font-bold text-rose-400 mt-1">{fieldErr.msg}</p>}
-                                    <span className="text-[10px] text-muted-foreground mt-1 block">العرض / الارتفاع / قطر الجنط (اختياري).</span>
+                                    <span className="text-xs text-muted-foreground mt-1 block">العرض / الارتفاع / قطر الجنط (اختياري).</span>
                                 </div>
                             </div>
                         </div>
@@ -2251,7 +2251,7 @@ export default function StandardReception({
                                         <span className="text-xs text-muted-foreground">د.ع</span>
                                     </div>
                                 </div>
-                                <p className="px-3 pb-2 pr-[3.25rem] text-[11px] text-muted-foreground">اكتب السعر 0 إذا كان الغسل هدية، فيُطبع «هدية» في الفاتورة بدل السعر.</p>
+                                <p className="px-3 pb-2 pr-[3.25rem] text-xs text-muted-foreground">اكتب السعر 0 إذا كان الغسل هدية، فيُطبع «هدية» في الفاتورة بدل السعر.</p>
                             </div>
                         )}
 
@@ -2460,8 +2460,8 @@ export default function StandardReception({
                                 <div>
                                     <label className="text-xs text-rose-400 font-bold block mb-1">الخصم (د.ع)</label>
                                     <input type="text" inputMode="numeric" className="input-field bg-rose-950/30 text-rose-300 font-bold border-rose-500/30 disabled:opacity-60" placeholder="0" value={withCommas(discount)} onChange={e => setDiscount(digitsOnly(e.target.value))} disabled={closedInvoice} />
-                                    {closedInvoice && <p className="text-[11px] font-bold text-amber-400 mt-1">الفاتورة مغلقة: الخصم لا يتغيّر إلا بعد «إرجاع للعمل».</p>}
-                                    {(() => { const dp = discountProblem(parseFloat(discount) || 0, grossOfLines(services, customServices), discountCap); return dp ? <p role="alert" className="text-[11px] font-bold text-rose-400 mt-1">{dp}</p> : null; })()}
+                                    {closedInvoice && <p className="text-xs font-bold text-amber-400 mt-1">الفاتورة مغلقة: الخصم لا يتغيّر إلا بعد «إرجاع للعمل».</p>}
+                                    {(() => { const dp = discountProblem(parseFloat(discount) || 0, grossOfLines(services, customServices), discountCap); return dp ? <p role="alert" className="text-xs font-bold text-rose-400 mt-1">{dp}</p> : null; })()}
                                 </div>
                                 <div>
                                     <label className="text-xs text-muted-foreground block mb-1">الواصل (د.ع)</label>

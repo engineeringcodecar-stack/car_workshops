@@ -383,27 +383,27 @@ export default function InventoryPage() {
                     </div>
                 )}
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                    <div className="glass-card rounded-2xl p-4"><div className="text-xs text-muted-foreground">المواد</div><div className="text-2xl font-bold mt-1">{counts.materials.toLocaleString("en-US")}</div><div className="text-[11px] text-muted-foreground mt-1">منها {counts.withStock.toLocaleString("en-US")} لها رصيد</div></div>
-                    <div className="glass-card rounded-2xl p-4"><div className="text-xs text-muted-foreground">منخفضة عن الحد الأدنى</div><div className="text-2xl font-bold mt-1 text-amber-400">{counts.low.toLocaleString("en-US")}</div><div className="text-[11px] text-muted-foreground mt-1">ونافدة (صفر): {counts.out.toLocaleString("en-US")}</div></div>
+                    <div className="glass-card rounded-2xl p-4"><div className="text-xs text-muted-foreground">المواد</div><div className="text-2xl font-bold mt-1">{counts.materials.toLocaleString("en-US")}</div><div className="text-xs text-muted-foreground mt-1">منها {counts.withStock.toLocaleString("en-US")} لها رصيد</div></div>
+                    <div className="glass-card rounded-2xl p-4"><div className="text-xs text-muted-foreground">منخفضة عن الحد الأدنى</div><div className="text-2xl font-bold mt-1 text-amber-400">{counts.low.toLocaleString("en-US")}</div><div className="text-xs text-muted-foreground mt-1">ونافدة (صفر): {counts.out.toLocaleString("en-US")}</div></div>
                     {canSeePrices && <div className="glass-card rounded-2xl p-4"><div className="text-xs text-muted-foreground">قيمة الرصيد بسعر الشراء</div><div className="text-xl font-bold mt-1">{items.filter(i => !isServiceItem(i)).reduce((sum, i) => sum + Number(i.quantity || 0) * Number(i.purchase_price || 0), 0).toLocaleString("en-US")} د.ع</div></div>}
-                    <div className="glass-card rounded-2xl p-4"><div className="text-xs text-muted-foreground">خدمات وأجور</div><div className="text-2xl font-bold mt-1">{counts.services.toLocaleString("en-US")}</div><div className="text-[11px] text-muted-foreground mt-1">بدون رصيد، تُعرض منفصلة</div></div>
+                    <div className="glass-card rounded-2xl p-4"><div className="text-xs text-muted-foreground">خدمات وأجور</div><div className="text-2xl font-bold mt-1">{counts.services.toLocaleString("en-US")}</div><div className="text-xs text-muted-foreground mt-1">بدون رصيد، تُعرض منفصلة</div></div>
                 </div>
                 <div className="flex flex-wrap gap-2">
                     {([["materials", `المواد (${counts.materials})`], ["services", `الخدمات والأجور (${counts.services})`], ["all", "الكل"]] as const).map(([k, label]) =>
                         <button key={k} onClick={() => setKind(k)} className={`px-4 py-2 rounded-xl border text-sm font-bold ${kind === k ? "bg-rose-600 text-white border-rose-500" : "bg-card border-border text-muted-foreground"}`}>{label}</button>)}
                 </div>
-                <div className="glass-card rounded-2xl p-4 flex flex-col md:flex-row gap-3">
-                    <div className="relative flex-1"><Search size={17} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground" /><input value={search} onChange={e => setSearch(e.target.value)} className="input-field w-full pr-10" placeholder="بحث بالاسم أو رقم المادة أو الشركة..." /></div>
-                    {isAdmin && <select value={selectedBranch} onChange={e => setSelectedBranch(e.target.value)} className="input-field md:w-56"><option value="">كل الفروع</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select>}
+                <div className="glass-card rounded-2xl p-4 grid grid-cols-2 md:flex md:flex-row gap-3">
+                    <div className="relative flex-1 col-span-2"><Search size={17} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground" /><input value={search} onChange={e => setSearch(e.target.value)} className="input-field w-full pr-10" placeholder="بحث بالاسم أو رقم المادة أو الشركة..." /></div>
+                    {isAdmin && <select value={selectedBranch} onChange={e => setSelectedBranch(e.target.value)} className="input-field col-span-2 md:w-56"><option value="">كل الفروع</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select>}
                     <button onClick={() => setOnlyLow(v => !v)} className={`px-4 py-2 rounded-xl border font-bold ${onlyLow ? "border-amber-500/40 bg-amber-500/10 text-amber-300" : "border-border"}`}>المنخفض والنافد</button>
-                    <button onClick={fetchInventory} className="p-2.5 rounded-xl border border-border" title="تحديث القائمة"><RefreshCw size={18} /></button>
+                    <button onClick={fetchInventory} className="p-2.5 rounded-xl border border-border flex items-center justify-center gap-2 font-bold" title="تحديث القائمة"><RefreshCw size={18} /><span className="md:hidden">تحديث</span></button>
                     <div className="relative">
-                        <button onClick={() => setColumnsMenuOpen(value => !value)} className="px-4 py-2 rounded-xl border border-border font-bold">اختيار الأعمدة</button>
+                        <button onClick={() => setColumnsMenuOpen(value => !value)} className="w-full h-full px-4 py-2 rounded-xl border border-border font-bold">اختيار الأعمدة</button>
                         {columnsMenuOpen && <div className="absolute z-30 left-0 top-full mt-2 w-72 max-h-96 overflow-auto rounded-xl border border-border bg-card p-3 shadow-2xl">
                             <div className="flex justify-between items-center mb-2"><span className="font-bold text-sm">الأعمدة الظاهرة</span><button onClick={() => setVisibleColumns(defaultVisibleColumnKeys(canSeePrices))} className="text-xs text-rose-400">إعادة الافتراضي</button></div>
                             {INVENTORY_COLUMNS.filter(column => canSeePrices || !column.price).map(column => <label key={column.key} className="flex items-center gap-2 py-1.5 text-sm">
                                 <input type="checkbox" checked={visibleColumns.includes(column.key)} onChange={event => setVisibleColumns(current => event.target.checked ? [...new Set([...current, column.key])] : current.filter(key => key !== column.key))} />
-                                <span>{column.label}</span>{column.price && <span className="text-[10px] text-amber-400">سعر</span>}
+                                <span>{column.label}</span>{column.price && <span className="text-xs text-amber-400">سعر</span>}
                             </label>)}
                         </div>}
                     </div>

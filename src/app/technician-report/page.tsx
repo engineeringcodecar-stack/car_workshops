@@ -312,7 +312,7 @@ export default function TechnicianReportPage() {
                                 <div className="space-y-2 max-h-72 overflow-y-auto scrollbar-thin">
                                     {profile.notes.map((n, i) => (
                                         <div key={i} className="flex items-start gap-3 bg-muted/40 rounded-xl p-3 border border-border">
-                                            <span className="text-[11px] font-mono bg-card border border-border rounded-lg px-2 py-0.5 text-muted-foreground shrink-0">#{n.report_number}</span>
+                                            <span className="text-xs font-mono bg-card border border-border rounded-lg px-2 py-0.5 text-muted-foreground shrink-0">#{n.report_number}</span>
                                             <p className="text-sm text-foreground leading-relaxed">{n.note}</p>
                                         </div>
                                     ))}
@@ -358,7 +358,7 @@ export default function TechnicianReportPage() {
                                                 </td>
                                                 <td className="p-4 text-left">
                                                     <p className="font-mono font-bold text-amber-400" dir="ltr">{money(o.value / Math.max(1, o.techCount))}</p>
-                                                    {o.techCount > 1 && <p className="text-[11px] text-muted-foreground">{shareNote(o)} (من {money(o.value)})</p>}
+                                                    {o.techCount > 1 && <p className="text-xs text-muted-foreground">{shareNote(o)} (من {money(o.value)})</p>}
                                                 </td>
                                             </tr>
                                         ))}
@@ -372,21 +372,21 @@ export default function TechnicianReportPage() {
                     <>
                         {/* The money card spans the row below xl so the total never breaks onto two lines. */}
                         <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
-                            <div className="glass-card p-5 rounded-2xl border border-border flex items-center gap-4">
+                            <div className="glass-card p-4 sm:p-5 rounded-2xl border border-border flex flex-col sm:flex-row items-start sm:items-center gap-3 sm:gap-4">
                                 <div className="w-12 h-12 rounded-xl bg-rose-500/10 text-rose-400 flex items-center justify-center shrink-0"><Users size={24} /></div>
-                                <div className="min-w-0"><p className="text-2xl font-black text-foreground">{groups.filter((g) => g.name !== UNSET).length}</p><p className="text-sm text-muted-foreground">عدد الفنيين</p><p className="text-[11px] leading-snug text-muted-foreground/80 mt-1">من اشتغل على سيارة واحدة على الأقل.</p></div>
+                                <div className="min-w-0"><p className="text-2xl font-black text-foreground">{groups.filter((g) => g.name !== UNSET).length}</p><p className="text-sm text-muted-foreground">عدد الفنيين</p><p className="text-xs leading-snug text-muted-foreground/80 mt-1">من اشتغل على سيارة واحدة على الأقل.</p></div>
                             </div>
-                            <div className="glass-card p-5 rounded-2xl border border-border flex items-center gap-4">
+                            <div className="glass-card p-4 sm:p-5 rounded-2xl border border-border flex flex-col sm:flex-row items-start sm:items-center gap-3 sm:gap-4">
                                 <div className="w-12 h-12 rounded-xl bg-blue-500/10 text-blue-400 flex items-center justify-center shrink-0"><Car size={24} /></div>
-                                <div className="min-w-0"><p className="text-2xl font-black text-foreground">{totalCars.toLocaleString("en-US")}</p><p className="text-sm text-muted-foreground">إجمالي السيارات</p><p className="text-[11px] leading-snug text-muted-foreground/80 mt-1">كل أوامر العمل المستلمة بالفترة (المنجزة وغير المنجزة، بدون الملغاة).</p></div>
+                                <div className="min-w-0"><p className="text-2xl font-black text-foreground">{totalCars.toLocaleString("en-US")}</p><p className="text-sm text-muted-foreground">إجمالي السيارات</p><p className="text-xs leading-snug text-muted-foreground/80 mt-1">كل أوامر العمل المستلمة بالفترة (المنجزة وغير المنجزة، بدون الملغاة).</p></div>
                             </div>
-                            <div className="glass-card p-5 rounded-2xl border border-border flex items-center gap-4">
+                            <div className="glass-card p-4 sm:p-5 rounded-2xl border border-border flex flex-col sm:flex-row items-start sm:items-center gap-3 sm:gap-4">
                                 <div className="w-12 h-12 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center shrink-0"><ClipboardCheck size={24} /></div>
-                                <div className="min-w-0"><p className="text-2xl font-black text-foreground">{totalServices.toLocaleString("en-US")}</p><p className="text-sm text-muted-foreground">إجمالي الخدمات</p><p className="text-[11px] leading-snug text-muted-foreground/80 mt-1">الخدمات المعلّمة «يحتاج تغيير» أو المسعّرة.</p></div>
+                                <div className="min-w-0"><p className="text-2xl font-black text-foreground">{totalServices.toLocaleString("en-US")}</p><p className="text-sm text-muted-foreground">إجمالي الخدمات</p><p className="text-xs leading-snug text-muted-foreground/80 mt-1">الخدمات المعلّمة «يحتاج تغيير» أو المسعّرة.</p></div>
                             </div>
-                            <div className="glass-card p-5 rounded-2xl border border-border flex items-center gap-4 col-span-2 xl:col-span-1">
+                            <div className="glass-card p-4 sm:p-5 rounded-2xl border border-border flex flex-col sm:flex-row items-start sm:items-center gap-3 sm:gap-4 col-span-2 xl:col-span-1">
                                 <div className="w-12 h-12 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center shrink-0 xl:hidden 2xl:flex"><Wallet size={24} /></div>
-                                <div className="min-w-0"><p className="text-2xl xl:text-xl 2xl:text-2xl font-black text-foreground whitespace-nowrap" dir="ltr">{money(totalValue)}</p><p className="text-sm text-muted-foreground">إجمالي القيمة (د.ع)</p><p className="text-[11px] leading-snug text-muted-foreground/80 mt-1">أسعار الخدمات قبل الخصم؛ السيارة المشتركة تنقسم بين فنييها.</p></div>
+                                <div className="min-w-0"><p className="text-2xl xl:text-xl 2xl:text-2xl font-black text-foreground whitespace-nowrap" dir="ltr">{money(totalValue)}</p><p className="text-sm text-muted-foreground">إجمالي القيمة (د.ع)</p><p className="text-xs leading-snug text-muted-foreground/80 mt-1">أسعار الخدمات قبل الخصم؛ السيارة المشتركة تنقسم بين فنييها.</p></div>
                             </div>
                         </div>
 
@@ -425,7 +425,7 @@ export default function TechnicianReportPage() {
                                                 <tr key={g.name} onClick={() => setSelectedTech(g.name)} className="hover:bg-muted/30 transition-colors cursor-pointer group" title="عرض التفصيلي">
                                                     <td className="p-4">
                                                         <span className="font-bold text-foreground group-hover:text-rose-400 transition-colors">{g.name}</span>
-                                                        {g.name === UNSET && <span className="text-[10px] text-amber-400 mr-2">كروت بدون اسم فني</span>}
+                                                        {g.name === UNSET && <span className="text-xs text-amber-400 mr-2">كروت بدون اسم فني</span>}
                                                     </td>
                                                     <td className="p-4 text-center font-bold text-blue-400">{g.cars.toLocaleString()}</td>
                                                     <td className="p-4 text-center font-bold text-emerald-400">{g.services.toLocaleString()}</td>
@@ -550,7 +550,7 @@ export default function TechnicianReportPage() {
                                                 </td>
                                                 <td className="p-2 border border-gray-400 font-mono">
                                                     <span dir="ltr">{money(o.value / Math.max(1, o.techCount))}</span>
-                                                    {o.techCount > 1 && <div className="text-[10px] font-sans">{shareNote(o)}</div>}
+                                                    {o.techCount > 1 && <div className="text-xs font-sans">{shareNote(o)}</div>}
                                                 </td>
                                             </tr>
                                         ))}

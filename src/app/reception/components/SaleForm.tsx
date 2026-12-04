@@ -551,7 +551,7 @@ export default function SaleForm({
                                         </div>
                                         {/* packaging */}
                                         <div className="text-center">
-                                            <span className="@min-[52rem]:hidden block text-[11px] text-muted-foreground mb-1">التعبئة</span>
+                                            <span className="@min-[52rem]:hidden block text-xs text-muted-foreground mb-1">التعبئة</span>
                                             {p.inventory_id && item && options.length > 1 ? (
                                                 <select aria-label="التعبئة" value={p.packageUnit || ""} onChange={(e) => selectPackageUnit(i, item.id, e.target.value)} className="input-field w-full h-10 text-sm cursor-pointer">
                                                     {options.map(option => (
@@ -564,7 +564,7 @@ export default function SaleForm({
                                         </div>
                                         {/* quantity */}
                                         <div className="text-center">
-                                            <span className="@min-[52rem]:hidden block text-[11px] text-muted-foreground mb-1">الكمية</span>
+                                            <span className="@min-[52rem]:hidden block text-xs text-muted-foreground mb-1">الكمية</span>
                                             <div className="flex items-center h-10 rounded-xl border border-border overflow-hidden bg-background/40">
                                                 <button type="button" onClick={() => stepQty(i, 1)} aria-label="زيادة الكمية" className="w-9 h-full flex items-center justify-center hover:bg-muted text-muted-foreground hover:text-foreground"><Plus size={15} /></button>
                                                 <input type="text" inputMode="decimal" aria-label="الكمية" value={withCommasDecimal(p.qty)} onChange={(e) => updateProduct(i, "qty", decimalsOnly(e.target.value))}
@@ -574,13 +574,13 @@ export default function SaleForm({
                                         </div>
                                         {/* price */}
                                         <div className="text-center">
-                                            <span className="@min-[52rem]:hidden block text-[11px] text-muted-foreground mb-1">السعر</span>
+                                            <span className="@min-[52rem]:hidden block text-xs text-muted-foreground mb-1">السعر</span>
                                             {p.inventory_id ? <span className="h-10 flex items-center justify-center font-bold text-foreground">{fmt(price)}</span>
                                                 : <input type="text" inputMode="decimal" aria-label="السعر" value={withCommasDecimal(p.price)} onChange={(e) => updateProduct(i, "price", decimalsOnly(e.target.value))} placeholder="0" className="input-field w-full h-10 text-center" />}
                                         </div>
                                         {/* line total */}
                                         <div className="hidden @min-[34rem]:block text-center">
-                                            <span className="@min-[52rem]:hidden block text-[11px] text-muted-foreground mb-1">المجموع</span>
+                                            <span className="@min-[52rem]:hidden block text-xs text-muted-foreground mb-1">المجموع</span>
                                             <span className="h-10 flex items-center justify-center font-black text-foreground">{fmt(qty * price)}</span>
                                         </div>
                                         <div className="hidden @min-[52rem]:flex justify-center">{del}</div>
@@ -651,7 +651,7 @@ export default function SaleForm({
             {/* Phones: the net and the save button stay at the bottom of the screen */}
             <div className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-border bg-background/95 backdrop-blur-xl p-3 flex items-center gap-3">
                 <div className="shrink-0">
-                    <p className="text-[11px] text-muted-foreground">الصافي</p>
+                    <p className="text-xs text-muted-foreground">الصافي</p>
                     <p className="text-lg font-black text-emerald-400 leading-tight">{netShown}</p>
                 </div>
                 <button onClick={handleSave} disabled={loading || products.length === 0} className="flex-1 h-12 rounded-xl bg-emerald-600 text-white font-bold flex items-center justify-center gap-2 disabled:opacity-50">

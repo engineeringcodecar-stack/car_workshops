@@ -272,7 +272,7 @@ function Card({ label, value, sub, icon, tone }: { label: string; value: string;
                 <span className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 ${tone}`}>{icon}</span>
             </div>
             <div className="text-lg md:text-2xl font-black" dir="ltr" style={{ textAlign: "right" }}>{value}</div>
-            {sub && <div className="text-[11px] text-muted-foreground mt-1">{sub}</div>}
+            {sub && <div className="text-xs text-muted-foreground mt-1">{sub}</div>}
         </div>
     );
 }
@@ -520,7 +520,7 @@ function ReceivedReviewModal({ contract, rows, onClose, onChanged }: {
                                             <td className="p-3">{fmtDate(r.created_at)}</td>
                                             <td className="p-3">
                                                 <div className="font-bold">{r.order_type === "sale" ? "بيع مواد" : `${v?.make || ""} ${v?.model || ""}`.trim()}{v?.plate_number ? ` · ${v.plate_number}` : ""}</div>
-                                                <div className="text-[11px] text-muted-foreground">{r.order_type === "sale" ? (r.sale_customer || "") : (one(v?.clients)?.name || "")}</div>
+                                                <div className="text-xs text-muted-foreground">{r.order_type === "sale" ? (r.sale_customer || "") : (one(v?.clients)?.name || "")}</div>
                                             </td>
                                             <td className="p-3">{fmtMoney(m.net)}</td>
                                             <td className="p-3 font-bold text-emerald-400">{fmtMoney(m.received)}</td>

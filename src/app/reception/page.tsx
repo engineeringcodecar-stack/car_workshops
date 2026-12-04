@@ -493,24 +493,25 @@ function ReceptionContainer() {
     // 44px touch target on phones (Apple's minimum) and shrink to the compact icon size
     // from md up, where they sit in a table cell.
     const renderActions = (o: any, isSale: boolean) => {
-        const btn = "p-2.5 md:p-2 min-w-11 min-h-11 md:min-w-0 md:min-h-0 flex items-center justify-center rounded-xl border transition-all";
+        // One quiet style for every action; colour only on hover (delete turns red), and on phones each says what it does.
+        const btn = "flex-1 md:flex-none px-1 py-2 md:p-2 min-h-14 md:min-h-0 flex flex-col md:flex-row items-center justify-center gap-1 md:gap-1.5 rounded-xl border text-xs font-bold transition-colors bg-muted/30 text-muted-foreground border-border hover:text-foreground hover:bg-muted";
         return (
             <>
                 {!isSale && (
                     <>
                         <button
                             onClick={() => { setPreviewReportId(o.id); setPreviewMode('full'); }}
-                            className={`${btn} bg-blue-600/10 text-blue-400 border-blue-500/20 hover:bg-blue-600 hover:text-white`}
+                            className={btn}
                             title="معاينة وطباعة شاملة"
                         >
-                            <Printer size={16} />
+                            <Printer size={16} /><span className="md:hidden">طباعة</span>
                         </button>
                         <button
                             onClick={() => { setPreviewReportId(o.id); setPreviewMode('short'); }}
-                            className={`${btn} bg-amber-600/10 text-amber-400 border-amber-500/20 hover:bg-amber-600 hover:text-white`}
+                            className={btn}
                             title="معاينة وطباعة مختصرة للفني"
                         >
-                            <FileText size={16} />
+                            <FileText size={16} /><span className="md:hidden">الفني</span>
                         </button>
                     </>
                 )}
@@ -520,28 +521,28 @@ function ReceptionContainer() {
                         if (o.branch_id) setSelectedBranchId(o.branch_id);
                         router.push(`/reception?edit=${o.id}`);
                     }}
-                    className={`${btn} ms-3 bg-sky-600/10 text-sky-400 border-sky-500/20 hover:bg-sky-600 hover:text-white`}
+                    className={btn}
                     title="تعديل أمر العمل"
                 >
-                    <Edit2 size={16} />
+                    <Edit2 size={16} /><span className="md:hidden">تعديل</span>
                 </button>
                 {o.status === 'تم الانتهاء' && (
                     <button
                         onClick={() => handleReopenOrder(o.id, o.report_number)}
-                        className={`${btn} bg-amber-500/10 text-amber-400 border-amber-500/20 hover:bg-amber-500 hover:text-white`}
+                        className={btn}
                         title="إرجاع السيارة للعمل"
                     >
-                        <RefreshCcw size={16} />
+                        <RefreshCcw size={16} /><span className="md:hidden">إرجاع</span>
                     </button>
                 )}
                 {/* Delete stands apart from «تعديل» (they used to sit side by side in the same red). */}
-                <span className="w-px h-7 bg-border mx-2 self-center shrink-0" aria-hidden="true" />
+                <span className="hidden md:block w-px h-7 bg-border mx-1 self-center shrink-0" aria-hidden="true" />
                 <button
                     onClick={() => handleDeleteOrder(o.id, o.report_number)}
-                    className={`${btn} bg-rose-600/10 text-rose-400 border-rose-500/20 hover:bg-rose-600 hover:text-white`}
+                    className={`${btn} text-rose-400/80 hover:text-white hover:bg-rose-600 hover:border-rose-600`}
                     title="حذف أمر العمل"
                 >
-                    <Trash2 size={16} />
+                    <Trash2 size={16} /><span className="md:hidden">حذف</span>
                 </button>
             </>
         );
@@ -665,9 +666,8 @@ function ReceptionContainer() {
                         <p className="text-muted-foreground text-xs md:text-sm mt-1">{listInParts ? "بيع قطع الغيار للزبائن، والقطع غير الموجودة تتحول إلى طلبات قطع الغيار" : "إدارة كروت فحص المركبات وتسجيل دخول السيارات للورشة"}</p>
                     </div>
 
-                    {/* Phones: each action gets its own full-width row — wrapping left the
-                        three buttons ragged and hard to hit. From sm up they sit inline. */}
-                    <div className="flex flex-col sm:flex-row sm:flex-wrap gap-3 sm:items-center">
+                    {/* Phones: the new order on its own row, the other two side by side below it. From sm up they sit inline. */}
+                    <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2.5 sm:gap-3 sm:items-center">
                         {/* Branch Selector on Dashboard */}
                         {branches.length > 1 && (employeeRole === 'Owner' || employeeRole === 'Admin') && (
                             <select
@@ -682,7 +682,7 @@ function ReceptionContainer() {
                                     try { localStorage.setItem("receptionBranchId", id); } catch {}
                                     setPage(1);
                                 }}
-                                className="w-full sm:w-auto bg-card border border-border rounded-xl px-4 py-3 sm:py-2.5 text-sm text-foreground focus:outline-none focus:border-rose-500/50 cursor-pointer"
+                                className="col-span-2 w-full sm:w-auto bg-card border border-border rounded-xl px-4 py-3 sm:py-2.5 text-sm text-foreground focus:outline-none focus:border-rose-500/50 cursor-pointer"
                             >
                                 <option value="">كل الفروع</option>
                                 {branches.map(b => (
@@ -692,20 +692,20 @@ function ReceptionContainer() {
                         )}
                         <button
                             onClick={() => { rememberScroll(); setWizardSaleMode(false); setIsWizardOpen(true); }}
-                            className="w-full sm:w-auto justify-center px-6 py-3.5 sm:py-3 bg-rose-600 hover:bg-rose-500 text-white font-bold rounded-2xl shadow-lg shadow-rose-500/20 transition-all flex items-center gap-2 text-sm"
+                            className={`${listInParts ? "" : "col-span-2"} w-full sm:w-auto justify-center px-6 py-3.5 sm:py-3 bg-rose-600 hover:bg-rose-500 text-white font-bold rounded-2xl shadow-lg shadow-rose-500/20 transition-all flex items-center gap-2 text-sm`}
                         >
                             {listInParts ? <><ShoppingCart size={18} /> بيع جديد</> : <><UserPlus size={18} /> أمر عمل جديد</>}
                         </button>
                         {!listInParts && <>
                         <button
                             onClick={() => { rememberScroll(); setWizardSaleMode(true); setIsWizardOpen(true); }}
-                            className="w-full sm:w-auto justify-center px-6 py-3.5 sm:py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-2xl shadow-lg shadow-emerald-500/20 transition-all flex items-center gap-2 text-sm"
+                            className="w-full sm:w-auto justify-center px-5 py-3 bg-emerald-600/10 hover:bg-emerald-600 text-emerald-400 hover:text-white border border-emerald-500/30 font-bold rounded-2xl transition-all flex items-center gap-2 text-sm"
                         >
                             <ShoppingCart size={18} /> بيع منتج
                         </button>
                         <button
                             onClick={() => { rememberScroll(); setInspectionMode(true); setIsWizardOpen(true); }}
-                            className="w-full sm:w-auto justify-center px-6 py-3.5 sm:py-3 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-2xl shadow-lg shadow-blue-500/20 transition-all flex items-center gap-2 text-sm"
+                            className="w-full sm:w-auto justify-center px-5 py-3 bg-card hover:bg-muted text-foreground border border-border font-bold rounded-2xl transition-all flex items-center gap-2 text-sm"
                         >
                             <ClipboardList size={18} /> فحص شامل
                         </button>
@@ -759,7 +759,7 @@ function ReceptionContainer() {
                                                     <span className="inline-flex items-center gap-2 whitespace-nowrap">
                                                         #{o.report_number}
                                                         {v.isSale && (
-                                                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">بيع منتج</span>
+                                                            <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">بيع منتج</span>
                                                         )}
                                                     </span>
                                                 </td>
@@ -799,13 +799,13 @@ function ReceptionContainer() {
                                                 <div className="flex items-center gap-2 flex-wrap">
                                                     <span className="font-mono font-bold text-rose-400">#{o.report_number}</span>
                                                     {v.isSale && (
-                                                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">بيع منتج</span>
+                                                        <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">بيع منتج</span>
                                                     )}
                                                 </div>
                                                 <p className="font-bold text-foreground mt-1 truncate">{v.name}</p>
                                                 <p className="text-muted-foreground text-xs font-mono mt-0.5" dir="ltr">{v.phone}</p>
                                             </div>
-                                            <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap shrink-0 ${v.statusClass}`}>
+                                            <span className={`px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap shrink-0 ${v.statusClass}`}>
                                                 {v.statusLabel}
                                             </span>
                                         </div>
@@ -818,7 +818,7 @@ function ReceptionContainer() {
                                             <span className="font-mono text-muted-foreground">{v.date}</span>
                                         </div>
 
-                                        <div className="flex flex-wrap gap-2">{renderActions(o, v.isSale)}</div>
+                                        <div className="flex gap-2">{renderActions(o, v.isSale)}</div>
                                     </div>
                                 );
                             })}

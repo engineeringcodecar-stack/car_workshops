@@ -198,7 +198,7 @@ export default function WorkOrdersListPage() {
                         {orders.length === 0 ? "لا يوجد مركبات في الورشة حالياً." : "لا توجد نتائج مطابقة للبحث."}
                     </div>
                 ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-5">
                         {filteredOrders.map(order => {
                             let currentLiveSeconds = (order.elapsed_time || 0) * 60;
                             if (order.status === 'قيد العمل' && order.start_time) {
@@ -220,6 +220,15 @@ export default function WorkOrdersListPage() {
                                 return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${pad(m)}:${pad(sec)}`;
                             };
                             const timeString = fmtHMS(absRemaining);
+                            // Only what the order actually has; whatever is not set yet goes on one quiet line.
+                            const odo = order.odometer_reading ? `${order.odometer_reading.toLocaleString()} ${order.odometer_unit === 'mi' ? 'ميل' : 'كم'}` : '';
+                            const facts = [
+                                { icon: <Shield className="text-rose-400" size={16} />, label: 'المشرف', value: order.selected_services?.[0]?.shiftSupervisor },
+                                { icon: <Wrench className="text-blue-400" size={16} />, label: 'الفني', value: order.selected_services?.[0]?.technicianName },
+                                { icon: <Activity className="text-emerald-400" size={16} />, label: 'الخانة', value: order.bay_number },
+                                { icon: <Gauge className="text-cyan-400" size={16} />, label: 'العداد', value: odo },
+                            ];
+                            const unset = facts.filter(f => !f.value).map(f => f.label);
                             
                             return (
                             <div key={order.id} className="glass-card p-6 rounded-2xl border-border relative group overflow-hidden transition-all hover:border-blue-500/30 flex flex-col justify-between">
@@ -234,7 +243,7 @@ export default function WorkOrdersListPage() {
                                                 {order.status}
                                             </span>
                                             {order.contract_id && (
-                                                <span className="text-[10px] font-bold px-2 py-1 rounded-lg w-max bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                                                <span className="text-xs font-bold px-2 py-1 rounded-lg w-max bg-amber-500/15 text-amber-400 border border-amber-500/30">
                                                     عقد {order.contract?.name || ""}
                                                 </span>
                                             )}
@@ -256,22 +265,16 @@ export default function WorkOrdersListPage() {
                                     </div>
 
                                     <div className="flex flex-col gap-1.5 mb-4 text-sm font-bold text-muted-foreground border-b border-border/50 pb-3">
-                                        <div className="flex items-center gap-2">
-                                            <Shield className="text-rose-400" size={16} /> المشرف: <span className="text-foreground">{order.selected_services?.[0]?.shiftSupervisor || 'غير محدد'}</span>
-                                        </div>
-                                        <div className="flex items-center gap-2">
-                                            <Wrench className="text-blue-400" size={16} /> الفني: <span className="text-foreground">{order.selected_services?.[0]?.technicianName || 'غير محدد'}</span>
-                                        </div>
-                                        <div className="flex items-center gap-2">
-                                            <Activity className="text-emerald-400" size={16} /> رقم الخانة: <span className="text-foreground">{order.bay_number || 'غير محدد'}</span>
-                                        </div>
-                                        <div className="flex items-center gap-2">
-                                            <Gauge className="text-cyan-400" size={16} /> عداد السيارة: <span className="text-foreground">{order.odometer_reading ? `${order.odometer_reading.toLocaleString()} ${order.odometer_unit === 'mi' ? 'ميل' : 'كم'}` : 'غير محدد'}</span>
-                                        </div>
+                                        {facts.filter(f => f.value).map(f => (
+                                            <div key={f.label} className="flex items-center gap-2">
+                                                {f.icon} {f.label}: <span className="text-foreground">{f.value}</span>
+                                            </div>
+                                        ))}
+                                        {unset.length > 0 && <p className="text-xs font-normal text-muted-foreground">لم يُحدد بعد: {unset.join('، ')}</p>}
                                     </div>
 
                                     <div className="space-y-3 mb-6">
-                                        <div className="flex flex-col items-center justify-center p-4 rounded-xl bg-background/50 border border-border">
+                                        {hasEstimate ? <div className="flex flex-col items-center justify-center p-4 rounded-xl bg-background/50 border border-border">
                                             <span className="text-sm text-muted-foreground mb-1">الوقت المتبقي</span>
                                             <div className={`text-4xl font-black font-mono tracking-wider ${isTimerDanger ? 'text-rose-500' : 'text-emerald-500'}`}>
                                                 {order.status === 'قيد العمل' ? (
@@ -280,8 +283,7 @@ export default function WorkOrdersListPage() {
                                                     order.estimated_duration > 0 ? fmtHMS(order.estimated_duration * 60) : '—'
                                                 )}
                                             </div>
-                                            {!hasEstimate && <span className="text-[11px] text-muted-foreground mt-1">لم يُحدد وقت مقدّر لهذا الأمر</span>}
-                                        </div>
+                                        </div> : <p className="text-xs text-muted-foreground">بدون وقت مقدّر للعمل.</p>}
                                         {/* Delay Warning */}
                                         {(order.is_delayed || order.status === 'متأخر' || isTimerDanger) && order.status === 'قيد العمل' && (
                                             <div className="flex justify-center items-center gap-1 text-rose-500 text-sm font-bold bg-rose-500/10 px-3 py-2 rounded-lg">
@@ -291,10 +293,10 @@ export default function WorkOrdersListPage() {
                                     </div>
                                 </div>
                                 <div className="flex gap-3">
-                                    <Link href={`/work-orders/${order.id}`} className="flex-1 flex items-center justify-center gap-2 py-3 bg-muted hover:bg-blue-600 hover:text-white text-muted-foreground transition-colors font-bold rounded-xl text-base border border-transparent hover:border-blue-500 shadow-sm">
+                                    <Link href={`/work-orders/${order.id}`} className="flex-1 flex items-center justify-center gap-2 py-3 bg-muted hover:bg-blue-600 hover:text-white text-foreground transition-colors font-bold rounded-xl text-sm whitespace-nowrap border border-transparent hover:border-blue-500 shadow-sm">
                                         تفاصيل الصيانة <ArrowLeft size={18} />
                                     </Link>
-                                    <Link href={`/reception?edit=${order.id}`} className="px-5 py-3 bg-muted hover:bg-rose-600/10 hover:text-rose-500 text-muted-foreground transition-colors font-bold rounded-xl text-base border border-transparent hover:border-rose-500/30">
+                                    <Link href={`/reception?edit=${order.id}`} className="px-5 py-3 bg-muted hover:bg-rose-600/10 hover:text-rose-500 text-muted-foreground transition-colors font-bold rounded-xl text-sm whitespace-nowrap border border-transparent hover:border-rose-500/30">
                                         تعديل
                                     </Link>
                                 </div>

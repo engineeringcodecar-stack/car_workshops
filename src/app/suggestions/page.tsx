@@ -741,7 +741,7 @@ export default function SuggestionsPage() {
                                                     return (
                                                         <div key={`${item.name}-${idx}`} className="flex flex-wrap items-center gap-2 bg-muted/40 border border-border p-2 rounded-xl w-full">
                                                             {!isStaffCategory && editingItem.serial && (
-                                                                <span className="shrink-0 bg-rose-500/10 text-rose-500 border border-rose-500/20 text-[10px] px-2 py-1 rounded font-bold font-mono">
+                                                                <span className="shrink-0 bg-rose-500/10 text-rose-500 border border-rose-500/20 text-xs px-2 py-1 rounded font-bold font-mono">
                                                                     {editingItem.serial}
                                                                 </span>
                                                             )}
@@ -790,7 +790,7 @@ export default function SuggestionsPage() {
                                                     >
                                                         <div className="flex items-center gap-2 min-w-0 flex-1">
                                                             {item.serial && !isStaffCategory && (
-                                                                <span className="shrink-0 bg-rose-500/10 text-rose-500 border border-rose-500/20 text-[10px] px-1.5 py-0.5 rounded font-bold font-mono">
+                                                                <span className="shrink-0 bg-rose-500/10 text-rose-500 border border-rose-500/20 text-xs px-1.5 py-0.5 rounded font-bold font-mono">
                                                                     {item.serial}
                                                                 </span>
                                                             )}

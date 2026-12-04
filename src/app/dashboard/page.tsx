@@ -577,7 +577,7 @@ function WorkOrderCard({ order }: { order: WorkOrder }) {
         <div className={`p-4 rounded-xl relative overflow-hidden group border transition-all duration-300 flex flex-col justify-between h-full bg-muted hover:bg-muted/80 ${statusColor.split(' ')[0]}`}>
             <div className="mb-3">
                 <div className="flex justify-between items-start mb-2">
-                    <div className={`px-2 py-0.5 rounded text-[10px] font-bold ${statusColor}`}>
+                    <div className={`px-2 py-0.5 rounded text-xs font-bold ${statusColor}`}>
                         {statusLabel}
                     </div>
                     <span className="font-mono text-muted-foreground text-xs">#{order.report_number}</span>
@@ -591,11 +591,11 @@ function WorkOrderCard({ order }: { order: WorkOrder }) {
             <div className="border-t border-border pt-3 mt-auto">
                 <div className="flex justify-between items-center mb-2">
                     <div className="text-right w-1/2">
-                        <p className="text-[10px] text-muted-foreground mb-0.5">المقدر</p>
+                        <p className="text-xs text-muted-foreground mb-0.5">المقدر</p>
                         <p className="text-foreground font-mono font-bold text-sm">{order.estimated_duration || 0}m</p>
                     </div>
                     <div className="text-left w-1/2">
-                        <p className="text-[10px] text-muted-foreground mb-0.5">الحي</p>
+                        <p className="text-xs text-muted-foreground mb-0.5">الحي</p>
                         <p className={`font-mono font-bold text-sm ${isOverdue ? 'text-rose-500 animate-pulse' : 'text-blue-400'}`}>
                             {liveMinutes}m
                         </p>

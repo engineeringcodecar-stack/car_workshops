@@ -1257,20 +1257,20 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                                 onClick={() => setIsAddModalOpen(true)}
                                 className="bg-rose-600 hover:bg-rose-500 text-white px-5 py-2.5 rounded-xl text-sm font-bold transition-colors flex items-center gap-2"
                             >
-                                <Plus size={18} /> <span className="hidden sm:inline">إضافة عميل</span>
+                                <Plus size={18} /> إضافة عميل
                             </button>
                         )}
                         <button 
                             onClick={exportExcel}
-                            className="bg-emerald-600 hover:bg-emerald-500 text-white px-5 py-2.5 rounded-xl text-sm font-bold transition-colors flex items-center gap-2"
+                            className="bg-card hover:bg-muted text-foreground border border-border px-4 py-2.5 rounded-xl text-sm font-bold transition-colors flex items-center gap-2"
                         >
-                            <Download size={18} /> <span className="hidden sm:inline">تصدير الفواتير</span>
+                            <Download size={18} /> تصدير الفواتير
                         </button>
                         <button
                             onClick={exportTireReport}
-                            className="bg-amber-600 hover:bg-amber-500 text-white px-5 py-2.5 rounded-xl text-sm font-bold transition-colors flex items-center gap-2"
+                            className="bg-card hover:bg-muted text-foreground border border-border px-4 py-2.5 rounded-xl text-sm font-bold transition-colors flex items-center gap-2"
                         >
-                            <Download size={18} /> <span className="hidden sm:inline">تقرير الإطارات</span>
+                            <Download size={18} /> تقرير الإطارات
                         </button>
                     </div>
                 </div>
@@ -1407,10 +1407,10 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                                                             <div className="flex items-center gap-2">
                                                                 <Car size={14} className="text-blue-500" />
                                                                 <span>{v.make} {v.model}</span>
-                                                                <span className="text-[10px] text-muted-foreground font-mono px-1.5 py-0.5 bg-muted rounded">{v.plate_number}</span>
+                                                                <span className="text-xs text-muted-foreground font-mono px-1.5 py-0.5 bg-muted rounded">{v.plate_number}</span>
                                                             </div>
                                                             {false && v.booklet_serial && (
-                                                                <span className="text-[10px] font-bold text-rose-400 bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/20 w-full text-center font-mono">
+                                                                <span className="text-xs font-bold text-rose-400 bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/20 w-full text-center font-mono">
                                                                     دفتر: {v.booklet_serial}
                                                                 </span>
                                                             )}
@@ -1423,7 +1423,7 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                                         </td>
                                         <td className="p-4 align-top">
                                             <div className="flex flex-col gap-2">
-                                                <span className={`inline-flex w-fit px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                                                <span className={`inline-flex w-fit px-2.5 py-1 rounded-full text-xs font-bold border ${
                                                     client.latestStatus === "تم الانتهاء" ? "bg-emerald-500/10 text-emerald-500 border-emerald-500/20" :
                                                     client.latestStatus === "في انتظار المحاسبة" ? "bg-indigo-500/10 text-indigo-500 border-indigo-500/20" :
                                                     client.latestStatus === "قيد العمل" ? "bg-amber-500/10 text-amber-500 border-amber-500/20" :
@@ -1432,7 +1432,7 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                                                     {client.latestStatus}
                                                 </span>
                                                 {client.driverRoute && (
-                                                    <span className="inline-flex w-fit items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border bg-sky-500/10 text-sky-500 border-sky-500/20">
+                                                    <span className="inline-flex w-fit items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border bg-sky-500/10 text-sky-500 border-sky-500/20">
                                                         <MapPin size={11} /> خط: {client.driverRoute}
                                                     </span>
                                                 )}
@@ -1478,7 +1478,7 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                                             </span>
                                         </div>
                                     </div>
-                                    <span className={`inline-flex shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                                    <span className={`inline-flex shrink-0 px-2.5 py-1 rounded-full text-xs font-bold border ${
                                         client.latestStatus === "تم الانتهاء" ? "bg-emerald-500/10 text-emerald-500 border-emerald-500/20" :
                                         client.latestStatus === "في انتظار المحاسبة" ? "bg-indigo-500/10 text-indigo-500 border-indigo-500/20" :
                                         client.latestStatus === "قيد العمل" ? "bg-amber-500/10 text-amber-500 border-amber-500/20" :
@@ -1494,14 +1494,14 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                                             <div key={i} className="flex items-center gap-2 px-2.5 py-1 bg-background border border-border rounded-lg text-xs font-medium">
                                                 <Car size={13} className="text-blue-500 shrink-0" />
                                                 <span>{v.make} {v.model}</span>
-                                                <span className="text-[10px] text-muted-foreground font-mono px-1.5 py-0.5 bg-muted rounded">{v.plate_number}</span>
+                                                <span className="text-xs text-muted-foreground font-mono px-1.5 py-0.5 bg-muted rounded">{v.plate_number}</span>
                                             </div>
                                         ))}
                                     </div>
                                 )}
 
                                 {client.driverRoute && (
-                                    <span className="inline-flex items-center gap-1 mt-3 px-2.5 py-1 rounded-full text-[11px] font-bold border bg-sky-500/10 text-sky-500 border-sky-500/20">
+                                    <span className="inline-flex items-center gap-1 mt-3 px-2.5 py-1 rounded-full text-xs font-bold border bg-sky-500/10 text-sky-500 border-sky-500/20">
                                         <MapPin size={11} /> خط: {client.driverRoute}
                                     </span>
                                 )}
@@ -1594,7 +1594,7 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                                         return (
                                     <>
                                     <div className="border-t border-border/40 my-2 pt-2">
-                                        <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block px-2 mb-2">تاريخ الزيارات ({visits.length})</span>
+                                        <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider block px-2 mb-2">تاريخ الزيارات ({visits.length})</span>
                                         {branchNames.length > 1 && (
                                             <select value={profileBranchFilter} onChange={e => setProfileBranchFilter(e.target.value)}
                                                 className="w-full bg-background border border-border rounded-lg px-2 py-1.5 text-xs mb-2 focus:outline-none focus:border-rose-500/50">
@@ -1629,7 +1629,7 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                                                 >
                                                     <div className="flex justify-between items-center w-full">
                                                         <span className="font-mono">فاتورة #{r.report_number}</span>
-                                                         <span className={`text-[9px] px-1.5 py-0.5 rounded whitespace-nowrap ${
+                                                         <span className={`text-xs px-1.5 py-0.5 rounded whitespace-nowrap ${
                                                             isSelected 
                                                                 ? "bg-white/20 text-white" 
                                                                 : r.status === "completed" || r.status === "تم الانتهاء" 
@@ -1641,7 +1641,7 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                                                                 : r.status === "قيد العمل" ? "قيد العمل" : "انتظار"}
                                                         </span>
                                                     </div>
-                                                    <div className="flex justify-between items-center text-[10px] opacity-80 mt-1 font-normal">
+                                                    <div className="flex justify-between items-center text-xs opacity-80 mt-1 font-normal">
                                                         <span>{r.vehicle?.make} {r.vehicle?.model}</span>
                                                         <span>{r.branches?.name ? `${r.branches.name} • ` : ""}{dateStr}</span>
                                                     </div>
@@ -1701,15 +1701,15 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                                             ) : (
                                                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                                                     <div className="bg-muted/20 border border-border/40 p-3 rounded-xl">
-                                                        <p className="text-[10px] text-muted-foreground mb-1">الاسم الكامل</p>
+                                                        <p className="text-xs text-muted-foreground mb-1">الاسم الكامل</p>
                                                         <p className="font-bold text-xs">{selectedProfile.name}</p>
                                                     </div>
                                                     <div className="bg-muted/20 border border-border/40 p-3 rounded-xl">
-                                                        <p className="text-[10px] text-muted-foreground mb-1">رقم الهاتف</p>
+                                                        <p className="text-xs text-muted-foreground mb-1">رقم الهاتف</p>
                                                         <p className="font-bold text-xs" dir="ltr">{selectedProfile.phone}</p>
                                                     </div>
                                                     <div className="bg-muted/20 border border-border/40 p-3 rounded-xl">
-                                                        <p className="text-[10px] text-muted-foreground mb-1">البريد الإلكتروني</p>
+                                                        <p className="text-xs text-muted-foreground mb-1">البريد الإلكتروني</p>
                                                         <p className="font-bold text-xs">{selectedProfile.email || "—"}</p>
                                                     </div>
                                                     {(() => {
@@ -1720,7 +1720,7 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                                                         }).find(Boolean) || selectedProfile.driverRoute;
                                                         return route ? (
                                                             <div className="bg-sky-500/5 border border-sky-500/20 p-3 rounded-xl">
-                                                                <p className="text-[10px] text-muted-foreground mb-1 flex items-center gap-1"><MapPin size={11} className="text-sky-500" /> خط السائق (فرع الكراج)</p>
+                                                                <p className="text-xs text-muted-foreground mb-1 flex items-center gap-1"><MapPin size={11} className="text-sky-500" /> خط السائق (فرع الكراج)</p>
                                                                 <p className="font-bold text-xs text-sky-500">{route}</p>
                                                             </div>
                                                         ) : null;
@@ -1738,19 +1738,19 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                                             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                                                 <div className="bg-gradient-to-br from-rose-500/5 to-rose-600/5 border border-rose-500/10 p-4 rounded-2xl flex flex-col justify-center items-center text-center">
                                                     <Car className="text-rose-400 mb-1.5" size={22} />
-                                                    <span className="text-[11px] text-muted-foreground font-medium">المركبات المسجلة</span>
+                                                    <span className="text-xs text-muted-foreground font-medium">المركبات المسجلة</span>
                                                     <span className="text-base font-black mt-1">{carsCount(selectedProfile.vehicles.length)}</span>
                                                 </div>
                                                 <div className="bg-gradient-to-br from-blue-500/5 to-blue-600/5 border border-blue-500/10 p-4 rounded-2xl flex flex-col justify-center items-center text-center">
                                                     <Wrench className="text-blue-400 mb-1.5" size={22} />
-                                                    <span className="text-[11px] text-muted-foreground font-medium">عدد زيارات الصيانة</span>
+                                                    <span className="text-xs text-muted-foreground font-medium">عدد زيارات الصيانة</span>
                                                     <span className="text-base font-black mt-1">{selectedProfile.allReports.length} زيارة</span>
                                                 </div>
                                                 <div className="bg-gradient-to-br from-emerald-500/5 to-emerald-600/5 border border-emerald-500/10 p-4 rounded-2xl flex flex-col justify-center items-center text-center">
                                                     <Download className="text-emerald-400 mb-1.5" size={22} />
-                                                    <span className="text-[11px] text-muted-foreground font-medium">إجمالي المبالغ المدفوعة</span>
+                                                    <span className="text-xs text-muted-foreground font-medium">إجمالي المبالغ المدفوعة</span>
                                                     <span className="text-base font-black mt-1 text-emerald-400 font-mono" dir="ltr">
-                                                        {selectedProfile.allReports.reduce((acc, r) => acc + paidOf(r), 0).toLocaleString()} <span className="text-[10px] font-sans">د.ع</span>
+                                                        {selectedProfile.allReports.reduce((acc, r) => acc + paidOf(r), 0).toLocaleString()} <span className="text-xs font-sans">د.ع</span>
                                                     </span>
                                                 </div>
                                                 {(() => {
@@ -1763,7 +1763,7 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                                                     return (
                                                         <div className="bg-gradient-to-br from-amber-500/5 to-amber-600/5 border border-amber-500/10 p-4 rounded-2xl flex flex-col justify-center items-center text-center">
                                                             <Droplets className="text-amber-400 mb-1.5" size={22} />
-                                                            <span className="text-[11px] text-muted-foreground font-medium">تبديل الزيت القادم</span>
+                                                            <span className="text-xs text-muted-foreground font-medium">تبديل الزيت القادم</span>
                                                             <span className="text-base font-black mt-1 font-mono">{nextOil ? <><span dir="ltr">{nextOil.toLocaleString()}</span> كم</> : "—"}</span>
                                                         </div>
                                                     );
@@ -1788,9 +1788,9 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                                                                 <Car size={20}/>
                                                             </div>
                                                             <div className="flex-1 min-w-0">
-                                                                <h4 className="font-bold text-sm truncate">{v.make} {v.model} <span className="text-[10px] text-muted-foreground">({v.engine_size || "—"})</span></h4>
+                                                                <h4 className="font-bold text-sm truncate">{v.make} {v.model} <span className="text-xs text-muted-foreground">({v.engine_size || "—"})</span></h4>
                                                                 <div className="flex flex-wrap items-center gap-2 mt-1">
-                                                                    <span className="text-[11px] font-mono text-muted-foreground">اللوحة: <span className="bg-muted px-1.5 py-0.5 rounded text-foreground font-sans">{v.plate_number || "—"}</span></span>
+                                                                    <span className="text-xs font-mono text-muted-foreground">اللوحة: <span className="bg-muted px-1.5 py-0.5 rounded text-foreground font-sans">{v.plate_number || "—"}</span></span>
                                                                 </div>
                                                                 {(() => {
                                                                     // لون المحرك عند الاستلام (مسجَّل مرة واحدة لهذه المركبة) — شريحة واضحة على سطر خاص
@@ -1807,7 +1807,7 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                                                                             ? 'text-slate-300 bg-slate-500/15 border-slate-500/30'
                                                                             : 'text-amber-500 bg-amber-500/10 border-amber-500/20';
                                                                     return (
-                                                                        <div className={`mt-2 inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-lg border ${tone}`}>
+                                                                        <div className={`mt-2 inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-lg border ${tone}`}>
                                                                             <Droplets size={12} className="shrink-0" />
                                                                             <span className="font-medium opacity-70">لون المحرك عند الاستلام:</span> {engColor}
                                                                         </div>
@@ -1864,7 +1864,7 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                                                                 className="bg-blue-500/5 border border-blue-500/20 hover:bg-blue-500 hover:text-white text-blue-400 p-3.5 rounded-2xl flex items-center justify-between gap-2 transition-colors text-right">
                                                                 <div>
                                                                     <div className="font-bold text-sm">فحص شامل — فاتورة #{r.report_number}</div>
-                                                                    <div className="text-[11px] opacity-80">{r.branches?.name || ""} • {new Date(r.created_at).toLocaleDateString("en-GB")}</div>
+                                                                    <div className="text-xs opacity-80">{r.branches?.name || ""} • {new Date(r.created_at).toLocaleDateString("en-GB")}</div>
                                                                 </div>
                                                                 <FileText size={18} className="shrink-0" />
                                                             </button>
@@ -2060,7 +2060,7 @@ function VisitDetailsView({ report, isOwnerOrAdmin, onDeleteReport, onReopenRepo
                 <div>
                     <div className="flex items-center gap-2 mb-1">
                         <span className="font-mono text-xs bg-muted px-2.5 py-1 rounded-lg font-bold border border-border">زيارة #{report.report_number}</span>
-                        <span className="text-[11px] text-muted-foreground">{formattedDate} ({formattedTime})</span>
+                        <span className="text-xs text-muted-foreground">{formattedDate} ({formattedTime})</span>
                         <span className={`text-xs px-2 py-0.5 rounded-full border whitespace-nowrap ${
                             report.status === "completed" || report.status === "تم الانتهاء"
                                 ? (isAccounted(report)
@@ -2084,7 +2084,7 @@ function VisitDetailsView({ report, isOwnerOrAdmin, onDeleteReport, onReopenRepo
 
                 <div className="flex flex-wrap items-center justify-end gap-2">
                     <p className="h-9 flex items-center text-sm font-bold text-emerald-500 bg-emerald-500/10 px-3 rounded-lg border border-emerald-500/20" dir="ltr">
-                        {report.total_price ? report.total_price.toLocaleString() : 0} <span className="text-[10px] mr-1">د.ع</span>
+                        {report.total_price ? report.total_price.toLocaleString() : 0} <span className="text-xs mr-1">د.ع</span>
                     </p>
                     {(report.status === "completed" || report.status === "تم الانتهاء") && (
                         <button onClick={() => onReopenReport(report.id, report.report_number)} className="h-9 px-3 flex items-center gap-1.5 bg-amber-500/10 hover:bg-amber-500 hover:text-white rounded-lg text-amber-500 font-bold text-xs transition-colors border border-amber-500/30" title="إرجاع السيارة للعمل">
@@ -2114,12 +2114,12 @@ function VisitDetailsView({ report, isOwnerOrAdmin, onDeleteReport, onReopenRepo
             <div className="grid grid-cols-2 gap-4">
                 <div className="bg-muted/20 p-3.5 rounded-2xl border border-border/40 flex flex-col justify-center items-center text-center">
                     <Gauge className="text-rose-400 mb-1" size={18} />
-                    <span className="text-[10px] text-muted-foreground font-medium">قراءة العداد</span>
+                    <span className="text-xs text-muted-foreground font-medium">قراءة العداد</span>
                     <span className="text-xs font-bold text-foreground mt-1 font-mono">{report.odometer_reading ? report.odometer_reading.toLocaleString() : "—"} كم</span>
                 </div>
                 <div className="bg-muted/20 p-3.5 rounded-2xl border border-border/40 flex flex-col justify-center items-center text-center">
                     <MapPin className="text-blue-400 mb-1" size={18} />
-                    <span className="text-[10px] text-muted-foreground font-medium">الفرع</span>
+                    <span className="text-xs text-muted-foreground font-medium">الفرع</span>
                     <span className="text-xs font-bold text-foreground mt-1">{report.branches?.name || "فرع رئيسي"}</span>
                 </div>
             </div>
@@ -2144,7 +2144,7 @@ function VisitDetailsView({ report, isOwnerOrAdmin, onDeleteReport, onReopenRepo
                                         {items.map((it) => {
                                             const d = ci.items[it.key];
                                             return (
-                                                <div key={it.key} className="flex items-center gap-2 text-[11px]">
+                                                <div key={it.key} className="flex items-center gap-2 text-xs">
                                                     <span className="flex-1 font-medium">{it.label}</span>
                                                     {d.status && <span className={`px-2 py-0.5 rounded font-bold ${badge(d.status)}`}>{d.status}</span>}
                                                     {d.note && <span className="text-muted-foreground">— {d.note}</span>}
@@ -2177,7 +2177,7 @@ function VisitDetailsView({ report, isOwnerOrAdmin, onDeleteReport, onReopenRepo
                     </h5>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         {replacedItems.map((item, idx) => (
-                            <div key={idx} className="flex items-start gap-2 text-[11px] font-semibold text-foreground bg-muted/10 border border-border/20 p-2.5 rounded-xl">
+                            <div key={idx} className="flex items-start gap-2 text-xs font-semibold text-foreground bg-muted/10 border border-border/20 p-2.5 rounded-xl">
                                 <span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-500 mt-1.5 shrink-0" />
                                 <span>{item}</span>
                             </div>
@@ -2195,7 +2195,7 @@ function VisitDetailsView({ report, isOwnerOrAdmin, onDeleteReport, onReopenRepo
                     </h5>
                     <div className="flex flex-wrap gap-2">
                         {activeFreeServices.map((fs, idx) => (
-                            <span key={idx} className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-1 rounded-xl">
+                            <span key={idx} className="inline-flex items-center gap-1 text-xs font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-1 rounded-xl">
                                 ✓ {fs}
                             </span>
                         ))}
@@ -2212,7 +2212,7 @@ function VisitDetailsView({ report, isOwnerOrAdmin, onDeleteReport, onReopenRepo
                     </h5>
                     <div className="flex flex-wrap gap-2">
                         {inspectedItems.map((item, idx) => (
-                            <span key={idx} className="text-[10px] font-medium text-muted-foreground bg-muted/20 border border-border/30 px-2 py-1.5 rounded-xl">
+                            <span key={idx} className="text-xs font-medium text-muted-foreground bg-muted/20 border border-border/30 px-2 py-1.5 rounded-xl">
                                 {item}
                             </span>
                         ))}
@@ -2222,7 +2222,7 @@ function VisitDetailsView({ report, isOwnerOrAdmin, onDeleteReport, onReopenRepo
 
             {/* Visit footer (Staff info) */}
             {(report.receptionist?.name || servicePayload?.shiftSupervisor || servicePayload?.technicianName) && (
-                <div className="flex flex-wrap justify-between items-center gap-2 text-[10px] text-muted-foreground bg-muted/10 p-2.5 rounded-xl border border-border/20">
+                <div className="flex flex-wrap justify-between items-center gap-2 text-xs text-muted-foreground bg-muted/10 p-2.5 rounded-xl border border-border/20">
                     {report.receptionist?.name && (
                         <span>موظف الاستقبال: <strong className="text-foreground">{report.receptionist.name}</strong></span>
                     )}

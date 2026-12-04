@@ -21,7 +21,7 @@ export default function ContractBanner({
             <Landmark size={20} className="shrink-0" />
             <div>
                 <div className="font-bold text-sm">{label} على عقد {name || "حكومي"} (آجل)</div>
-                <div className="text-[11px] text-amber-400/80">تُسجَّل على حساب العقد وتظهر في تبويب العقود الحكومية.</div>
+                <div className="text-xs text-amber-400/80">تُسجَّل على حساب العقد وتظهر في تبويب العقود الحكومية.</div>
             </div>
         </div>
     );

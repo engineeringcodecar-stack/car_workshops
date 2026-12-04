@@ -159,7 +159,7 @@ export default function AssistantWidget() {
                             </div>
                             <div className="leading-tight">
                                 <p className="text-sm font-bold text-foreground">المساعد الذكي</p>
-                                <p className="text-[11px] text-muted-foreground">اسأل أو صدّر تقرير — بالكتابة أو الصوت</p>
+                                <p className="text-xs text-muted-foreground">اسأل أو صدّر تقرير — بالكتابة أو الصوت</p>
                             </div>
                         </div>
                         <button

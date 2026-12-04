@@ -48,7 +48,7 @@
         --secondary: 0 0% 12%;       /* Dark Charcoal */
         --secondary-foreground: 0 0% 98%;
         --muted: 0 0% 12%;
-        --muted-foreground: 0 0% 65%;
+        --muted-foreground: 0 0% 72%;
         --accent: 343 80% 50%;
         --accent-foreground: 0 0% 98%;
         --destructive: 0 84.2% 60.2%;
@@ -410,6 +410,14 @@
     border: 1px solid rgba(225, 29, 72, 0.1);
     color: #0f172a;
     box-shadow: inset 0 1px 3px rgba(0,0,0,0.05);
+}
+
+/* A field given a fixed height (h-8, h-10, h-14...) centres its text inside that height: the
+   default 0.875rem top and bottom padding left a select's text cut off in a 40px box. */
+input.input-field[class*=" h-"],
+select.input-field[class*=" h-"] {
+    padding-top: 0;
+    padding-bottom: 0;
 }
 
 .input-field::placeholder {

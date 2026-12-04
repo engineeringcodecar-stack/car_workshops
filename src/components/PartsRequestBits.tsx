@@ -39,7 +39,7 @@ export function StepBar({ status }: { status: string }) {
                 const lit = at >= i + 1;
                 return <div key={l} className="flex-1 min-w-0">
                     <div className={`h-1.5 rounded-full ${lit ? "bg-emerald-500" : "bg-muted"}`} />
-                    <p className={`text-[10px] mt-1 text-center ${lit ? "text-emerald-400" : "text-muted-foreground"}`}>{l}</p>
+                    <p className={`text-xs mt-1 text-center ${lit ? "text-emerald-400" : "text-muted-foreground"}`}>{l}</p>
                 </div>;
             })}
         </div>

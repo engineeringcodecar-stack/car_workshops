@@ -53,7 +53,7 @@ export function stockHits(items: StockItem[], text: string, limit = 6): StockIte
 /** Under a material typed by hand (not linked to the stock): it is billed but not deducted. */
 export function OutOfStockTag({ entry, field }: { entry: Entry; field: string }) {
     if (!(entry.details[field] || "").trim() || entry.stock?.[field]) return null;
-    return <span className="block mt-0.5 text-[10px] font-bold text-amber-400">خارج المخزن — لا يُخصم</span>;
+    return <span className="block mt-0.5 text-xs font-bold text-amber-400">خارج المخزن — لا يُخصم</span>;
 }
 
 const packKey = (field: string) => field.startsWith("prod_") ? field.replace("prod_", "pack_") : "pack";
@@ -107,14 +107,14 @@ export function withPackField<F extends { key: string; label: string; listId?: s
 export function StockHitList({ hits, onPick }: { hits: StockItem[]; onPick: (item: StockItem) => void }) {
     if (!hits.length) return null;
     return <>
-        <div className="px-3 pt-2 pb-1 text-[10px] font-bold text-emerald-400">من مخزن الفرع</div>
+        <div className="px-3 pt-2 pb-1 text-xs font-bold text-emerald-400">من مخزن الفرع</div>
         {hits.map(it => (
             <button key={it.id} type="button" className="suggestion-item" onMouseDown={() => onPick(it)}
                 title={inStock(it) ? undefined : "لا يوجد رصيد: تُضاف ويصبح رصيدها بالسالب"}>
                 <span className="font-bold truncate text-right flex-1">{it.name}</span>
                 <div className="flex items-center gap-1.5 shrink-0" dir="ltr">
                     {inStock(it) ? <span className="suggestion-price">{formatInventoryStock(it)}</span>
-                        : <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-400" dir="rtl">نافد{Number(it.quantity) < 0 ? ` (${formatInventoryStock(it)})` : ""}</span>}
+                        : <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-bold text-amber-400" dir="rtl">نافد{Number(it.quantity) < 0 ? ` (${formatInventoryStock(it)})` : ""}</span>}
                     {(it.murabba_id || it.item_code) && <span className="suggestion-serial">{it.murabba_id || it.item_code}</span>}
                 </div>
             </button>

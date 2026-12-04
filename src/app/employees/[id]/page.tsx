@@ -316,9 +316,9 @@ export default function EmployeeProfilePage() {
                 <div><h1 className="text-2xl font-bold">{isOwn ? "حسابي الشخصي" : employee.name}</h1><p className="text-muted-foreground">{isOwn && `${employee.name} • `}{roleLabel} • {branchName}</p></div>
             </div>
             {(canManage || canManageComplaints) && <div className="flex flex-wrap gap-2">
-                {canManage && <button onClick={() => openTarget()} className="px-4 py-2 rounded-xl bg-violet-600 text-white font-bold">إضافة هدف</button>}
-                {canManage && <button onClick={() => openTask()} className="px-4 py-2 rounded-xl bg-cyan-600 text-white font-bold">إضافة مهمة</button>}
-                {canManageComplaints && <button onClick={() => openComplaint()} className="px-4 py-2 rounded-xl bg-rose-600 text-white font-bold">تسجيل شكوى</button>}
+                {canManage && <button onClick={() => openTarget()} className="px-4 py-2 rounded-xl bg-card hover:bg-muted border border-border text-foreground font-bold">إضافة هدف</button>}
+                {canManage && <button onClick={() => openTask()} className="px-4 py-2 rounded-xl bg-card hover:bg-muted border border-border text-foreground font-bold">إضافة مهمة</button>}
+                {canManageComplaints && <button onClick={() => openComplaint()} className="px-4 py-2 rounded-xl bg-card hover:bg-muted border border-border text-foreground font-bold">تسجيل شكوى</button>}
                 {canManage && <button onClick={openDeletedLog} className="px-4 py-2 rounded-xl border border-border text-muted-foreground hover:text-foreground font-bold flex items-center gap-2"><History size={16} />المحذوفات</button>}
             </div>}
         </header>
@@ -361,7 +361,7 @@ export default function EmployeeProfilePage() {
             <div id="tasks" className="glass-card p-5 rounded-2xl scroll-mt-24">
                 <h2 className="font-bold text-lg flex items-center gap-2 mb-4"><ClipboardList className="text-cyan-400" />{isOwn ? "مهامي" : "المهام"}</h2>
                 {tasksInPeriod.map(task => { const late = task.status !== "مكتملة" && !!task.due_date && task.due_date < today(); return <div key={task.id} className="border border-border rounded-xl p-4 mb-3">
-                    <div className="flex justify-between gap-3"><b>{task.source === "auto" && <span className="text-[11px] ml-2 px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300">تلقائية</span>}{task.title}</b><span className={`text-xs whitespace-nowrap ${late ? "text-rose-400 font-bold" : "text-muted-foreground"}`}>{task.due_date ? `${late ? "متأخرة • " : ""}${task.due_date}` : "بدون موعد"}</span></div>
+                    <div className="flex justify-between gap-3"><b>{task.source === "auto" && <span className="text-xs ml-2 px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300">تلقائية</span>}{task.title}</b><span className={`text-xs whitespace-nowrap ${late ? "text-rose-400 font-bold" : "text-muted-foreground"}`}>{task.due_date ? `${late ? "متأخرة • " : ""}${task.due_date}` : "بدون موعد"}</span></div>
                     {task.details && <p className="text-sm text-muted-foreground mt-2">{task.details}</p>}
                     <div className="flex flex-wrap justify-between items-center gap-2 mt-3">
                         <span className={task.status === "مكتملة" ? "text-emerald-400 text-xs" : "text-amber-300 text-xs"}>{task.status}</span>
@@ -477,7 +477,7 @@ function LevelCard({ view, own }: { view: { level: ReturnType<typeof levelOf>; t
         <div className="flex flex-wrap items-center gap-5">
             <div className="relative w-24 h-24 shrink-0 rounded-full flex items-center justify-center" style={{ background: `conic-gradient(rgb(139 92 246) ${pct * 3.6}deg, rgb(139 92 246 / 0.15) 0deg)` }}>
                 <div className="w-[84px] h-[84px] rounded-full bg-card flex flex-col items-center justify-center">
-                    <span className="text-[10px] text-muted-foreground">المستوى</span>
+                    <span className="text-xs text-muted-foreground">المستوى</span>
                     <span className="text-3xl font-black text-violet-300 leading-none">{level.level}</span>
                 </div>
             </div>
@@ -487,8 +487,8 @@ function LevelCard({ view, own }: { view: { level: ReturnType<typeof levelOf>; t
                 <p className="text-sm mt-2"><b className="text-violet-300">باقي {level.toNext.toLocaleString("en-US")} نقطة</b> للمستوى {level.level + 1}{own ? " — يلا صعّد مستواك!" : ""}</p>
             </div>
             <div className="flex gap-3">
-                <div className="rounded-xl border border-border px-4 py-2 text-center"><div className="text-[11px] text-muted-foreground">نقاط هذا الشهر</div><div className={`text-xl font-bold flex items-center justify-center gap-1 ${up ? "text-emerald-400" : "text-rose-400"}`}>{up ? <TrendingUp size={16} /> : <TrendingDown size={16} />}{thisMonth.toLocaleString("en-US")}</div></div>
-                <div className="rounded-xl border border-border px-4 py-2 text-center"><div className="text-[11px] text-muted-foreground">الشهر الماضي</div><div className="text-xl font-bold">{lastMonth.toLocaleString("en-US")}</div></div>
+                <div className="rounded-xl border border-border px-4 py-2 text-center"><div className="text-xs text-muted-foreground">نقاط هذا الشهر</div><div className={`text-xl font-bold flex items-center justify-center gap-1 ${up ? "text-emerald-400" : "text-rose-400"}`}>{up ? <TrendingUp size={16} /> : <TrendingDown size={16} />}{thisMonth.toLocaleString("en-US")}</div></div>
+                <div className="rounded-xl border border-border px-4 py-2 text-center"><div className="text-xs text-muted-foreground">الشهر الماضي</div><div className="text-xl font-bold">{lastMonth.toLocaleString("en-US")}</div></div>
             </div>
         </div>
         <div className="flex flex-wrap gap-2 mt-5">{badges.map(b => <span key={b.key} title={b.hint} className={`flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full border ${b.earned ? "border-amber-400/40 bg-amber-400/10 text-amber-300" : "border-border text-muted-foreground/60"}`}>{b.earned ? <Award size={14} /> : <Lock size={12} />}{b.label}</span>)}</div>

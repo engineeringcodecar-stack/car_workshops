@@ -568,14 +568,14 @@ export default function SettingsPage() {
                                 catch (err) { showError("فشل النسخ الاحتياطي", err instanceof Error ? err.message : String(err)); }
                                 finally { setBackingUp(false); }
                             }} disabled={backingUp}
-                            className="shrink-0 px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white font-bold flex items-center justify-center gap-2">
+                            className="shrink-0 px-5 py-2.5 rounded-xl bg-card hover:bg-muted border border-border disabled:opacity-50 text-foreground font-bold flex items-center justify-center gap-2">
                             {backingUp ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />} تحميل النسخة
                         </button>
                     </div>
                 )}
 
-                {/* WhatsApp: not wired to anything yet, so the card says so instead of pretending to save. */}
-                <div className="glass-card p-6 rounded-2xl lg:col-span-2">
+                {/* WhatsApp: not wired to anything yet. Hidden until it is (a «قريباً» card only took room). */}
+                {false && <div className="glass-card p-6 rounded-2xl lg:col-span-2">
                     <div className="flex items-center justify-between gap-3 mb-4 border-b border-blue-500/20 pb-4">
                         <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
                             <MessageCircle className="text-blue-400" size={24} />
@@ -596,7 +596,7 @@ export default function SettingsPage() {
                             <textarea placeholder="مرحباً [الاسم]، تم استلام سيارتك [النوع] وجاري العمل عليها..." className="input-field text-sm resize-none" rows={2} />
                         </div>
                     </fieldset>
-                </div>
+                </div>}
 
                 {/* Users Management */}
                 <div className="glass-card p-6 rounded-2xl lg:col-span-2">
@@ -624,12 +624,12 @@ export default function SettingsPage() {
                                                 <div className="w-8 h-8 rounded-full bg-cyan-950/30 text-cyan-500 flex items-center justify-center border border-cyan-900/50 font-mono text-xs shadow-sm">{emp.name.charAt(0)}</div>
                                                 <div className="flex flex-col">
                                                     <span>{emp.name}</span>
-                                                    <span className="text-[10px] text-muted-foreground font-mono font-normal mt-0.5" dir="ltr">@{emp.username || "—"}</span>
+                                                    <span className="text-xs text-muted-foreground font-mono font-normal mt-0.5" dir="ltr">@{emp.username || "—"}</span>
                                                 </div>
                                             </div>
                                         </td>
                                         <td className="py-4 px-4 text-center">
-                                            <span className={`px-3 py-1.5 rounded-full text-[11px] font-bold border inline-block min-w-[80px] ${
+                                            <span className={`px-3 py-1.5 rounded-full text-xs font-bold border inline-block min-w-[80px] ${
                                                 emp.role === 'Owner' ? 'bg-purple-500/10 text-purple-400 border-purple-500/20' :
                                                 emp.role === 'Admin' ? 'bg-rose-500/10 text-rose-500 border-rose-500/20' :
                                                 emp.role === 'BranchManager' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' :
@@ -773,7 +773,7 @@ export default function SettingsPage() {
 
                             <div className="space-y-3 border-t border-border pt-4 mt-4">
                                 <h3 className="text-sm font-bold text-cyan-400">تحديد صلاحيات التبويبات والموديولات:</h3>
-                                <p className="text-[11px] text-muted-foreground">حدد التبويبات التي تظهر لهذا الموظف. المالك والمدير العام يشاهدون كل التبويبات دائماً.</p>
+                                <p className="text-xs text-muted-foreground">حدد التبويبات التي تظهر لهذا الموظف. المالك والمدير العام يشاهدون كل التبويبات دائماً.</p>
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                                     {APP_PAGES.map(p => (
                                         <label key={p.key} className="flex items-center gap-2 cursor-pointer bg-card/40 p-2.5 rounded-xl border border-border/50 hover:border-cyan-500/20 transition-colors">
@@ -901,7 +901,7 @@ export default function SettingsPage() {
 
                             <div className="space-y-3 border-t border-border pt-4 mt-4">
                                 <h3 className="text-sm font-bold text-cyan-400">تحديد صلاحيات التبويبات والموديولات:</h3>
-                                <p className="text-[11px] text-muted-foreground">حدد التبويبات التي تظهر لهذا الموظف. المالك والمدير العام يشاهدون كل التبويبات دائماً.</p>
+                                <p className="text-xs text-muted-foreground">حدد التبويبات التي تظهر لهذا الموظف. المالك والمدير العام يشاهدون كل التبويبات دائماً.</p>
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                                     {APP_PAGES.map(p => (
                                         <label key={p.key} className="flex items-center gap-2 cursor-pointer bg-card/40 p-2.5 rounded-xl border border-border/50 hover:border-cyan-500/20 transition-colors">

@@ -184,12 +184,13 @@ export default function PartsRequestsPage() {
 
             {/* Filters */}
             <div className="glass-card rounded-2xl border border-border p-3 md:p-4 space-y-3">
-                <div className="flex flex-wrap gap-1.5">
+                {/* Phones: one row that scrolls sideways instead of four ragged rows. */}
+                <div className="flex gap-1.5 overflow-x-auto scrollbar-thin -mx-3 px-3 pb-1 md:mx-0 md:px-0 md:pb-0 md:flex-wrap md:overflow-visible">
                     {STATUS_TABS.map(t => {
                         const on = statusFilter === t.key;
                         return <button key={t.key} onClick={() => setStatusFilter(t.key)}
                             className={`px-3.5 py-2 rounded-xl text-sm font-bold whitespace-nowrap flex items-center gap-1.5 border transition-colors ${on ? "bg-rose-600 border-rose-600 text-white" : "bg-card border-border text-muted-foreground hover:text-foreground"}`}>
-                            {t.label}<span className={`text-[11px] rounded-md px-1.5 ${on ? "bg-white/20" : "bg-muted"}`}>{fmtNum(count(t.key))}</span>
+                            {t.label}<span className={`text-xs rounded-md px-1.5 ${on ? "bg-white/20" : "bg-muted"}`}>{fmtNum(count(t.key))}</span>
                         </button>;
                     })}
                 </div>
