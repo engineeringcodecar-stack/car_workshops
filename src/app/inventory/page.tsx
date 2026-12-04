@@ -3,18 +3,18 @@
 import { useBranchFilter } from "@/lib/useBranchFilter";
 import { type ChangeEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
+import { parseInventorySheet, type ImportMode, type ParsedRow } from "@/lib/inventoryImport";
 import { Download, FileUp, Loader2, Package, RefreshCw, Search, ShieldAlert, Upload } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
 import {
-    deriveBaseQuantity, formatInventoryStock, INVENTORY_UNITS, normalizeInventoryHeader,
-    parseInventoryNumber, stockUnitsPerPackage,
+    formatInventoryStock, INVENTORY_UNITS, normalizeInventoryHeader,
+    stockUnitsPerPackage,
     isServiceItem,
 } from "@/lib/inventory";
 
 type Branch = { id: string; name: string };
-type ImportMode = "full" | "new" | "quantities" | "prices";
 type InventoryRow = {
     id: string; branch_id: string; item_code: string; murabba_id: string | null; name: string;
     category: string | null; quantity: number; min_quantity: number | null; purchase_price: number | null;
@@ -25,7 +25,6 @@ type InventoryRow = {
     location: string | null; notes: string | null; created_at: string | null; branches?: { name: string } | null;
 };
 type InventoryColumn = { key: string; label: string; price?: boolean; defaultVisible?: boolean; value: (item: InventoryRow, branches: Branch[]) => ReactNode; exportValue?: (item: InventoryRow, branches: Branch[]) => unknown };
-type ParsedRow = Record<string, unknown> & { __row: number; __key: string };
 type Preview = { mode: ImportMode; fileName: string; sheetName: string; rows: ParsedRow[]; warnings: string[] };
 
 const MODE_LABEL: Record<ImportMode, string> = {
@@ -57,41 +56,6 @@ const TEMPLATE_GUIDE = [
     ["إذا لم يُدخل سعر تعبئة فرعية، يحسبه النظام من سعر التعبئة الأساسية وعامل التحويل؛ يمكن إدخال سعر مستقل للتعبئة 1/2/3 لتجاوز الحساب."],
     ["تُقرأ الأعمدة من عناوينها العربية؛ يمكن حذف الأعمدة المحسوبة قبل الاستيراد."],
 ];
-
-function cellValue(row: unknown[], indexByHeader: Map<string, number>, aliases: string[]): unknown {
-    for (const alias of aliases) {
-        const index = indexByHeader.get(normalizeInventoryHeader(alias));
-        if (index !== undefined) return row[index];
-    }
-    return undefined;
-}
-
-function readText(row: unknown[], index: Map<string, number>, aliases: string[]): string {
-    const value = cellValue(row, index, aliases);
-    return value === null || value === undefined ? "" : String(value).trim();
-}
-
-function readNumber(row: unknown[], index: Map<string, number>, aliases: string[]): number | null {
-    return parseInventoryNumber(cellValue(row, index, aliases));
-}
-
-function readDate(row: unknown[], index: Map<string, number>, aliases: string[]): string | null {
-    const value = cellValue(row, index, aliases);
-    if (value === null || value === undefined || value === "") return null;
-    if (value instanceof Date && Number.isFinite(value.getTime())) return value.toISOString();
-    if (typeof value === "number") {
-        const parts = XLSX.SSF.parse_date_code(value);
-        if (parts) return new Date(Date.UTC(parts.y, parts.m - 1, parts.d, parts.H, parts.M, Math.floor(parts.S))).toISOString();
-    }
-    const text = String(value).trim();
-    if (/^\d{4}-\d{1,2}-\d{1,2}/.test(text)) return text;
-    const parsed = Date.parse(text);
-    return Number.isFinite(parsed) ? new Date(parsed).toISOString() : text;
-}
-
-function cleanKey(value: unknown): string {
-    return String(value ?? "").trim().replace(/\.0+$/, "");
-}
 
 function buildTemplate(branches: Branch[]) {
     const wb = XLSX.utils.book_new();
@@ -322,104 +286,8 @@ export default function InventoryPage() {
         if (!ws) { showError("ورقة غير موجودة", "تعذر العثور على ورقة البيانات المحددة."); return; }
         const matrix = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: "", raw: true, blankrows: false });
         if (matrix.length < 2) { showError("لا توجد بيانات", "يجب أن يحتوي الملف على صف عناوين وصف بيانات واحد على الأقل."); return; }
-        const headers = matrix[0].map(normalizeInventoryHeader);
-        const headerMap = new Map<string, number>();
-        headers.forEach((header, i) => { if (header && !headerMap.has(header)) headerMap.set(header, i); });
+        const { parsed, warnings } = parseInventorySheet(matrix, modeForSheet(sheetName) || mode, branches, importBranch);
         const selectedMode = modeForSheet(sheetName) || mode;
-        const branchByName = new Map(branches.map(branch => [normalizeInventoryHeader(branch.name), branch.id]));
-        const parsed: ParsedRow[] = [];
-        const warnings: string[] = [];
-        const seen = new Set<string>();
-
-        matrix.slice(1).forEach((rawRow, rowOffset) => {
-            const row = rawRow as unknown[];
-            if (row.every(value => String(value ?? "").trim() === "")) return;
-            const excelRow = rowOffset + 2;
-            const itemKey = cleanKey(readText(row, headerMap, ["ت", "murabba_id", "item_code", "كود المادة"]));
-            const name = readText(row, headerMap, ["إسم المادة", "اسم المادة", "name"]);
-            const branchName = readText(row, headerMap, ["الفرع", "branch"]);
-            const branchId = branchName ? branchByName.get(normalizeInventoryHeader(branchName)) : importBranch;
-            if (!itemKey || !branchId) {
-                warnings.push(`السطر ${excelRow}: ${!itemKey ? "رقم المادة (ت) مفقود" : `الفرع «${branchName}» غير معروف`}.`);
-                return;
-            }
-            const uniqueKey = `${branchId}:${itemKey}`;
-            if (seen.has(uniqueKey)) { warnings.push(`السطر ${excelRow}: المفتاح (الفرع، ت) مكرر: ${branchName || branches.find(b => b.id === branchId)?.name}، ${itemKey}.`); return; }
-            seen.add(uniqueKey);
-
-            const output: ParsedRow = { __row: excelRow, __key: uniqueKey, branch_id: branchId, murabba_id: itemKey, item_code: itemKey };
-            if (selectedMode === "quantities") {
-                const quantity = readNumber(row, headerMap, ["العدد", "quantity", "qty"]);
-                if (quantity === null || quantity < 0) { warnings.push(`السطر ${excelRow}: العدد مفقود أو سالب.`); return; }
-                output.quantity = quantity;
-                output.name = name;
-            } else if (selectedMode === "prices") {
-                output.name = name;
-                const priceColumns: [string, string[]][] = [
-                    ["sell_price", ["سعر العام", "price_public", "sell_price"]],
-                    ["special_price", ["سعر الخاص", "special_price"]],
-                    ["purchase_price", ["سعر الشراء", "cost_avg", "purchase_price"]],
-                    ["price_wholesale", ["سعر الجملة", "price_wholesale"]],
-                    ["price_unit2", ["سعر التعبئة 2", "سعر التعئبة 2", "price_unit2"]],
-                    ["price_unit3", ["سعر التعبئة 3", "سعر التعئبة 3", "price_unit3"]],
-                    ["price_unit1", ["سعر التعبئة 1", "سعر التعئبة 1", "price_unit1"]],
-                    ["last_purchase_price", ["آخر شراء", "last_purchase_price"]],
-                ];
-                for (const [field, aliases] of priceColumns) {
-                    const value = readNumber(row, headerMap, aliases);
-                    if (value !== null) output[field] = value;
-                }
-                if (!Object.keys(output).some(field => priceColumns.some(([key]) => key === field))) {
-                    warnings.push(`السطر ${excelRow}: لا يحتوي على سعر لتحديثه.`); return;
-                }
-            } else {
-                if (!name) { warnings.push(`السطر ${excelRow}: اسم المادة مطلوب.`); return; }
-                const unit1 = readText(row, headerMap, ["تعبئة1", "unit1"]);
-                const unit2 = readText(row, headerMap, ["تعبئة2", "unit2"]);
-                const unit3 = readText(row, headerMap, ["تعبئة3", "unit3"]);
-                const baseUnitText = readText(row, headerMap, ["التعبئة", "base_unit"]);
-                const baseUnit = baseUnitText || unit1 || "قطعة";
-                const unit1To2 = readNumber(row, headerMap, ["عدد تعبئة 1", "unit1_to_unit2"]);
-                const unit2To3 = readNumber(row, headerMap, ["عدد تعبئة 2", "unit2_to_unit3"]);
-                if (!unit1) { warnings.push(`السطر ${excelRow}: تعبئة1 مطلوبة للمادة «${name}».`); return; }
-                if (unit2 && (!unit1To2 || unit1To2 <= 0)) { warnings.push(`السطر ${excelRow}: عامل تحويل تعبئة1 إلى تعبئة2 غير صالح.`); return; }
-                if (unit3 && (!unit2 || !unit2To3 || unit2To3 <= 0)) { warnings.push(`السطر ${excelRow}: تعبئة3 تحتاج تعبئة2 وعامل تحويل صالح.`); return; }
-                const sellPrice = readNumber(row, headerMap, ["سعر العام", "price_public", "sell_price"]);
-                if (sellPrice === null || sellPrice < 0) { warnings.push(`السطر ${excelRow}: سعر العام مطلوب ويجب ألا يكون سالباً.`); return; }
-                const raw: Record<string, unknown> = {
-                    name, base_unit: baseUnit, unit1, unit2: unit2 || null, unit3: unit3 || null,
-                    unit1_to_unit2: unit1To2, unit2_to_unit3: unit2To3,
-                    qty_unit1: readNumber(row, headerMap, ["عدد1", "qty_unit1"]),
-                    qty_unit2: readNumber(row, headerMap, ["عدد2", "qty_unit2"]),
-                    qty_unit3: readNumber(row, headerMap, ["عدد3", "qty_unit3"]),
-                    quantity: readNumber(row, headerMap, ["العدد", "qty", "quantity"]),
-                };
-                const quantity = deriveBaseQuantity(raw);
-                if (quantity === null || quantity < 0) { warnings.push(`السطر ${excelRow}: لا يمكن تحديد الرصيد. أدخل العدد أو عدد1/عدد2/عدد3.`); return; }
-                const unitSet = new Set(INVENTORY_UNITS);
-                if ([unit1, unit2, unit3].filter(Boolean).some(unit => !unitSet.has(unit))) {
-                    warnings.push(`السطر ${excelRow}: توجد وحدة غير موجودة في قائمة الوحدات المعتمدة.`); return;
-                }
-                Object.assign(output, {
-                    name, category: readText(row, headerMap, ["المجموعة", "group", "category"]) || "غير مصنف",
-                    quantity, sell_price: sellPrice,
-                    purchase_price: readNumber(row, headerMap, ["سعر الشراء", "cost_avg", "purchase_price"]),
-                    special_price: readNumber(row, headerMap, ["سعر الخاص", "special_price"]),
-                    price_wholesale: readNumber(row, headerMap, ["سعر الجملة", "price_wholesale"]),
-                    last_purchase_price: readNumber(row, headerMap, ["آخر شراء", "last_purchase_price"]),
-                    price_unit2: readNumber(row, headerMap, ["سعر التعبئة 2", "سعر التعئبة 2", "price_unit2"]),
-                    price_unit3: readNumber(row, headerMap, ["سعر التعبئة 3", "سعر التعئبة 3", "price_unit3"]),
-                    price_unit1: readNumber(row, headerMap, ["سعر التعبئة 1", "سعر التعئبة 1", "price_unit1"]),
-                    min_quantity: readNumber(row, headerMap, ["الحد الأدنى", "min_qty", "min_quantity"]),
-                    supplier: readText(row, headerMap, ["الشركة", "supplier"]) || null,
-                    store: readText(row, headerMap, ["المخزن", "store"]) || null,
-                    location: readText(row, headerMap, ["الموقع", "location"]) || null,
-                    created_at: readDate(row, headerMap, ["تاريخ الاضافة", "created_at"]),
-                    notes: readText(row, headerMap, ["ملاحظة", "ملاحظات", "ملاحظة للمبرمج", "notes"]) || null,
-                });
-            }
-            parsed.push(output);
-        });
         if (warnings.length) {
             showError("الملف يحتاج تصحيحاً", warnings.slice(0, 6).join("\n") + (warnings.length > 6 ? `\nوهناك ${warnings.length - 6} ملاحظات إضافية.` : ""));
             setPreview(null);
