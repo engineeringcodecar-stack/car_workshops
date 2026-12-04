@@ -1,19 +1,19 @@
 "use client";
 
 import { useUnsavedGuard } from "@/lib/useUnsavedGuard";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { discountProblem, useDiscountCap } from "@/lib/discount";
-import { showSuccess, showError } from "@/lib/alerts";
+import { showSuccess, showError, showConfirm } from "@/lib/alerts";
 import { digitsOnly, decimalsOnly, withCommasDecimal } from "@/lib/format";
 import { useContracts } from "@/lib/contracts";
 import type { Json } from "@/lib/types";
-import { formatInventoryStock, isServiceItem, priceForPackage } from "@/lib/inventory";
+import { formatInventoryStock, isServiceItem, priceForPackage, stockUnitsPerPackage } from "@/lib/inventory";
 import { fetchAllPaged } from "@/lib/paged";
 import ContractBanner from "@/components/ContractBanner";
-import { ShoppingCart, ArrowRight, Plus, Trash2, Printer, Loader2, CheckCircle2, X } from "lucide-react";
+import { ShoppingCart, ArrowRight, Plus, Minus, Trash2, Printer, Loader2, CheckCircle2, Search, Receipt, AlertTriangle } from "lucide-react";
 
 // freeReason: why a line goes out at 0 (هدية / ضمان); a 0 line without one is not saved, and it is logged in الرقابة.
 type Product = { name: string; qty: string; price: string; inventory_id?: string; packageUnit?: string; freeReason?: string };
@@ -29,6 +29,16 @@ const priceForUnit = (item: InventoryProduct, unit: string): number | null => pr
 const packagingOptionsFor = (item: InventoryProduct) =>
     [...new Set([baseUnitFor(item), item.unit1, item.unit2, item.unit3].filter((unit): unit is string => !!unit?.trim()))]
         .map(unit => ({ unit, price: priceForUnit(item, unit) }));
+// The packaging a new line starts in: the base one, or the first that has a price when the base has none.
+const startUnitFor = (item: InventoryProduct) => {
+    const base = baseUnitFor(item);
+    return priceForUnit(item, base) !== null ? base : (packagingOptionsFor(item).find(o => o.price !== null)?.unit ?? base);
+};
+// Base stock units a quantity of this packaging takes (1 per package when the packaging is not defined).
+const baseUnitsOf = (item: InventoryProduct, unit: string, qty: number) => {
+    try { return qty * stockUnitsPerPackage(item, unit); } catch { return qty; }
+};
+const fmt = (n: number) => n.toLocaleString("en-US");
 
 function asRecord(value: unknown): Record<string, unknown> | null {
     return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -56,8 +66,10 @@ export default function SaleForm({
 
     const [editReportId, setEditReportId] = useState<string | null>(null);
     const [hasLegacyManualSale, setHasLegacyManualSale] = useState(false);
-    // The product row whose stock search is open, and whether the branch stock has been read.
-    const [searchRow, setSearchRow] = useState<number | null>(null);
+    // The stock search above the lines, and whether the branch stock has been read.
+    const [search, setSearch] = useState("");
+    const [showHits, setShowHits] = useState(false);
+    const searchRef = useRef<HTMLInputElement>(null);
     const [stockLoadedFor, setStockLoadedFor] = useState<string | null>(null);
     const stockLoaded = !!stockLoadedFor && stockLoadedFor === (selectedBranchId || employeeBranchId);
     // Saved sale: quantity sold per item, packaging and price. The old price is kept for no more than that
@@ -75,7 +87,7 @@ export default function SaleForm({
     const contractFromUrl = searchParams.get("contract") || "";
     const [contractId, setContractId] = useState(contractFromUrl);
     const contracts = useContracts();
-    const [products, setProducts] = useState<Product[]>([{ name: "", qty: "1", price: "" }]);
+    const [products, setProducts] = useState<Product[]>([]);
     const [inventoryProducts, setInventoryProducts] = useState<InventoryProduct[]>([]);
     const [discount, setDiscount] = useState("");
     const [loading, setLoading] = useState(false);
@@ -163,28 +175,44 @@ export default function SaleForm({
 
     const updateProduct = (i: number, field: keyof Product, val: string) =>
         setProducts((prev) => prev.map((p, idx) => (idx === i ? { ...p, [field]: val } : p)));
-    const addProduct = () => setProducts((prev) => [...prev, { name: "", qty: "1", price: "" }]);
-    const removeProduct = (i: number) => setProducts((prev) => (prev.length > 1 ? prev.filter((_, idx) => idx !== i) : prev));
+    const removeProduct = (i: number) => setProducts((prev) => prev.filter((_, idx) => idx !== i));
+    const itemOf = (id?: string) => (id ? inventoryProducts.find(item => item.id === id) : undefined);
 
-    const selectInventoryProduct = (index: number, inventoryId: string) => {
-        const item = inventoryProducts.find(product => product.id === inventoryId);
-        setProducts(prev => prev.map((product, i) => {
-            if (i !== index) return product;
-            if (!item) return { ...product, inventory_id: undefined, packageUnit: undefined };
-            const unit = baseUnitFor(item);
-            return { ...product, name: item.name, inventory_id: item.id, packageUnit: unit, price: String(priceForUnit(item, unit) ?? "") };
-        }));
+    // Adds the item at today's price; picking it again raises the quantity of that same line.
+    // A line kept at a saved sale's old price is never merged into.
+    const addItem = (item: InventoryProduct) => {
+        const unit = startUnitFor(item);
+        const price = priceForUnit(item, unit);
+        setProducts(prev => {
+            const at = prev.findIndex(p => p.inventory_id === item.id && (p.packageUnit || baseUnitFor(item)) === unit && (parseFloat(p.price) || 0) === (price ?? 0));
+            if (at >= 0) return prev.map((p, i) => (i === at ? { ...p, qty: String((parseFloat(p.qty) || 0) + 1) } : p));
+            return [...prev, { name: item.name, qty: "1", price: price === null ? "" : String(price), inventory_id: item.id, packageUnit: unit }];
+        });
+        setSearch("");
+        setShowHits(false);
+        searchRef.current?.focus();
     };
+    const stepQty = (i: number, d: number) => setProducts(prev => prev.map((p, idx) => {
+        if (idx !== i) return p;
+        const q = parseFloat(p.qty) || 0;
+        return { ...p, qty: String(Math.max(Math.min(q, 1), q + d)) };
+    }));
 
-    // Back to searching: the row forgets its item, packaging and price.
-    const clearInventoryProduct = (index: number) =>
-        setProducts(prev => prev.map((product, i) => i === index ? { ...product, name: "", price: "", inventory_id: undefined, packageUnit: undefined } : product));
     // Items matching what was typed (name or code), in stock first; ones at 0 or below are sold too (balance goes negative).
     const stockMatches = (text: string) => {
         const s = text.trim().toLowerCase();
         const hit = inventoryProducts.filter(item => !isServiceItem(item) && (!s || item.name.toLowerCase().includes(s) || String(item.item_code || "").toLowerCase().includes(s)));
         return [...hit.filter(item => Number(item.quantity) > 0), ...hit.filter(item => !(Number(item.quantity) > 0))].slice(0, 8);
     };
+    const hits = stockMatches(search);
+
+    // What the branch holds of an item for this sale: its balance plus what this sale (when edited) already took.
+    const availableOf = (item: InventoryProduct) => Number(item.quantity) + Object.entries(soldAt).reduce((sum, [key, qty]) => {
+        const [id, unit] = key.split("|");
+        return id === item.id ? sum + baseUnitsOf(item, unit || baseUnitFor(item), qty) : sum;
+    }, 0);
+    const usedOf = (item: InventoryProduct) => products.reduce((sum, p) =>
+        p.inventory_id === item.id ? sum + baseUnitsOf(item, p.packageUnit || baseUnitFor(item), parseFloat(p.qty) || 0) : sum, 0);
 
     const selectPackageUnit = (index: number, inventoryId: string, unit: string) => {
         const item = inventoryProducts.find(product => product.id === inventoryId);
@@ -192,6 +220,15 @@ export default function SaleForm({
         setProducts(prev => prev.map((product, i) => i === index
             ? { ...product, packageUnit: unit, price: String(priceForUnit(item, unit) ?? "") }
             : product));
+    };
+
+    // Lines come from the branch's own stock, so another branch starts the sale over.
+    const changeBranch = async (id: string) => {
+        if (id === selectedBranchId) return;
+        if (products.length > 0 && !(await showConfirm("تغيير الفرع", "المنتجات المختارة من مخزن الفرع الحالي ستُحذف من الفاتورة.", "تغيير الفرع"))) return;
+        setProducts([]);
+        setSearch("");
+        setSelectedBranchId(id);
     };
 
     const handleSave = async () => {
@@ -295,7 +332,8 @@ export default function SaleForm({
         setCustomerName("");
         setCustomerPhone("");
         setContractId(contractFromUrl);
-        setProducts([{ name: "", qty: "1", price: "" }]);
+        setProducts([]);
+        setSearch("");
         setDiscount("");
         router.replace(contractFromUrl ? `/reception?sale=1&contract=${contractFromUrl}` : "/reception?sale=1");
     };
@@ -393,161 +431,232 @@ export default function SaleForm({
     }
 
     // ---------- Form ----------
+    const canPickBranch = !editId && branches.length > 1 && (employeeRole === "Owner" || employeeRole === "Admin" || !employeeBranchId);
+    const netShown = discountError || netTotal < 0 ? "—" : fmt(netTotal);
+    const saveLabel = editReportId ? "حفظ التعديلات" : "تسجيل البيع";
+    const legacyEdit = !!(editReportId && hasLegacyManualSale);
     return (
-        <div className="p-6 md:p-8 space-y-8 animate-fade-in font-ibm" dir="rtl">
-            {/* Header */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div className="flex items-center gap-4">
-                    <button onClick={async () => { if (await mayLeave()) onClose(); }} className="p-2 bg-muted hover:bg-rose-500 hover:text-white rounded-xl transition-colors border border-border" title="رجوع إلى السجل">
-                        <ArrowRight size={24} />
-                    </button>
-                    <div>
-                        <h1 className="text-3xl font-display font-bold text-foreground mb-2 flex items-center gap-3">
-                            <ShoppingCart className="text-emerald-500" size={32} />
-                            {editReportId ? "تعديل بيع منتج" : "بيع منتج"}
-                        </h1>
-                        <p className="text-muted-foreground">بيع مباشر للعميل بدون فحص أو فني — يُسجَّل بسجل الاستقبال فقط.</p>
-                    </div>
-                </div>
-                {/* A saved sale stays in its branch (the database refuses moving it), so no picker while editing. */}
-                {!editId && branches.length > 1 && (employeeRole === "Owner" || employeeRole === "Admin" || !employeeBranchId) && (
-                    <select value={selectedBranchId} onChange={(e) => setSelectedBranchId(e.target.value)} className="bg-card border border-border rounded-xl px-4 py-2.5 text-sm text-foreground focus:outline-none focus:border-emerald-500/50 cursor-pointer">
-                        {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                    </select>
-                )}
-            </div>
-
-            <div className="max-w-3xl space-y-6">
-                {/* Customer */}
-                <div className="glass-card p-6 rounded-3xl border border-border space-y-4">
-                    <h2 className="text-lg font-bold text-foreground">العميل (اختياري)</h2>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div className="space-y-2">
-                            <label className="text-sm font-medium text-muted-foreground">اسم العميل</label>
-                            <input type="text" value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="عميل نقدي" className="input-field" />
-                        </div>
-                        <div className="space-y-2">
-                            <label className="text-sm font-medium text-muted-foreground">رقم الهاتف</label>
-                            <input type="text" inputMode="numeric" dir="ltr" value={customerPhone} onChange={(e) => setCustomerPhone(digitsOnly(e.target.value))} placeholder="—" className="input-field text-right" />
-                        </div>
-                        <ContractBanner className="sm:col-span-2" label="بيع مواد" contracts={contracts} contractId={contractId} />
-                    </div>
-                </div>
-
-                {/* Products */}
-                <div className="glass-card p-6 rounded-3xl border border-border space-y-4">
-                    <div className="flex items-center justify-between">
-                        <h2 className="text-lg font-bold text-foreground">المنتجات</h2>
-                        <button onClick={addProduct} className="flex items-center gap-1 text-emerald-500 hover:text-emerald-400 text-sm font-bold bg-emerald-500/10 border border-emerald-500/20 px-3 py-1.5 rounded-lg transition-colors">
-                            <Plus size={16} /> إضافة منتج
+        <div className="p-4 md:p-8 pb-28 md:pb-8 animate-fade-in font-ibm" dir="rtl">
+            <div className="max-w-7xl mx-auto space-y-6">
+                {/* Header: back, title and the branch on one line */}
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex items-center gap-4 min-w-0">
+                        <button onClick={async () => { if (await mayLeave()) onClose(); }} className="p-2 bg-muted hover:bg-rose-500 hover:text-white rounded-xl transition-colors border border-border shrink-0" title="رجوع إلى السجل">
+                            <ArrowRight size={22} />
                         </button>
+                        <div className="min-w-0">
+                            <h1 className="text-2xl md:text-3xl font-display font-bold text-foreground flex items-center gap-3">
+                                <ShoppingCart className="text-emerald-500 shrink-0" size={30} />
+                                {editReportId ? "تعديل بيع منتج" : "بيع منتج"}
+                            </h1>
+                            <p className="text-muted-foreground text-sm mt-1">بيع مباشر من مخزن {branchName || "الفرع"}، بدون فحص أو فني.</p>
+                        </div>
                     </div>
-
-                    {stockLoaded && inventoryProducts.length === 0 && (
-                        <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-300">
-                            لا توجد مواد في مخزن {branches.find(b => b.id === (selectedBranchId || employeeBranchId))?.name || "هذا الفرع"} بعد. تُضاف من «المخزن الموحد» ← «استيراد وتحديث»، ثم تظهر هنا للبيع.
-                        </p>
+                    {/* A saved sale stays in its branch (the database refuses moving it), so no picker while editing. */}
+                    {canPickBranch && (
+                        <label className="flex items-center gap-2 text-sm text-muted-foreground">
+                            الفرع
+                            <select aria-label="فرع البيع" value={selectedBranchId} onChange={(e) => changeBranch(e.target.value)} className="bg-card border border-border rounded-xl px-4 py-2.5 min-w-[10rem] text-sm font-bold text-foreground focus:outline-none focus:border-emerald-500/50 cursor-pointer">
+                                {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                            </select>
+                        </label>
                     )}
-                    <div className="space-y-3">
-                        {products.map((p, i) => (
-                            <div key={i} className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-end">
-                                <div className="flex-1 space-y-1">
-                                    {i === 0 && <label className="text-xs text-muted-foreground">المنتج</label>}
-                                    {p.inventory_id ? (
-                                        <div className="input-field w-full flex items-center justify-between gap-2">
-                                            <span className="truncate font-bold">{p.name}</span>
-                                            <button type="button" onClick={() => clearInventoryProduct(i)} aria-label="تغيير المادة" title="تغيير المادة" className="shrink-0 text-muted-foreground hover:text-rose-400"><X size={16} /></button>
-                                        </div>
-                                    ) : (
-                                        <div className="relative">
-                                            <input type="text" value={p.name} onChange={(e) => { updateProduct(i, "name", e.target.value); setSearchRow(i); }}
-                                                onFocus={() => setSearchRow(i)} onBlur={() => setTimeout(() => setSearchRow(row => (row === i ? null : row)), 200)}
-                                                placeholder="ابحث في المخزن باسم المادة أو رقمها" aria-label="بحث في المخزن" className="input-field w-full" />
-                                            {searchRow === i && stockLoaded && inventoryProducts.length > 0 && (
-                                                <div className="suggestion-dropdown scrollbar-thin">
-                                                    {stockMatches(p.name).length === 0 ? <div className="p-3 text-xs text-muted-foreground">لا توجد مادة بهذا الاسم في مخزن الفرع.</div>
-                                                        : stockMatches(p.name).map(item => (
-                                                            <button key={item.id} type="button" className="suggestion-item" onMouseDown={() => { selectInventoryProduct(i, item.id); setSearchRow(null); }}>
-                                                                <span className="font-bold truncate text-right flex-1">{item.name}</span>
-                                                                <span className="flex items-center gap-1.5 shrink-0" dir="ltr">
-                                                                    {Number(item.quantity) > 0 ? <span className="suggestion-price">{formatInventoryStock(item)}</span>
-                                                                        : <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-400" dir="rtl">نافد{Number(item.quantity) < 0 ? ` (${formatInventoryStock(item)})` : ""} — يُباع بالسالب</span>}
-                                                                    {item.item_code && <span className="suggestion-serial">{item.item_code}</span>}
+                </div>
+
+                <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_22rem] gap-6 items-start">
+                    {/* Search and lines */}
+                    <section className="glass-card rounded-2xl border border-border p-4 md:p-6 space-y-5 min-w-0">
+                        {stockLoaded && inventoryProducts.length === 0 ? (
+                            <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-300">
+                                لا توجد مواد في مخزن {branchName || "هذا الفرع"} بعد. تُضاف من «المخزن الموحد» ← «استيراد وتحديث»، ثم تظهر هنا للبيع.
+                            </p>
+                        ) : (
+                            <div className="flex gap-3">
+                                <div className="relative flex-1 min-w-0">
+                                    <Search size={20} className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+                                    <input ref={searchRef} value={search} aria-label="بحث في المخزن" placeholder="ابحث بالاسم أو الرقم..."
+                                        onChange={(e) => { setSearch(e.target.value); setShowHits(true); }}
+                                        onFocus={() => setShowHits(true)} onBlur={() => setTimeout(() => setShowHits(false), 200)}
+                                        onKeyDown={(e) => { if (e.key === "Enter" && search.trim() && hits[0]) { e.preventDefault(); addItem(hits[0]); } else if (e.key === "Escape" && showHits) { e.stopPropagation(); setShowHits(false); } }}
+                                        className="input-field w-full h-14 text-base" style={{ paddingRight: "3rem" }} />
+                                    {showHits && stockLoaded && (
+                                        <div className="suggestion-dropdown scrollbar-thin">
+                                            {hits.length === 0 ? <div className="p-4 text-sm text-muted-foreground">لا توجد مادة بهذا الاسم أو الرقم في مخزن الفرع.</div>
+                                                : hits.map(item => {
+                                                    const unit = startUnitFor(item);
+                                                    const price = priceForUnit(item, unit);
+                                                    return (
+                                                        <button key={item.id} type="button" className="suggestion-item" onMouseDown={(e) => { e.preventDefault(); addItem(item); }}>
+                                                            <span className="flex-1 min-w-0 text-right">
+                                                                <span className="block font-bold truncate">{item.name}</span>
+                                                                <span className="block text-xs text-muted-foreground mt-0.5">
+                                                                    {item.item_code && <span dir="ltr" className="font-mono">{item.item_code}</span>}
+                                                                    {item.item_code && " · "}{price === null ? "السعر غير محدد" : `${fmt(price)} د.ع / ${unit}`}
                                                                 </span>
-                                                            </button>
-                                                        ))}
-                                                </div>
-                                            )}
+                                                            </span>
+                                                            {Number(item.quantity) > 0
+                                                                ? <span className="suggestion-price shrink-0">{formatInventoryStock(item)}</span>
+                                                                : <span className="shrink-0 rounded-full bg-amber-500/10 px-2.5 py-1 text-xs font-bold text-amber-400">نافد{Number(item.quantity) < 0 ? ` (${formatInventoryStock(item)})` : ""} — يُباع بالسالب</span>}
+                                                        </button>
+                                                    );
+                                                })}
                                         </div>
                                     )}
                                 </div>
-                                <div className="w-full sm:w-44 space-y-1">
-                                    {i === 0 && <label className="text-xs text-muted-foreground">التعبئة</label>}
-                                    <select value={p.packageUnit || ""} disabled={!p.inventory_id} onChange={(e) => p.inventory_id && selectPackageUnit(i, p.inventory_id, e.target.value)} className="input-field w-full disabled:opacity-50">
-                                        {!p.inventory_id && <option value="">اختر المادة أولاً</option>}
-                                        {p.inventory_id && packagingOptionsFor(inventoryProducts.find(item => item.id === p.inventory_id)!).map(option => (
-                                            <option key={option.unit} value={option.unit} disabled={option.price === null}>
-                                                {option.unit}{option.price === null ? " — السعر غير محدد" : ` — ${option.price.toLocaleString("en-US")} د.ع`}
-                                            </option>
-                                        ))}
-                                    </select>
-                                </div>
-                                <div className="w-full sm:w-24 space-y-1">
-                                    {i === 0 && <label className="text-xs text-muted-foreground">الكمية</label>}
-                                    <input type="text" inputMode="decimal" value={withCommasDecimal(p.qty)} onChange={(e) => updateProduct(i, "qty", decimalsOnly(e.target.value))} placeholder="1" className="input-field w-full text-center" />
-                                </div>
-                                <div className="w-full sm:w-32 space-y-1">
-                                    {i === 0 && <label className="text-xs text-muted-foreground">السعر</label>}
-                                    <input type="text" inputMode="decimal" value={withCommasDecimal(p.price)} onChange={(e) => updateProduct(i, "price", decimalsOnly(e.target.value))} placeholder="0" readOnly={!!p.inventory_id} className="input-field w-full text-center read-only:opacity-80" />
-                                    {(p.inventory_id || (editReportId && hasLegacyManualSale)) && p.name.trim() && !(parseFloat(p.price) > 0) && (
-                                        <select aria-label="سبب السعر صفر" value={p.freeReason || ""} onChange={(e) => updateProduct(i, "freeReason", e.target.value)}
-                                            className={`input-field w-full text-xs py-1.5 ${p.freeReason ? "" : "border-rose-500/60"}`}>
-                                            <option value="">صفر: السبب؟</option>
-                                            <option value="هدية">هدية</option>
-                                            <option value="ضمان">ضمان</option>
-                                        </select>
-                                    )}
-                                </div>
-                                <button onClick={() => removeProduct(i)} disabled={products.length === 1} className="p-2.5 bg-rose-600/10 text-rose-400 border border-rose-500/20 rounded-xl hover:bg-rose-600 hover:text-white transition-all disabled:opacity-30 disabled:cursor-not-allowed shrink-0" title="حذف">
-                                    <Trash2 size={18} />
+                                <button type="button" onClick={() => hits[0] && search.trim() && addItem(hits[0])} disabled={!search.trim() || hits.length === 0}
+                                    className="h-14 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-2 shrink-0 disabled:opacity-40 disabled:cursor-not-allowed">
+                                    <Plus size={20} /> <span className="hidden sm:inline">إضافة</span>
                                 </button>
                             </div>
-                        ))}
-                    </div>
+                        )}
 
-                    <div className="border-t border-border/50 pt-4 mt-2 space-y-3">
-                        <div className="flex items-center justify-between">
-                            <span className="text-sm font-bold text-muted-foreground">الإجمالي قبل الخصم</span>
-                            <span className="text-lg font-bold text-foreground">{total.toLocaleString()}</span>
+                        {/* Lines */}
+                        <div className="@container rounded-2xl border border-border overflow-hidden">
+                            <div className="hidden @min-[52rem]:grid @min-[52rem]:grid-cols-[minmax(0,1fr)_8.5rem_8rem_7rem_7.5rem_2.5rem] gap-3 items-center px-4 py-3 bg-muted/30 text-sm font-bold text-muted-foreground">
+                                <span>المادة</span><span className="text-center">التعبئة</span><span className="text-center">الكمية</span>
+                                <span className="text-center">السعر</span><span className="text-center">المجموع</span><span />
+                            </div>
+                            {products.length === 0 && (
+                                <p className="p-10 text-center text-muted-foreground">ابحث عن مادة وأضفها للفاتورة.</p>
+                            )}
+                            {products.map((p, i) => {
+                                const item = itemOf(p.inventory_id);
+                                const options = item ? packagingOptionsFor(item) : [];
+                                const qty = parseFloat(p.qty) || 0;
+                                const price = parseFloat(p.price) || 0;
+                                const available = item ? availableOf(item) : 0;
+                                const goesNegative = !!item && usedOf(item) > available;
+                                const needsReason = (!!p.inventory_id || legacyEdit) && !!p.name.trim() && !(price > 0);
+                                const del = (
+                                    <button type="button" onClick={() => removeProduct(i)} aria-label="حذف المادة" title="حذف"
+                                        className="w-9 h-9 rounded-lg flex items-center justify-center text-rose-400 bg-rose-500/10 border border-rose-500/20 hover:bg-rose-600 hover:text-white transition-colors shrink-0">
+                                        <Trash2 size={16} />
+                                    </button>
+                                );
+                                return (
+                                    <div key={i} data-sale-line className="grid grid-cols-3 @min-[34rem]:grid-cols-4 @min-[52rem]:grid-cols-[minmax(0,1fr)_8.5rem_8rem_7rem_7.5rem_2.5rem] gap-3 items-end @min-[52rem]:items-center px-4 py-4 border-t border-border first:border-t-0 @min-[52rem]:first:border-t">
+                                        {/* item */}
+                                        <div className="col-span-3 @min-[34rem]:col-span-4 @min-[52rem]:col-span-1 self-center flex items-start justify-between gap-3 min-w-0">
+                                            <div className="min-w-0 flex-1">
+                                                {p.inventory_id ? (
+                                                    <>
+                                                        <p className="font-bold text-foreground leading-snug">{p.name}</p>
+                                                        {item?.item_code && <p className="text-xs text-muted-foreground font-mono mt-0.5 text-right" dir="ltr">{item.item_code}</p>}
+                                                    </>
+                                                ) : (
+                                                    <input type="text" value={p.name} onChange={(e) => updateProduct(i, "name", e.target.value)} aria-label="اسم المنتج" className="input-field w-full h-10" />
+                                                )}
+                                            </div>
+                                            <div className="@min-[52rem]:hidden">{del}</div>
+                                        </div>
+                                        {/* packaging */}
+                                        <div className="text-center">
+                                            <span className="@min-[52rem]:hidden block text-[11px] text-muted-foreground mb-1">التعبئة</span>
+                                            {p.inventory_id && item && options.length > 1 ? (
+                                                <select aria-label="التعبئة" value={p.packageUnit || ""} onChange={(e) => selectPackageUnit(i, item.id, e.target.value)} className="input-field w-full h-10 text-sm cursor-pointer">
+                                                    {options.map(option => (
+                                                        <option key={option.unit} value={option.unit} disabled={option.price === null}>
+                                                            {option.unit}{option.price === null ? " (بلا سعر)" : ""}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            ) : <span className="h-10 flex items-center justify-center text-sm font-bold text-foreground">{p.packageUnit || "—"}</span>}
+                                        </div>
+                                        {/* quantity */}
+                                        <div className="text-center">
+                                            <span className="@min-[52rem]:hidden block text-[11px] text-muted-foreground mb-1">الكمية</span>
+                                            <div className="flex items-center h-10 rounded-xl border border-border overflow-hidden bg-background/40">
+                                                <button type="button" onClick={() => stepQty(i, 1)} aria-label="زيادة الكمية" className="w-9 h-full flex items-center justify-center hover:bg-muted text-muted-foreground hover:text-foreground"><Plus size={15} /></button>
+                                                <input type="text" inputMode="decimal" aria-label="الكمية" value={withCommasDecimal(p.qty)} onChange={(e) => updateProduct(i, "qty", decimalsOnly(e.target.value))}
+                                                    className="flex-1 min-w-0 h-full bg-transparent text-center font-bold outline-none border-x border-border" />
+                                                <button type="button" onClick={() => stepQty(i, -1)} aria-label="إنقاص الكمية" className="w-9 h-full flex items-center justify-center hover:bg-muted text-muted-foreground hover:text-foreground"><Minus size={15} /></button>
+                                            </div>
+                                        </div>
+                                        {/* price */}
+                                        <div className="text-center">
+                                            <span className="@min-[52rem]:hidden block text-[11px] text-muted-foreground mb-1">السعر</span>
+                                            {p.inventory_id ? <span className="h-10 flex items-center justify-center font-bold text-foreground">{fmt(price)}</span>
+                                                : <input type="text" inputMode="decimal" aria-label="السعر" value={withCommasDecimal(p.price)} onChange={(e) => updateProduct(i, "price", decimalsOnly(e.target.value))} placeholder="0" className="input-field w-full h-10 text-center" />}
+                                        </div>
+                                        {/* line total */}
+                                        <div className="hidden @min-[34rem]:block text-center">
+                                            <span className="@min-[52rem]:hidden block text-[11px] text-muted-foreground mb-1">المجموع</span>
+                                            <span className="h-10 flex items-center justify-center font-black text-foreground">{fmt(qty * price)}</span>
+                                        </div>
+                                        <div className="hidden @min-[52rem]:flex justify-center">{del}</div>
+                                        {/* notes under the line */}
+                                        {(goesNegative || needsReason) && (
+                                            <div className="col-span-3 @min-[34rem]:col-span-4 @min-[52rem]:col-span-6 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+                                                {goesNegative && item && (
+                                                    <span className="flex items-center gap-1.5 font-bold text-amber-400">
+                                                        <AlertTriangle size={14} /> الرصيد {formatInventoryStock({ ...item, quantity: available })} — يصبح بالسالب
+                                                    </span>
+                                                )}
+                                                {needsReason && (
+                                                    <span className="flex items-center gap-2">
+                                                        <span className="font-bold text-rose-400">السعر صفر، السبب:</span>
+                                                        <select aria-label="سبب السعر صفر" value={p.freeReason || ""} onChange={(e) => updateProduct(i, "freeReason", e.target.value)}
+                                                            className={`input-field h-8 py-0 text-xs w-28 ${p.freeReason ? "" : "border-rose-500/60"}`}>
+                                                            <option value="">اختر</option>
+                                                            <option value="هدية">هدية</option>
+                                                            <option value="ضمان">ضمان</option>
+                                                        </select>
+                                                    </span>
+                                                )}
+                                            </div>
+                                        )}
+                                        <div className="@min-[34rem]:hidden col-span-3 flex items-center justify-between text-sm border-t border-border/50 pt-3">
+                                            <span className="text-muted-foreground">المجموع</span><span className="font-black text-foreground">{fmt(qty * price)} د.ع</span>
+                                        </div>
+                                    </div>
+                                );
+                            })}
                         </div>
+                    </section>
 
-                        <div className="flex items-center justify-between gap-4">
-                            <label htmlFor="sale-discount" className="text-sm font-bold text-amber-400 shrink-0">الخصم (د.ع)</label>
-                            <input
-                                id="sale-discount"
-                                type="text"
-                                inputMode="numeric"
-                                dir="ltr"
-                                value={withCommasDecimal(discount)}
-                                onChange={(e) => setDiscount(decimalsOnly(e.target.value))}
-                                placeholder="0"
-                                className="input-field w-40 text-center font-bold"
-                            />
+                    {/* Summary */}
+                    <aside className="glass-card rounded-2xl border border-border p-5 md:p-6 space-y-5 xl:sticky xl:top-6">
+                        <h2 className="text-lg font-bold flex items-center gap-2"><Receipt className="text-emerald-500" size={22} /> ملخص البيع</h2>
+                        <div className="space-y-3">
+                            <div className="space-y-1.5">
+                                <label htmlFor="sale-customer" className="text-xs font-bold text-muted-foreground">اسم العميل (اختياري)</label>
+                                <input id="sale-customer" type="text" value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="عميل نقدي" className="input-field w-full h-11" />
+                            </div>
+                            <div className="space-y-1.5">
+                                <label htmlFor="sale-phone" className="text-xs font-bold text-muted-foreground">رقم الهاتف (اختياري)</label>
+                                <input id="sale-phone" type="text" inputMode="numeric" dir="ltr" value={customerPhone} onChange={(e) => setCustomerPhone(digitsOnly(e.target.value))} placeholder="07XXXXXXXXX" className="input-field w-full h-11 text-right" />
+                            </div>
+                            <ContractBanner label="بيع مواد" contracts={contracts} contractId={contractId} />
                         </div>
-                        {discountError && <p role="alert" className="text-xs font-bold text-rose-400">{discountError}</p>}
-
-                        <div className="flex items-center justify-between border-t border-border/50 pt-3">
-                            <span className="text-lg font-bold text-foreground">الصافي المطلوب</span>
-                            <span className="text-2xl font-black text-emerald-400">{discountError || netTotal < 0 ? "—" : netTotal.toLocaleString()}</span>
+                        <div className="rounded-2xl border border-border bg-muted/20 p-4 space-y-3">
+                            <div className="flex items-center justify-between"><span className="text-muted-foreground">المجموع</span><span className="font-bold text-lg">{fmt(total)} <span className="text-xs font-normal">د.ع</span></span></div>
+                            <div className="flex items-center justify-between gap-3">
+                                <label htmlFor="sale-discount" className="text-muted-foreground">الخصم</label>
+                                <input id="sale-discount" type="text" inputMode="numeric" dir="ltr" value={withCommasDecimal(discount)} onChange={(e) => setDiscount(decimalsOnly(e.target.value))} placeholder="0" className="input-field w-32 h-10 text-center font-bold" />
+                            </div>
+                            {discountError && <p role="alert" className="text-xs font-bold text-rose-400">{discountError}</p>}
+                            <div className="border-t border-border pt-3 flex items-center justify-between">
+                                <span className="text-lg font-bold">الصافي</span>
+                                <span className="text-2xl font-black text-emerald-400">{netShown} <span className="text-sm">د.ع</span></span>
+                            </div>
                         </div>
-                    </div>
+                        <button onClick={handleSave} disabled={loading || products.length === 0} className="hidden md:flex w-full py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-lg items-center justify-center gap-2 shadow-lg shadow-emerald-600/20 disabled:opacity-50 disabled:cursor-not-allowed">
+                            {loading ? <><Loader2 className="animate-spin" size={22} /> جاري الحفظ...</> : <><ShoppingCart size={22} /> {saveLabel}</>}
+                        </button>
+                        <button onClick={async () => { if (await mayLeave()) onClose(); }} className="hidden md:block w-full py-3 rounded-2xl border border-border hover:bg-muted font-bold text-muted-foreground">إلغاء</button>
+                    </aside>
                 </div>
+            </div>
 
-                <div className="flex gap-3">
-                    <button onClick={handleSave} disabled={loading} className="flex-1 py-3.5 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 text-white font-bold rounded-2xl transition-all shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2 disabled:opacity-60">
-                        {loading ? <><Loader2 className="animate-spin w-5 h-5" /> جاري الحفظ...</> : <><ShoppingCart size={20} /> {editReportId ? "حفظ التعديلات" : "تسجيل البيع"}</>}
-                    </button>
+            {/* Phones: the net and the save button stay at the bottom of the screen */}
+            <div className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-border bg-background/95 backdrop-blur-xl p-3 flex items-center gap-3">
+                <div className="shrink-0">
+                    <p className="text-[11px] text-muted-foreground">الصافي</p>
+                    <p className="text-lg font-black text-emerald-400 leading-tight">{netShown}</p>
                 </div>
+                <button onClick={handleSave} disabled={loading || products.length === 0} className="flex-1 h-12 rounded-xl bg-emerald-600 text-white font-bold flex items-center justify-center gap-2 disabled:opacity-50">
+                    {loading ? <Loader2 className="animate-spin" size={20} /> : <ShoppingCart size={20} />} {saveLabel}
+                </button>
             </div>
         </div>
     );
