@@ -802,21 +802,23 @@ export default function WorkOrderDetailPage() {
         </div>
     );
 
-    const totalEstimatedSeconds = order.estimated_duration * 60;
-    const isOverdue = order.status !== 'تم الانتهاء' && liveSeconds > totalEstimatedSeconds;
+    // An order saved without an estimate has no countdown (it printed «NaN:NaN» and «0د»).
+    const hasEstimate = Number(order.estimated_duration) > 0;
+    const totalEstimatedSeconds = hasEstimate ? Number(order.estimated_duration) * 60 : 0;
+    const isOverdue = hasEstimate && order.status !== 'تم الانتهاء' && liveSeconds > totalEstimatedSeconds;
 
     const liveTimeString = fmtHMS(liveSeconds);
     const remainingSeconds = totalEstimatedSeconds - liveSeconds; // negative => overtime
     const progressPct = totalEstimatedSeconds > 0 ? Math.min(100, (liveSeconds / totalEstimatedSeconds) * 100) : 0;
 
     return (
-        <div className="p-4 md:p-8 space-y-6 max-w-5xl mx-auto" dir="rtl">
+        <div className="p-4 md:p-8 space-y-6 max-w-6xl mx-auto" dir="rtl">
             {/* Header */}
             <div className="print:hidden flex flex-col md:flex-row justify-between gap-4 items-start md:items-center bg-card p-6 rounded-3xl border border-border shadow-sm">
                 <div>
                     <div className="flex items-center gap-2 mb-2">
                         <button onClick={() => router.back()} className="text-muted-foreground hover:text-foreground transition-colors p-1 bg-muted rounded-md border border-border" title="رجوع خطوة"><ArrowRight size={16}/></button>
-                        <h1 className="text-2xl md:text-3xl font-display font-bold text-foreground flex items-center gap-3">
+                        <h1 className="text-2xl md:text-3xl font-display font-bold text-foreground flex items-center gap-3 whitespace-nowrap">
                             تفاصيل أمر العمل <span className="bg-rose-500/10 text-rose-500 border border-rose-500/20 px-3 py-1 rounded-xl text-lg flex items-center font-mono font-black">#{order.report_number}</span>
                         </h1>
                     </div>
@@ -836,9 +838,9 @@ export default function WorkOrderDetailPage() {
                 <div className="flex flex-wrap gap-3">
                     <button
                         onClick={() => { setPreviewOpen(true); setPreviewMode('short'); }}
-                        className="px-4 py-2.5 bg-cyan-600/10 hover:bg-cyan-600/20 border border-cyan-500/20 text-cyan-400 font-bold transition-all flex items-center gap-2 rounded-xl text-xs md:text-sm shadow-sm shadow-cyan-950/20"
+                        className="px-4 py-2.5 bg-card hover:bg-muted border border-border text-foreground font-bold transition-all flex items-center gap-2 rounded-xl text-xs md:text-sm"
                     >
-                        <Eye size={16} /> معاينة التقرير 🔍
+                        <Eye size={16} /> معاينة التقرير
                     </button>
                     <div className="flex bg-background border border-border rounded-xl shadow-sm overflow-hidden">
                         <button 
@@ -869,7 +871,7 @@ export default function WorkOrderDetailPage() {
                     )}
                     {order.status === 'قيد العمل' && (
                         <button onClick={handleComplete} className="px-6 py-2.5 rounded-xl bg-emerald-600 text-white font-bold hover:bg-emerald-500 transition-all flex items-center gap-2 shadow-lg shadow-emerald-500/30">
-                            <StopCircle size={18} /> إنهاء الصيانة (Finish)
+                            <StopCircle size={18} /> إنهاء الصيانة
                         </button>
                     )}
                     {order.status === 'تم الانتهاء' && (
@@ -895,19 +897,21 @@ export default function WorkOrderDetailPage() {
                         <div className="mb-4">
                             <Activity className={order.status === 'تم الانتهاء' ? 'text-emerald-500' : isOverdue ? 'text-rose-500 animate-pulse' : 'text-blue-500'} size={48} />
                         </div>
-                        <p className="text-muted-foreground font-bold mb-2 uppercase text-xs tracking-wider">الزمن المستغرق (Live Timing)</p>
+                        <p className="text-muted-foreground font-bold mb-2 text-sm">الزمن المستغرق</p>
                         <p className={`text-6xl font-display font-black font-mono mb-2 ${order.status === 'تم الانتهاء' ? 'text-emerald-500' : isOverdue ? 'text-rose-500' : 'text-blue-500'}`}>
                             {order.status === 'تم الانتهاء' ? fmtHMS((order.elapsed_time || 0) * 60) : liveTimeString}
                         </p>
                         <p className="text-muted-foreground text-sm font-medium flex items-center justify-center gap-2">
-                            من أصل <span className="text-foreground font-bold bg-muted px-2 py-0.5 rounded border border-border">{fmtDurationMin(order.estimated_duration)}</span> مقدرة
+                            {hasEstimate
+                                ? <>من أصل <span className="text-foreground font-bold bg-muted px-2 py-0.5 rounded border border-border">{fmtDurationMin(order.estimated_duration)}</span> مقدرة</>
+                                : <>لم يُحدد وقت مقدّر</>}
                             {order.status !== 'تم الانتهاء' && (
-                                <button onClick={handleEditTime} className="text-blue-500 hover:text-blue-400 p-1 bg-blue-500/10 rounded">تعديل</button>
+                                <button onClick={handleEditTime} className="text-blue-500 hover:text-blue-400 px-2 py-1 bg-blue-500/10 rounded">{hasEstimate ? "تعديل" : "تحديد الوقت"}</button>
                             )}
                         </p>
 
                         {/* Remaining time + progress (while in progress) */}
-                        {order.status === 'قيد العمل' && (
+                        {order.status === 'قيد العمل' && hasEstimate && (
                             <div className="w-full mt-3">
                                 <p className={`text-sm font-bold mb-1.5 ${isOverdue ? 'text-rose-500' : 'text-emerald-500'}`}>
                                     {isOverdue ? `تجاوز الوقت بـ ${fmtHMS(-remainingSeconds)}` : `المتبقي ${fmtHMS(remainingSeconds)}`}
@@ -1001,7 +1005,7 @@ export default function WorkOrderDetailPage() {
                             </div>
                             
                             <div>
-                                <label className="text-xs font-bold text-muted-foreground block mb-1">رقم الخانة (Bay Number)</label>
+                                <label className="text-xs font-bold text-muted-foreground block mb-1">رقم الخانة</label>
                                 <input
                                     type="text"
                                     list="wo-bay-list"
@@ -1016,7 +1020,7 @@ export default function WorkOrderDetailPage() {
                             </div>
 
                             <div>
-                                <label className="text-xs font-bold text-muted-foreground block mb-1">عداد السيارة (Odometer)</label>
+                                <label className="text-xs font-bold text-muted-foreground block mb-1">عداد السيارة</label>
                                 <div className="flex gap-2">
                                     <input
                                         type="text"
@@ -1100,7 +1104,7 @@ export default function WorkOrderDetailPage() {
                     {/* Part 1: Requested Services */}
                     <div>
                         <div className="flex justify-between items-center mb-4 pb-3 border-b border-rose-500/10">
-                            <h2 className="text-lg font-bold text-foreground flex items-center gap-2"><Wrench className="text-rose-500" size={20}/> الخدمات المطلوبة (Services)</h2>
+                            <h2 className="text-lg font-bold text-foreground flex items-center gap-2"><Wrench className="text-rose-500" size={20}/> الخدمات المطلوبة</h2>
                         <button onClick={() => setIsAddingSvc(!isAddingSvc)} className="text-blue-600 hover:text-blue-500 text-sm font-bold flex items-center gap-1 bg-blue-500/10 border border-blue-500/20 px-3 py-1.5 rounded-lg transition-colors font-ibm">
                             <Plus size={16} /> إضافة خدمة إضافية
                         </button>
@@ -1684,7 +1688,7 @@ export default function WorkOrderDetailPage() {
                     {/* Part 2: Detailed Inspected Items (Health Check) */}
                     <div>
                         <div className="flex justify-between items-center mb-4 pb-3 border-b border-emerald-500/10">
-                            <h2 className="text-lg font-bold text-foreground flex items-center gap-2"><CheckCircle2 className="text-emerald-500" size={20}/> تشخيص الأعطال (Diagnosis)</h2>
+                            <h2 className="text-lg font-bold text-foreground flex items-center gap-2"><CheckCircle2 className="text-emerald-500" size={20}/> تشخيص الأعطال</h2>
                             <button onClick={() => setIsDiagnosing(true)} className="text-emerald-600 hover:text-emerald-500 text-sm font-bold flex items-center gap-1 bg-emerald-500/10 border border-emerald-500/20 px-3 py-1.5 rounded-lg transition-colors font-ibm">
                                 <Plus size={16} /> تسجيل عطل فني
                             </button>
@@ -1777,7 +1781,7 @@ export default function WorkOrderDetailPage() {
                     {/* الفحص الشامل — full inspection checklist, opened on the floor */}
                     <div>
                         <div className="flex justify-between items-center mb-4 pb-3 border-b border-blue-500/10">
-                            <h2 className="text-lg font-bold text-foreground flex items-center gap-2"><Eye className="text-blue-500" size={20}/> الفحص الشامل (Inspection)</h2>
+                            <h2 className="text-lg font-bold text-foreground flex items-center gap-2"><Eye className="text-blue-500" size={20}/> الفحص الشامل</h2>
                             <button onClick={openInspection} className="text-blue-500 hover:text-blue-400 text-sm font-bold flex items-center gap-1 bg-blue-500/10 border border-blue-500/20 px-3 py-1.5 rounded-lg transition-colors font-ibm">
                                 <Eye size={16} /> {showInspection ? "إغلاق" : "فتح فحص شامل"}
                             </button>

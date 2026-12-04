@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { invoiceMoney } from "@/lib/contracts";
+import { StatTile } from "@/components/shared/StatTile";
 
 type Vehicle = {
     id: string;
@@ -241,10 +242,13 @@ export default function CustomerProfilePage() {
                                     <span dir="ltr">{client.phone}</span>
                                 </div>
 
-                                <div className="flex items-center gap-2 text-muted-foreground text-sm">
-                                    <Calendar size={14} className="text-emerald-400" />
-                                    <span>عميل منذ: {new Date(client.created_at).toLocaleDateString("en-GB")}</span>
-                                </div>
+                                {/* Only when the date is known (an unreadable one printed «Invalid Date»). */}
+                                {client.created_at && !isNaN(new Date(client.created_at).getTime()) && (
+                                    <div className="flex items-center gap-2 text-muted-foreground text-sm">
+                                        <Calendar size={14} className="text-emerald-400" />
+                                        <span>عميل منذ: {new Date(client.created_at).toLocaleDateString("en-GB")}</span>
+                                    </div>
+                                )}
 
                                 {driverRoute && (
                                     <div className="flex items-center gap-2 text-sm font-bold text-sky-500 bg-sky-500/10 border border-sky-500/20 rounded-full px-3 py-1">
@@ -274,22 +278,14 @@ export default function CustomerProfilePage() {
                 </div>
 
                 {/* ─── Stats Row ─── */}
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
                     {[
                         { icon: ClipboardList, label: "إجمالي الزيارات", value: totalVisits, color: "text-blue-400", bg: "bg-blue-500/10" },
                         { icon: CheckCircle2, label: "عمليات مكتملة", value: completedReports, color: "text-emerald-400", bg: "bg-emerald-500/10" },
                         { icon: Car, label: "المركبات المسجلة", value: client.vehicles?.length ?? 0, color: "text-purple-400", bg: "bg-purple-500/10" },
                         { icon: TrendingUp, label: "إجمالي المدفوعات", value: `${totalSpent.toLocaleString()} د.ع`, color: "text-rose-400", bg: "bg-rose-500/10" },
                     ].map((stat, i) => (
-                        <div key={i} className="glass-card p-5 rounded-2xl border border-border flex items-center gap-4">
-                            <div className={`p-3 ${stat.bg} rounded-xl shrink-0`}>
-                                <stat.icon size={20} className={stat.color} />
-                            </div>
-                            <div className="min-w-0">
-                                <p className="text-muted-foreground text-xs truncate">{stat.label}</p>
-                                <p className="text-foreground font-bold text-xl">{stat.value}</p>
-                            </div>
-                        </div>
+                        <StatTile key={i} icon={<stat.icon size={18} />} tone={`${stat.color} ${stat.bg}`} title={stat.label} value={stat.value} />
                     ))}
                 </div>
 

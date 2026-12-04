@@ -1429,7 +1429,7 @@ export default function SectorReception({
                         <h1 className="text-2xl md:text-3xl font-display font-bold text-foreground mb-2 flex items-center gap-3">
                             <FileText className="text-rose-500" size={32} />
                             {editReportId
-                                ? `${isSale ? "تعديل بيع" : "تعديل أمر العمل"}${reportNumber ? ` #${reportNumber}` : ""}`
+                                ? `${isSale ? "تعديل بيع" : "تعديل أمر العمل"}${reportNumber ? ` \u2066#${reportNumber}\u2069` : ""}`
                                 : isSale ? "بيع منتج" : "أمر عمل جديد"}
                         </h1>
                         <p className="text-muted-foreground">{editReportId ? "عدّل البيانات ثم احفظ — لن يتغيّر شيء قبل الحفظ." : isSale ? "بيع منتج مباشر للعميل (بدون اسم فني)" : "إنشاء بطاقة عمل مفصّلة مطابقة للنموذج الرسمي للورشة"}</p>
