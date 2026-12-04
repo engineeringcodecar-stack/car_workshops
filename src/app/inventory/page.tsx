@@ -451,14 +451,14 @@ export default function InventoryPage() {
                 </div>
                 {preview && <div className="glass-card rounded-2xl p-5 space-y-4">
                     <div className="flex flex-wrap justify-between items-center gap-3"><div><h3 className="text-lg font-bold">المعاينة: {MODE_LABEL[preview.mode]}</h3><p className="text-sm text-muted-foreground">{preview.fileName} • {preview.sheetName} • {preview.rows.length.toLocaleString("en-US")} صف صالح</p></div><button onClick={commitImport} disabled={importing} className="px-5 py-2.5 rounded-xl bg-emerald-600 disabled:opacity-60 text-white font-bold">{importing ? <><Loader2 className="animate-spin inline ml-2" size={16} />جارٍ التطبيق...</> : "تطبيق الاستيراد"}</button></div>
-                    {preview.notes.length > 0 && <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3 text-sm text-sky-200 space-y-2">
+                    {preview.notes.length > 0 && <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3 text-sm text-foreground space-y-2">
                         {preview.notes.filter(n => !n.startsWith("السطر")).map((n, i) => <p key={i} className="font-bold">{n}</p>)}
                         {preview.notes.some(n => n.startsWith("السطر")) && <ul className="max-h-40 overflow-y-auto text-xs space-y-0.5 list-disc pr-5">{preview.notes.filter(n => n.startsWith("السطر")).map((n, i) => <li key={i}>{n}</li>)}</ul>}
                     </div>}
-                    {preview.warnings.length > 0 && <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200 space-y-2">
+                    {preview.warnings.length > 0 && <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-foreground space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="font-bold">سيُتخطّى {preview.warnings.length.toLocaleString("en-US")} صف لبيانات ناقصة أو مكررة، ويُستورد الباقي.</span>
-                            {preview.skipped.length > 0 && <button onClick={downloadSkipped} className="px-3 py-1.5 rounded-lg border border-amber-500/40 text-amber-200 font-bold hover:bg-amber-500/10 flex items-center gap-1.5"><Download size={14} />تنزيل الصفوف المتخطاة</button>}
+                            {preview.skipped.length > 0 && <button onClick={downloadSkipped} className="px-3 py-1.5 rounded-lg border border-amber-500/40 text-foreground font-bold hover:bg-amber-500/10 flex items-center gap-1.5"><Download size={14} />تنزيل الصفوف المتخطاة</button>}
                         </div>
                         <ul className="max-h-40 overflow-y-auto text-xs space-y-0.5 list-disc pr-5">{preview.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
                     </div>}
