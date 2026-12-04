@@ -11,6 +11,7 @@ import { digitsOnly, decimalsOnly, withCommasDecimal } from "@/lib/format";
 import { useContracts } from "@/lib/contracts";
 import type { Json } from "@/lib/types";
 import { priceForPackage } from "@/lib/inventory";
+import { fetchAllPaged } from "@/lib/paged";
 import ContractBanner from "@/components/ContractBanner";
 import { ShoppingCart, ArrowRight, Plus, Trash2, Printer, Loader2, CheckCircle2 } from "lucide-react";
 
@@ -84,18 +85,17 @@ export default function SaleForm({
         if (!activeBranchId) { setInventoryProducts([]); return; }
         let cancelled = false;
         (async () => {
-            const { data, error } = await supabase.from("inventory")
-                .select("id,item_code,name,quantity,branch_id,sell_price,base_unit,unit1,unit2,unit3,unit1_to_unit2,unit2_to_unit3,price_unit1,price_unit2,price_unit3")
-                .eq("branch_id", activeBranchId)
-                .gt("quantity", 0)
-                .order("name");
-            if (!cancelled) {
-                if (error) {
-                    console.error("Failed to load warehouse products:", error);
-                    setInventoryProducts([]);
-                } else {
-                    setInventoryProducts((data || []) as InventoryProduct[]);
-                }
+            // Every item, including ones at 0 (they are sold and their balance reads negative), paged past
+            // the 1,000-row cap: a branch holds more than that.
+            try {
+                const rows = await fetchAllPaged<InventoryProduct>((from, to) => supabase.from("inventory")
+                    .select("id,item_code,name,quantity,branch_id,sell_price,base_unit,unit1,unit2,unit3,unit1_to_unit2,unit2_to_unit3,price_unit1,price_unit2,price_unit3")
+                    .eq("branch_id", activeBranchId)
+                    .order("name").order("id").range(from, to) as unknown as PromiseLike<{ data: InventoryProduct[] | null; error: unknown }>);
+                if (!cancelled) setInventoryProducts(rows);
+            } catch (error) {
+                console.error("Failed to load warehouse products:", error);
+                if (!cancelled) setInventoryProducts([]);
             }
         })();
         return () => { cancelled = true; };

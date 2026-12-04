@@ -6,9 +6,9 @@
 // order is finished and gives it back if the order is reopened, cancelled or deleted
 // (migration 20261129_work_order_stock.sql).
 //
-// Every item of the branch is listed. One with no stock left is grey and marked «نافد»: it cannot
-// be added (finishing the order would fail on the missing stock) and has a «طلب توفير» button that
-// opens a parts request for it.
+// Every item of the branch is listed and can be added, even with no balance left: the balance then
+// reads negative (20261215_negative_stock.sql). One at zero or below is marked «نافد» and keeps a
+// «طلب توفير» button that opens a parts request for it.
 import { useEffect, useMemo, useState } from "react";
 import { formatInventoryStock, packagingOptions, getBaseUnit, isServiceItem, type InventoryPackaging } from "@/lib/inventory";
 import { decimalsOnly, withCommasDecimal } from "@/lib/format";
@@ -124,7 +124,7 @@ export default function StockMaterials({ branchId, lines, onChange, request, rep
         setUnit(getBaseUnit(item));
     };
     const add = () => {
-        if (!picked || !chosen || chosen.price === null || !(parseFloat(qty) > 0) || tooMuch) return;
+        if (!picked || !chosen || chosen.price === null || !(parseFloat(qty) > 0)) return;
         onChange([...lines, makeLine({ id: picked.id, name: picked.name, code: picked.murabba_id || picked.item_code }, unit, qty, chosen.price)]);
         setPickId(""); setUnit(""); setQty("1"); setSearch("");
     };
@@ -143,11 +143,11 @@ export default function StockMaterials({ branchId, lines, onChange, request, rep
                 const item = byId.get(line.stock.inventory_id);
                 const foreign = loaded && !item;
                 const short = !!item && usedBy(item) > baseAvailable(item) + EPS;
-                return <div key={line.id} className={`flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 ${foreign || short ? "border-rose-500/40 bg-rose-500/5" : "border-border bg-background/40"}`}>
+                return <div key={line.id} className={`flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 ${foreign ? "border-rose-500/40 bg-rose-500/5" : short ? "border-amber-500/40 bg-amber-500/5" : "border-border bg-background/40"}`}>
                     <div className="flex-1 min-w-[160px]">
                         <div className="text-sm font-bold">{line.stock.name} <span className="text-muted-foreground font-normal">— {line.stock.packageUnit}</span></div>
-                        <div className={`text-[11px] ${short ? "text-rose-400 font-bold" : "text-muted-foreground"}`}>{foreign ? "هذه المادة ليست من مخزن هذا الفرع — احذفها واختر من مخزن الفرع"
-                            : short ? `الكمية${lines.filter(l => l.stock.inventory_id === item.id).length > 1 ? " (مجموع سطور هذه المادة)" : ""} أكبر من المتوفر (${formatInventoryStock({ ...item, quantity: baseAvailable(item) })}) — لن يكتمل أمر العمل حتى تُقلَّل أو يُضاف رصيد`
+                        <div className={`text-[11px] ${foreign ? "text-rose-400 font-bold" : short ? "text-amber-400 font-bold" : "text-muted-foreground"}`}>{foreign ? "هذه المادة ليست من مخزن هذا الفرع — احذفها واختر من مخزن الفرع"
+                            : short ? `الكمية${lines.filter(l => l.stock.inventory_id === item.id).length > 1 ? " (مجموع سطور هذه المادة)" : ""} أكبر من المتوفر (${formatInventoryStock({ ...item, quantity: baseAvailable(item) })}) — عند إنهاء الأمر يصبح رصيدها بالسالب`
                             : `${Number(line.stock.unitPrice).toLocaleString("en-US")} د.ع للـ${line.stock.packageUnit}${item ? ` • المتوفر: ${formatInventoryStock(item)}` : ""}`}</div>
                     </div>
                     <input type="text" inputMode="decimal" aria-label="الكمية" value={withCommasDecimal(line.qty)} onChange={e => setLineQty(line, decimalsOnly(e.target.value))} className="input-field text-xs py-1.5 w-20 text-center" />
@@ -166,13 +166,13 @@ export default function StockMaterials({ branchId, lines, onChange, request, rep
                 {!loaded ? <p className="p-3 text-xs text-muted-foreground">جاري تحميل المخزن...</p>
                     : matches.length === 0 ? <p className="p-3 text-xs text-muted-foreground">لا توجد مادة بهذا الاسم في مخزن الفرع.</p>
                     : matches.map(i => {
-                        const out = !usable(i);
+                        const out = !usable(i); // نافد: still addable, the balance goes negative
                         const code = i.murabba_id || i.item_code;
-                        return <div key={i.id} className={`flex items-center gap-2 px-3 py-2 text-xs ${out ? "opacity-60" : pickId === i.id ? "bg-emerald-500/15" : "hover:bg-muted/60 cursor-pointer"}`}
-                            onClick={() => { if (!out) pick(i); }} role={out ? undefined : "button"} aria-disabled={out || undefined}>
+                        return <div key={i.id} className={`flex items-center gap-2 px-3 py-2 text-xs cursor-pointer ${pickId === i.id ? "bg-emerald-500/15" : "hover:bg-muted/60"}`}
+                            onClick={() => pick(i)} role="button">
                             <span className={`flex-1 min-w-0 truncate font-bold ${out ? "text-muted-foreground" : ""}`}>{i.name}{code ? <span className="font-normal text-muted-foreground"> — {code}</span> : null}</span>
                             {out ? <>
-                                <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold text-muted-foreground">نافد</span>
+                                <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold text-muted-foreground" dir="rtl">نافد{Number(i.quantity) < 0 ? ` (${formatInventoryStock(i)})` : ""}</span>
                                 <button type="button" onClick={e => { e.stopPropagation(); setAsking(i); }}
                                     className="shrink-0 flex items-center gap-1 rounded-lg border border-amber-500/40 px-2 py-1 text-[10px] font-bold text-amber-400 hover:bg-amber-500/10">
                                     <PackageSearch size={12} /> طلب توفير
@@ -191,9 +191,9 @@ export default function StockMaterials({ branchId, lines, onChange, request, rep
                 <label className="text-[11px] text-muted-foreground">الكمية
                     <input type="text" inputMode="decimal" value={withCommasDecimal(qty)} onChange={e => setQty(decimalsOnly(e.target.value))} className="input-field text-xs py-1.5 w-full mt-1 text-center" />
                 </label>
-                <button type="button" onClick={add} disabled={!chosen || chosen.price === null || !(parseFloat(qty) > 0) || tooMuch}
+                <button type="button" onClick={add} disabled={!chosen || chosen.price === null || !(parseFloat(qty) > 0)}
                     className="flex items-center justify-center gap-1 px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold disabled:opacity-40"><Plus size={14} />إضافة</button>
-                {tooMuch && <p className="sm:col-span-4 text-[11px] font-bold text-rose-400">المتوفر {formatInventoryStock({ ...picked, quantity: left })} فقط{usedBy(picked) > 0 ? " بعد ما أُضيف منها في هذا الأمر" : ""} — قلّل الكمية حتى تُضاف.</p>}
+                {tooMuch && <p className="sm:col-span-4 text-[11px] font-bold text-amber-400">المتوفر {formatInventoryStock({ ...picked, quantity: left })} فقط{usedBy(picked) > 0 ? " بعد ما أُضيف منها في هذا الأمر" : ""} — تُضاف ويصبح رصيدها بالسالب.</p>}
             </div>}
         </div>}
 

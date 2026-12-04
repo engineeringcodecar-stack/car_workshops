@@ -1887,8 +1887,9 @@ export default function StandardReception({
                                                                         const df = df0;
                                                                         const resolvedListId = !isSectorBranch && df.listId && df.listId !== 'technicianNames' && df.listId !== 'supervisorNames' && df.listId !== 'receptionistNames' && df.listId !== 'bayNumbers' ? "materials" : df.listId;
                                                                         const fieldKey = svc.key + "_" + df.key;
-                                                                        const suggestions = (focusedListId === resolvedListId && focusedFieldKey === fieldKey) ? getFilteredSuggestions() : [];
                                                                         const isMat = df.key === "brand" || df.key === "type";
+                                                                        // A material is suggested from the branch stock only (no typed-in list).
+                                                                        const suggestions = !isMat && (focusedListId === resolvedListId && focusedFieldKey === fieldKey) ? getFilteredSuggestions() : [];
                                                                         const hits = isMat && focusedFieldKey === fieldKey ? stockHits(branchStock.items, entry.details[df.key] || "") : [];
                                                                         return (
                                                                             <div key={df.key} className="relative flex-1 min-w-[120px]">
@@ -2012,7 +2013,7 @@ export default function StandardReception({
                                                                                         setFocusedInputValue(e.target.value);
                                                                                     }}
                                                                                     onFocus={() => {
-                                                                                        setFocusedListId("materials");
+                                                                                        setFocusedListId(null); // products are suggested from the branch stock only
                                                                                         setFocusedFieldKey(svc.key + "_" + k);
                                                                                         setFocusedInputValue(entry.details[k] || "");
                                                                                     }}
@@ -2148,8 +2149,9 @@ export default function StandardReception({
                                                             }
                                                             const resolvedListId = !isSectorBranch && df.listId && df.listId !== 'technicianNames' && df.listId !== 'supervisorNames' && df.listId !== 'receptionistNames' && df.listId !== 'bayNumbers' ? "materials" : df.listId;
                                                             const fieldKey = svc.key + "_" + df.key;
-                                                            const suggestions = (focusedListId === resolvedListId && focusedFieldKey === fieldKey) ? getFilteredSuggestions() : [];
                                                             const isMat = df.key === "brand" || df.key === "type";
+                                                            // A material is suggested from the branch stock only (no typed-in list).
+                                                            const suggestions = !isMat && (focusedListId === resolvedListId && focusedFieldKey === fieldKey) ? getFilteredSuggestions() : [];
                                                             const hits = isMat && focusedFieldKey === fieldKey ? stockHits(branchStock.items, entry.details[df.key] || "") : [];
                                                             return (
                                                                 <div key={df.key} className="relative flex-1 min-w-[120px]">

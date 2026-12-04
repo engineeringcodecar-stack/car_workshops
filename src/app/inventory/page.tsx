@@ -25,7 +25,8 @@ type InventoryRow = {
     location: string | null; notes: string | null; created_at: string | null; branches?: { name: string } | null;
 };
 type InventoryColumn = { key: string; label: string; price?: boolean; defaultVisible?: boolean; value: (item: InventoryRow, branches: Branch[]) => ReactNode; exportValue?: (item: InventoryRow, branches: Branch[]) => unknown };
-type Preview = { mode: ImportMode; fileName: string; sheetName: string; rows: ParsedRow[]; warnings: string[] };
+/** skipped: the file's rows left out (header row first, the reason in a last column), to download, fix and import again. */
+type Preview = { mode: ImportMode; fileName: string; sheetName: string; rows: ParsedRow[]; warnings: string[]; skipped: unknown[][] };
 
 const MODE_LABEL: Record<ImportMode, string> = {
     full: "تحميل/تحديث المخزن الكامل",
@@ -288,20 +289,27 @@ export default function InventoryPage() {
         if (matrix.length < 2) { showError("لا توجد بيانات", "يجب أن يحتوي الملف على صف عناوين وصف بيانات واحد على الأقل."); return; }
         const { parsed, warnings } = parseInventorySheet(matrix, modeForSheet(sheetName) || mode, branches, importBranch);
         const selectedMode = modeForSheet(sheetName) || mode;
-        if (warnings.length) {
-            showError("الملف يحتاج تصحيحاً", warnings.slice(0, 6).join("\n") + (warnings.length > 6 ? `\nوهناك ${warnings.length - 6} ملاحظات إضافية.` : ""));
+        // Rows with missing data are skipped and listed; the valid ones can be imported now.
+        if (!parsed.length) {
+            showError("لا يوجد صف صالح", warnings.length ? warnings.slice(0, 6).join("\n") + (warnings.length > 6 ? `\nوهناك ${warnings.length - 6} ملاحظات إضافية.` : "") : "الملف لا يحتوي صفوفاً.");
             setPreview(null);
             return;
         }
-        if (!parsed.length) { setPreview(null); return; }
-        setPreview({ mode: selectedMode, fileName, sheetName, rows: parsed, warnings });
+        const reasons = new Map<number, string>();
+        for (const w of warnings) {
+            const m = w.match(/^السطر (\d+): (.*)$/);
+            if (m) reasons.set(Number(m[1]), [reasons.get(Number(m[1])), m[2]].filter(Boolean).join(" • "));
+        }
+        const skipped = reasons.size ? [[...(matrix[0] as unknown[]), "سبب التخطي", "سطر الملف"],
+            ...[...reasons].sort((a, b) => a[0] - b[0]).map(([row, why]) => [...((matrix[row - 1] as unknown[]) || []), why, row])] : [];
+        setPreview({ mode: selectedMode, fileName, sheetName, rows: parsed, warnings, skipped });
     };
 
     const commitImport = async () => {
         if (!preview) return;
         const confirmed = await showConfirm(
             "تأكيد تحديث المخزن",
-            `سيتم تطبيق ${preview.rows.length.toLocaleString("en-US")} صف في وضع «${MODE_LABEL[preview.mode]}». سيتم التراجع عن العملية كاملة إذا فشل أي صف.`,
+            `سيتم تطبيق ${preview.rows.length.toLocaleString("en-US")} صف في وضع «${MODE_LABEL[preview.mode]}».${preview.warnings.length ? ` يُتخطّى ${preview.warnings.length.toLocaleString("en-US")} صف ناقص (نزّل قائمتها وصحّحها ثم استوردها لاحقاً).` : ""} سيتم التراجع عن العملية كاملة إذا فشل أي صف.`,
             "تطبيق التحديث",
             false
         );
@@ -325,6 +333,14 @@ export default function InventoryPage() {
         } finally {
             setImporting(false);
         }
+    };
+
+    // The skipped rows as they were in the file, plus why: fix them there and import that file again.
+    const downloadSkipped = () => {
+        if (!preview?.skipped.length) return;
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(preview.skipped), preview.sheetName.slice(0, 31) || "المخزن");
+        XLSX.writeFile(wb, `صفوف متخطاة - ${preview.fileName.replace(/\.xlsx?$/i, "")}.xlsx`);
     };
 
     const exportInventory = () => {
@@ -434,7 +450,13 @@ export default function InventoryPage() {
                 </div>
                 {preview && <div className="glass-card rounded-2xl p-5 space-y-4">
                     <div className="flex flex-wrap justify-between items-center gap-3"><div><h3 className="text-lg font-bold">المعاينة: {MODE_LABEL[preview.mode]}</h3><p className="text-sm text-muted-foreground">{preview.fileName} • {preview.sheetName} • {preview.rows.length.toLocaleString("en-US")} صف صالح</p></div><button onClick={commitImport} disabled={importing} className="px-5 py-2.5 rounded-xl bg-emerald-600 disabled:opacity-60 text-white font-bold">{importing ? <><Loader2 className="animate-spin inline ml-2" size={16} />جارٍ التطبيق...</> : "تطبيق الاستيراد"}</button></div>
-                    {preview.warnings.length > 0 && <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200">تم استبعاد {preview.warnings.length} صف لوجود بيانات ناقصة أو مكررة. أول الملاحظات: {preview.warnings.slice(0,3).join(" • ")}</div>}
+                    {preview.warnings.length > 0 && <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-bold">سيُتخطّى {preview.warnings.length.toLocaleString("en-US")} صف لبيانات ناقصة أو مكررة، ويُستورد الباقي.</span>
+                            {preview.skipped.length > 0 && <button onClick={downloadSkipped} className="px-3 py-1.5 rounded-lg border border-amber-500/40 text-amber-200 font-bold hover:bg-amber-500/10 flex items-center gap-1.5"><Download size={14} />تنزيل الصفوف المتخطاة</button>}
+                        </div>
+                        <ul className="max-h-40 overflow-y-auto text-xs space-y-0.5 list-disc pr-5">{preview.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
+                    </div>}
                     <div className="overflow-auto border border-border rounded-xl"><table className="w-full text-sm"><thead className="bg-muted"><tr><th className="p-2">سطر الملف</th><th className="p-2">الفرع</th><th className="p-2">ت</th><th className="p-2">المادة</th><th className="p-2">العدد / الأسعار</th></tr></thead><tbody>{preview.rows.slice(0,20).map(row => <tr key={`${row.__key}:${row.__row}`} className="border-t border-border"><td className="p-2 text-center">{row.__row}</td><td className="p-2">{branches.find(b => b.id === row.branch_id)?.name}</td><td className="p-2 font-mono">{row.murabba_id as string}</td><td className="p-2">{String(row.name || "—")}</td><td className="p-2">{row.quantity !== undefined ? String(row.quantity) : [row.sell_price, row.price_unit2, row.price_unit3].filter(v => v !== undefined).map(v => Number(v).toLocaleString("en-US")).join(" / ") || "—"}</td></tr>)}</tbody></table></div>
                     {preview.rows.length > 20 && <p className="text-xs text-muted-foreground">معروض أول 20 صفًا؛ سيتم إرسال كل الصفوف الصالحة ({preview.rows.length.toLocaleString("en-US")}).</p>}
                 </div>}

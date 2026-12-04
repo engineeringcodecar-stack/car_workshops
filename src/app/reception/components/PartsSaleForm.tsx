@@ -149,11 +149,11 @@ export default function PartsSaleForm({ branches, selectedBranchId, onClose }: {
     const showHits = cleanSearch(search).length >= 2;
 
     const addItem = (item: StockItem) => {
+        // A part with no balance is still sold: its balance then reads negative (20261215_negative_stock.sql).
         const have = Number(item.quantity) || 0;
-        if (have <= 0) { openNeed(item.name, item.item_code || "", item.id); return; }
         // A part is never sold at 0 (a «فلتر زيت» went out at 0 د.ع): its sell price must be set in المخزن.
         if (!(Number(item.sell_price) > 0)) { showError("السعر غير محدد", `سعر بيع القطعة «${item.name}» غير محدد أو صفر. حدّده من المخزن أولاً.`); return; }
-        setStock(prev => ({ ...prev, [item.id]: Math.max(prev[item.id] ?? 0, have) }));
+        setStock(prev => ({ ...prev, [item.id]: item.id in prev ? Math.max(prev[item.id], have) : have }));
         // One more goes on the part's today's-price row (a saved sale's own row keeps its old price and quantity).
         setLines(prev => prev.some(l => l.inventory_id === item.id && l.lockedQty === undefined)
             ? prev.map(l => l.inventory_id === item.id && l.lockedQty === undefined ? { ...l, qty: l.qty + 1 } : l)
@@ -171,9 +171,9 @@ export default function PartsSaleForm({ branches, selectedBranchId, onClose }: {
     const discountNum = Number(discount) || 0;
     const discountError = discountProblem(discountNum, subtotal, discountCap);
     const total = Math.max(0, subtotal - discountNum);
-    // Every row of the same part counts against its stock together.
+    // Every row of the same part counts against its stock together (more than the balance is allowed:
+    // the row only says the balance will read negative).
     const usedOf = (id: string) => lines.reduce((t, l) => t + (l.inventory_id === id ? l.qty : 0), 0);
-    const shortages = lines.filter((l, i) => lines.findIndex(x => x.inventory_id === l.inventory_id) === i && usedOf(l.inventory_id) > (stock[l.inventory_id] ?? 0));
 
     const problem = (): string | null => {
         if (!branchId) return "اختر الفرع أولاً.";
@@ -185,7 +185,6 @@ export default function PartsSaleForm({ branches, selectedBranchId, onClose }: {
         if (lines.length === 0) return "أضف قطعة واحدة على الأقل.";
         const free = lines.filter(l => !(l.unitPrice > 0));
         if (free.length) return `لا يُباع بسعر صفر: ${free.map(l => l.name).join("، ")}. حدّد سعر البيع من المخزن.`;
-        if (shortages.length) return `الكمية أكبر من المتوفر: ${shortages.map(l => `${l.name} (المتاح ${fmt(stock[l.inventory_id] ?? 0)})`).join("، ")}.`;
         if (discountError) return discountError;
         return null;
     };
@@ -367,7 +366,7 @@ export default function PartsSaleForm({ branches, selectedBranchId, onClose }: {
                                                         <span className="text-sm font-bold">{h.sell_price !== null ? `${fmt(Number(h.sell_price))} د.ع` : "—"}</span>
                                                         {have > 0
                                                             ? <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">متوفرة ({fmt(have)})</span>
-                                                            : <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/10 text-amber-400 border border-amber-500/30">غير متوفرة — سجّل احتياج</span>}
+                                                            : <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/10 text-amber-400 border border-amber-500/30">غير متوفرة ({fmt(have)}) — تُباع بالسالب</span>}
                                                     </span>
                                                 </button>
                                             );
@@ -406,7 +405,7 @@ export default function PartsSaleForm({ branches, selectedBranchId, onClose }: {
                                                     {l.gone ? <p className="text-[11px] text-amber-400 mt-1">حُذفت من المخزن: تبقى في الفاتورة كما بيعت أو احذفها.</p>
                                                         : l.lockedQty !== undefined && <p className="text-[11px] text-muted-foreground mt-1">من الفاتورة الأصلية بسعرها. للزيادة ابحث عن القطعة وأضفها: تُضاف سطراً بسعر اليوم.</p>}</td>
                                                 <td className="p-4 text-center">
-                                                    <span className={`px-3 py-1 rounded-full text-xs font-bold border whitespace-nowrap ${ok ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30" : "bg-amber-500/10 text-amber-400 border-amber-500/30"}`}>{ok ? "متوفرة" : `المتاح ${fmt(have)} فقط`}</span>
+                                                    <span className={`px-3 py-1 rounded-full text-xs font-bold border whitespace-nowrap ${ok ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30" : "bg-amber-500/10 text-amber-400 border-amber-500/30"}`}>{ok ? "متوفرة" : `المتاح ${fmt(have)} — يصبح بالسالب`}</span>
                                                 </td>
                                                 <td className="p-4">
                                                     <div className="flex items-center justify-center" dir="ltr">
