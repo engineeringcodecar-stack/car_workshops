@@ -10,10 +10,10 @@ import { showSuccess, showError } from "@/lib/alerts";
 import { digitsOnly, decimalsOnly, withCommasDecimal } from "@/lib/format";
 import { useContracts } from "@/lib/contracts";
 import type { Json } from "@/lib/types";
-import { priceForPackage } from "@/lib/inventory";
+import { formatInventoryStock, isServiceItem, priceForPackage } from "@/lib/inventory";
 import { fetchAllPaged } from "@/lib/paged";
 import ContractBanner from "@/components/ContractBanner";
-import { ShoppingCart, ArrowRight, Plus, Trash2, Printer, Loader2, CheckCircle2 } from "lucide-react";
+import { ShoppingCart, ArrowRight, Plus, Trash2, Printer, Loader2, CheckCircle2, X } from "lucide-react";
 
 // freeReason: why a line goes out at 0 (هدية / ضمان); a 0 line without one is not saved, and it is logged in الرقابة.
 type Product = { name: string; qty: string; price: string; inventory_id?: string; packageUnit?: string; freeReason?: string };
@@ -56,6 +56,10 @@ export default function SaleForm({
 
     const [editReportId, setEditReportId] = useState<string | null>(null);
     const [hasLegacyManualSale, setHasLegacyManualSale] = useState(false);
+    // The product row whose stock search is open, and whether the branch stock has been read.
+    const [searchRow, setSearchRow] = useState<number | null>(null);
+    const [stockLoadedFor, setStockLoadedFor] = useState<string | null>(null);
+    const stockLoaded = !!stockLoadedFor && stockLoadedFor === (selectedBranchId || employeeBranchId);
     // Saved sale: quantity sold per item, packaging and price. The old price is kept for no more than that
     // (the database refuses more at it); more of the item is a new row at today's price.
     const [soldAt, setSoldAt] = useState<Record<string, number>>({});
@@ -92,10 +96,10 @@ export default function SaleForm({
                     .select("id,item_code,name,quantity,branch_id,sell_price,base_unit,unit1,unit2,unit3,unit1_to_unit2,unit2_to_unit3,price_unit1,price_unit2,price_unit3")
                     .eq("branch_id", activeBranchId)
                     .order("name").order("id").range(from, to) as unknown as PromiseLike<{ data: InventoryProduct[] | null; error: unknown }>);
-                if (!cancelled) setInventoryProducts(rows);
+                if (!cancelled) { setInventoryProducts(rows); setStockLoadedFor(activeBranchId); }
             } catch (error) {
                 console.error("Failed to load warehouse products:", error);
-                if (!cancelled) setInventoryProducts([]);
+                if (!cancelled) { setInventoryProducts([]); setStockLoadedFor(activeBranchId); }
             }
         })();
         return () => { cancelled = true; };
@@ -170,6 +174,16 @@ export default function SaleForm({
             const unit = baseUnitFor(item);
             return { ...product, name: item.name, inventory_id: item.id, packageUnit: unit, price: String(priceForUnit(item, unit) ?? "") };
         }));
+    };
+
+    // Back to searching: the row forgets its item, packaging and price.
+    const clearInventoryProduct = (index: number) =>
+        setProducts(prev => prev.map((product, i) => i === index ? { ...product, name: "", price: "", inventory_id: undefined, packageUnit: undefined } : product));
+    // Items matching what was typed (name or code), in stock first; ones at 0 or below are sold too (balance goes negative).
+    const stockMatches = (text: string) => {
+        const s = text.trim().toLowerCase();
+        const hit = inventoryProducts.filter(item => !isServiceItem(item) && (!s || item.name.toLowerCase().includes(s) || String(item.item_code || "").toLowerCase().includes(s)));
+        return [...hit.filter(item => Number(item.quantity) > 0), ...hit.filter(item => !(Number(item.quantity) > 0))].slice(0, 8);
     };
 
     const selectPackageUnit = (index: number, inventoryId: string, unit: string) => {
@@ -429,18 +443,45 @@ export default function SaleForm({
                         </button>
                     </div>
 
+                    {stockLoaded && inventoryProducts.length === 0 && (
+                        <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-300">
+                            لا توجد مواد في مخزن {branches.find(b => b.id === (selectedBranchId || employeeBranchId))?.name || "هذا الفرع"} بعد. تُضاف من «المخزن الموحد» ← «استيراد وتحديث»، ثم تظهر هنا للبيع.
+                        </p>
+                    )}
                     <div className="space-y-3">
                         {products.map((p, i) => (
                             <div key={i} className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-end">
                                 <div className="flex-1 space-y-1">
                                     {i === 0 && <label className="text-xs text-muted-foreground">المنتج</label>}
-                                    <input type="text" value={p.name} onChange={(e) => updateProduct(i, "name", e.target.value)} placeholder="اختر مادة من المخزن" readOnly={!!p.inventory_id} className="input-field w-full read-only:opacity-80" />
-                                    <select value={p.inventory_id || ""} onChange={(e) => selectInventoryProduct(i, e.target.value)} className="input-field w-full" aria-label="المادة المخزنية">
-                                        <option value="">اختر المادة المخزنية لربطها بهذا السطر</option>
-                                        {inventoryProducts.map(item => <option key={item.id} value={item.id}>{item.name} — {item.item_code} (المتاح {Number(item.quantity || 0).toLocaleString("en-US")} {baseUnitFor(item)})</option>)}
-                                    </select>
+                                    {p.inventory_id ? (
+                                        <div className="input-field w-full flex items-center justify-between gap-2">
+                                            <span className="truncate font-bold">{p.name}</span>
+                                            <button type="button" onClick={() => clearInventoryProduct(i)} aria-label="تغيير المادة" title="تغيير المادة" className="shrink-0 text-muted-foreground hover:text-rose-400"><X size={16} /></button>
+                                        </div>
+                                    ) : (
+                                        <div className="relative">
+                                            <input type="text" value={p.name} onChange={(e) => { updateProduct(i, "name", e.target.value); setSearchRow(i); }}
+                                                onFocus={() => setSearchRow(i)} onBlur={() => setTimeout(() => setSearchRow(row => (row === i ? null : row)), 200)}
+                                                placeholder="ابحث في المخزن باسم المادة أو رقمها" aria-label="بحث في المخزن" className="input-field w-full" />
+                                            {searchRow === i && stockLoaded && inventoryProducts.length > 0 && (
+                                                <div className="suggestion-dropdown scrollbar-thin">
+                                                    {stockMatches(p.name).length === 0 ? <div className="p-3 text-xs text-muted-foreground">لا توجد مادة بهذا الاسم في مخزن الفرع.</div>
+                                                        : stockMatches(p.name).map(item => (
+                                                            <button key={item.id} type="button" className="suggestion-item" onMouseDown={() => { selectInventoryProduct(i, item.id); setSearchRow(null); }}>
+                                                                <span className="font-bold truncate text-right flex-1">{item.name}</span>
+                                                                <span className="flex items-center gap-1.5 shrink-0" dir="ltr">
+                                                                    {Number(item.quantity) > 0 ? <span className="suggestion-price">{formatInventoryStock(item)}</span>
+                                                                        : <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-400" dir="rtl">نافد{Number(item.quantity) < 0 ? ` (${formatInventoryStock(item)})` : ""} — يُباع بالسالب</span>}
+                                                                    {item.item_code && <span className="suggestion-serial">{item.item_code}</span>}
+                                                                </span>
+                                                            </button>
+                                                        ))}
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
                                 </div>
-                                <div className="w-full sm:w-36 space-y-1">
+                                <div className="w-full sm:w-44 space-y-1">
                                     {i === 0 && <label className="text-xs text-muted-foreground">التعبئة</label>}
                                     <select value={p.packageUnit || ""} disabled={!p.inventory_id} onChange={(e) => p.inventory_id && selectPackageUnit(i, p.inventory_id, e.target.value)} className="input-field w-full disabled:opacity-50">
                                         {!p.inventory_id && <option value="">اختر المادة أولاً</option>}
@@ -458,10 +499,10 @@ export default function SaleForm({
                                 <div className="w-full sm:w-32 space-y-1">
                                     {i === 0 && <label className="text-xs text-muted-foreground">السعر</label>}
                                     <input type="text" inputMode="decimal" value={withCommasDecimal(p.price)} onChange={(e) => updateProduct(i, "price", decimalsOnly(e.target.value))} placeholder="0" readOnly={!!p.inventory_id} className="input-field w-full text-center read-only:opacity-80" />
-                                    {p.name.trim() && !(parseFloat(p.price) > 0) && (
+                                    {(p.inventory_id || (editReportId && hasLegacyManualSale)) && p.name.trim() && !(parseFloat(p.price) > 0) && (
                                         <select aria-label="سبب السعر صفر" value={p.freeReason || ""} onChange={(e) => updateProduct(i, "freeReason", e.target.value)}
                                             className={`input-field w-full text-xs py-1.5 ${p.freeReason ? "" : "border-rose-500/60"}`}>
-                                            <option value="">سعر صفر — السبب؟</option>
+                                            <option value="">صفر: السبب؟</option>
                                             <option value="هدية">هدية</option>
                                             <option value="ضمان">ضمان</option>
                                         </select>

@@ -38,8 +38,10 @@ function makeLine(item: { id: string; name: string; code: string | null }, unit:
     };
 }
 
-export default function StockMaterials({ branchId, lines, onChange, request, reportId }: {
+export default function StockMaterials({ branchId, lines, onChange, request, reportId, canAdd = true }: {
     branchId: string; lines: StockLine[]; onChange: (lines: StockLine[]) => void;
+    /** false: only the lines already on the order are shown (to see or remove); nothing new is added here. */
+    canAdd?: boolean;
     /** The order being edited: what it already took from stock counts as available again. */
     reportId?: string | null;
     /** Customer, car and order a «طلب توفير» is filed for. */
@@ -157,7 +159,7 @@ export default function StockMaterials({ branchId, lines, onChange, request, rep
             })}
         </div>}
 
-        {loaded && byId.size === 0 ? (
+        {!canAdd ? null : loaded && byId.size === 0 ? (
             <p className="border-t border-emerald-500/20 px-3 py-2.5 text-xs text-muted-foreground">لا توجد مواد في مخزن هذا الفرع بعد. تظهر هنا بعد تحميل مخزن الفرع.</p>
         ) : <div className="border-t border-emerald-500/20 p-3 space-y-2">
             {loaded && !anyInStock && <p className="text-[11px] text-amber-400">أرصدة مخزن هذا الفرع لم تُدخل بعد، لذلك كل المواد «نافد» الآن. تُضاف المواد بعد إدخال الجرد، ويمكن طلب توفير أي مادة.</p>}

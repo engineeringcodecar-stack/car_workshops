@@ -2148,7 +2148,10 @@ export default function SectorReception({
                         </div>
 
                         {/* Materials from the branch stock, by packaging (deducted when the order is finished). */}
-                        {!isSale && <StockMaterials
+                        {/* Materials are picked from the stock inside the service rows. This section stays only for an older
+                            order that already holds materials from it, to see or remove them; nothing new is added here. */}
+                        {!isSale && customServices.some(isStockLine) && <StockMaterials
+                            canAdd={false}
                             reportId={editReportId}
                             branchId={selectedBranchId || ""}
                             lines={customServices.filter(isStockLine)}
