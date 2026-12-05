@@ -10,7 +10,7 @@ export const APP_PAGES: AppPage[] = [
     { key: 'dashboard', href: '/dashboard', label: 'لوحة التحكم' },
     { key: 'reception', href: '/reception', label: 'الاستقبال وأوامر العمل' },
     { key: 'parts-requests', href: '/parts-requests', label: 'طلبات قطع الغيار' },
-    { key: 'suggestions', href: '/suggestions', label: 'قوائم المواد والخدمات' },
+    { key: 'suggestions', href: '/suggestions', label: 'قوائم الموظفين والخانات' },
     { key: 'work-orders', href: '/work-orders', label: 'ساحة الورشة' },
     { key: 'audit', href: '/audit', label: 'التدقيق والمحاسبة' },
     { key: 'customers', href: '/customers', label: 'سجل العملاء والمركبات' },

@@ -285,7 +285,7 @@ export default function SuggestionsPage() {
 
     const activeGroups = useMemo(() => {
         return [
-            UNIFIED_GROUP,
+            // Abbas 2026-12-05: materials are picked from the stock only, so the material list is gone.
             STAFF_GROUP
         ];
     }, [branches, selectedBranchId]);
@@ -297,7 +297,7 @@ export default function SuggestionsPage() {
     }, [activeGroups]);
 
     // Track active Group ID
-    const [activeGroupId, setActiveGroupId] = useState<string>(UNIFIED_GROUP.id);
+    const [activeGroupId, setActiveGroupId] = useState<string>(STAFF_GROUP.id);
     const [expandedCategory, setExpandedCategory] = useState<string | null>("oilBrands");
 
     // Automatically switch active tab if it's no longer available for this branch
@@ -541,10 +541,10 @@ export default function SuggestionsPage() {
                         <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-rose-500 to-pink-600 flex items-center justify-center shadow-lg shadow-rose-500/20">
                             <FileSpreadsheet className="text-white" size={24} />
                         </div>
-                        قوائم المواد والخدمات
+                        قوائم الموظفين والخانات
                     </h1>
                     <p className="text-muted-foreground mt-2 text-sm">
-                        {activeCategoryMeta.length} قائمة تظهر اقتراحاتها في الاستقبال وأوامر العمل — اختر التبويب ثم افتح القائمة.
+                        {activeCategoryMeta.length} قائمة تظهر في الاستقبال وأوامر العمل. المواد تُختار من المخزن فقط.
                     </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-3">

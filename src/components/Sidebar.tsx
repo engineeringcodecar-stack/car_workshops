@@ -170,7 +170,7 @@ export function Sidebar() {
             title: "المخزن",
             items: [
                 { href: "/inventory", label: "المخزن الموحد", icon: <Package size={20} />, roles: ["Owner", "Admin"] },
-                { href: "/suggestions", label: "قوائم المواد والخدمات", icon: <FileSpreadsheet size={20} /> },
+                { href: "/suggestions", label: "قوائم الموظفين والخانات", icon: <FileSpreadsheet size={20} /> },
             ]
         },
         {

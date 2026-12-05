@@ -432,6 +432,9 @@ export default function SectorReception({
             try {
                 let query = (supabase as any).from('suggestion_lists').select('key, items, branch_id');
                 query = query.eq('branch_id', activeBranchId);
+                // Abbas 2026-12-05: materials come from the branch stock only; the typed-in material
+                // lists are not offered any more. Only the staff and bay lists are read.
+                query = query.in('key', ['technicianNames', 'supervisorNames', 'receptionistNames', 'bayNumbers']);
                 const { data, error } = await query;
                 
                 if (error) throw error;
