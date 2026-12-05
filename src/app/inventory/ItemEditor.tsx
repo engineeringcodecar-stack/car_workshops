@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { Loader2, Pencil, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { showError, showSuccess } from "@/lib/alerts";
-import { formatInventoryStock, INVENTORY_UNITS, parseInventoryNumber, stockUnitsPerPackage } from "@/lib/inventory";
+import { formatInventoryStock, parseInventoryNumber, stockUnitsPerPackage } from "@/lib/inventory";
 
 export type EditableItem = {
     id: string; name: string; murabba_id: string | null; item_code: string; category: string | null;
@@ -26,8 +26,9 @@ const LEVELS: { level: Level; label: string; hint: string }[] = [
 ];
 const str = (v: number | string | null | undefined) => (v === null || v === undefined ? "" : String(v));
 
-export function ItemEditor({ item, canSeePrices, onClose, onSaved }: {
-    item: EditableItem; canSeePrices: boolean; onClose: () => void; onSaved: () => void;
+export function ItemEditor({ item, units: unitOptions, canSeePrices, onClose, onSaved }: {
+    /** units: suggestions only (the usual ones plus every unit already in the stock); any name is accepted. */
+    item: EditableItem; units: string[]; canSeePrices: boolean; onClose: () => void; onSaved: () => void;
 }) {
     const oldUnits = [item.unit1 || item.base_unit || "قطعة", item.unit2, item.unit3].filter((u): u is string => !!u?.trim());
     const oldBase = item.base_unit || oldUnits[0];
@@ -148,7 +149,7 @@ export function ItemEditor({ item, canSeePrices, onClose, onSaved }: {
                             </button>
                         ))}
                     </div>
-                    <datalist id="inventoryUnits">{INVENTORY_UNITS.map(u => <option key={u} value={u} />)}</datalist>
+                    <datalist id="inventoryUnits">{unitOptions.map(u => <option key={u} value={u} />)}</datalist>
                     <div className="space-y-2">
                         {newUnits.map((u, i) => (
                             <div key={i} className="grid grid-cols-2 md:grid-cols-3 gap-2 items-end rounded-xl border border-border p-3">

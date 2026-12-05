@@ -1,5 +1,5 @@
 import * as XLSX from "xlsx";
-import { deriveBaseQuantity, INVENTORY_UNITS, normalizeInventoryHeader, parseInventoryNumber } from "@/lib/inventory";
+import { deriveBaseQuantity, normalizeInventoryHeader, parseInventoryNumber } from "@/lib/inventory";
 
 export type ImportMode = "full" | "new" | "quantities" | "prices";
 export type ParsedRow = Record<string, unknown> & { __row: number; __key: string };
@@ -80,18 +80,21 @@ function cleanKey(value: unknown): string {
     return String(value ?? "").trim().replace(/\.0+$/, "");
 }
 
-/** Reads one sheet of the inventory template (row 0 = headers) into the rows sent to import_inventory_rows,
- *  plus a note for every row that cannot be imported. */
-export function parseInventorySheet(matrix: unknown[][], selectedMode: ImportMode, branches: { id: string; name: string }[], importBranch: string | null | undefined): { parsed: ParsedRow[]; warnings: string[]; notes: string[] } {
+/** A row of the file that needs a look: rejected (not imported) or imported with a warning. */
+export type ImportIssue = { row: number; key: string; name: string; reason: string };
+
+/** Reads one sheet of the inventory template (row 0 = headers) into the rows sent to import_inventory_rows.
+ *  rejected: rows left out, with why. warned: rows imported, with what was filled in or needs checking.
+ *  summary: one-line totals for the top of the preview. */
+export function parseInventorySheet(matrix: unknown[][], selectedMode: ImportMode, branches: { id: string; name: string }[], importBranch: string | null | undefined): { parsed: ParsedRow[]; rejected: ImportIssue[]; warned: ImportIssue[]; summary: string[] } {
     const headers = matrix[0].map(normalizeInventoryHeader);
     const headerMap = new Map<string, number>();
     headers.forEach((header, i) => { if (header && !headerMap.has(header)) headerMap.set(header, i); });
     const branchByName = new Map(branches.map(branch => [normalizeInventoryHeader(branch.name), branch.id]));
     const parsed: ParsedRow[] = [];
-    const warnings: string[] = [];
-    // Rows that are imported but with something filled in for them, so the user can check it.
-    const notes: string[] = [];
-    let plainCount = 0;
+    const rejected: ImportIssue[] = [];
+    const warned: ImportIssue[] = [];
+    let plainCount = 0, guessedCount = 0, shiftedCount = 0;
     const seen = new Set<string>();
 
     matrix.slice(1).forEach((rawRow, rowOffset) => {
@@ -100,20 +103,22 @@ export function parseInventorySheet(matrix: unknown[][], selectedMode: ImportMod
         const excelRow = rowOffset + 2;
         const itemKey = cleanKey(readText(row, headerMap, ["ت", "murabba_id", "item_code", "كود المادة"]));
         const name = readText(row, headerMap, ["إسم المادة", "اسم المادة", "name"]);
+        const reject = (reason: string) => rejected.push({ row: excelRow, key: itemKey, name, reason });
+        const warn = (reason: string) => warned.push({ row: excelRow, key: itemKey, name, reason });
         const branchName = readText(row, headerMap, ["الفرع", "branch"]);
         const branchId = branchName ? branchByName.get(normalizeInventoryHeader(branchName)) : importBranch;
         if (!itemKey || !branchId) {
-            warnings.push(`السطر ${excelRow}: ${!itemKey ? "رقم المادة (ت) مفقود" : `الفرع «${branchName}» غير معروف`}.`);
+            reject(!itemKey ? "رقم المادة (ت) مفقود." : `الفرع «${branchName}» غير معروف.`);
             return;
         }
         const uniqueKey = `${branchId}:${itemKey}`;
-        if (seen.has(uniqueKey)) { warnings.push(`السطر ${excelRow}: المفتاح (الفرع، ت) مكرر: ${branchName || branches.find(b => b.id === branchId)?.name}، ${itemKey}.`); return; }
+        if (seen.has(uniqueKey)) { reject(`ت ${itemKey} مكرر في نفس الفرع (${branchName || branches.find(b => b.id === branchId)?.name}).`); return; }
         seen.add(uniqueKey);
 
         const output: ParsedRow = { __row: excelRow, __key: uniqueKey, branch_id: branchId, murabba_id: itemKey, item_code: itemKey };
         if (selectedMode === "quantities") {
             const quantity = readNumber(row, headerMap, ["العدد", "quantity", "qty"]);
-            if (quantity === null || quantity < 0) { warnings.push(`السطر ${excelRow}: العدد مفقود أو سالب.`); return; }
+            if (quantity === null || quantity < 0) { reject("العدد مفقود أو سالب."); return; }
             output.quantity = quantity;
             output.name = name;
         } else if (selectedMode === "prices") {
@@ -133,33 +138,54 @@ export function parseInventorySheet(matrix: unknown[][], selectedMode: ImportMod
                 if (value !== null) output[field] = value;
             }
             if (!Object.keys(output).some(field => priceColumns.some(([key]) => key === field))) {
-                warnings.push(`السطر ${excelRow}: لا يحتوي على سعر لتحديثه.`); return;
+                reject("لا يحتوي على سعر لتحديثه."); return;
             }
         } else {
-            if (!name) { warnings.push(`السطر ${excelRow}: اسم المادة مطلوب.`); return; }
-            let unit1 = readText(row, headerMap, ["تعبئة1", "unit1"]);
-            const unit2 = readText(row, headerMap, ["تعبئة2", "unit2"]);
-            const unit3 = readText(row, headerMap, ["تعبئة3", "unit3"]);
+            if (!name) { reject("اسم المادة مطلوب."); return; }
+            // The packaging is taken as the sheet writes it: any name is a unit («تك»، «صيانة»…).
+            // Columns 1..3 of each kind, so a row whose تعبئة1 is empty can move up one place.
+            let units = [readText(row, headerMap, ["تعبئة1", "unit1"]), readText(row, headerMap, ["تعبئة2", "unit2"]), readText(row, headerMap, ["تعبئة3", "unit3"])];
+            let factors: (number | null)[] = [readNumber(row, headerMap, ["عدد تعبئة 1", "unit1_to_unit2"]), readNumber(row, headerMap, ["عدد تعبئة 2", "unit2_to_unit3"])];
+            let counts = [readNumber(row, headerMap, ["عدد1", "qty_unit1"]), readNumber(row, headerMap, ["عدد2", "qty_unit2"]), readNumber(row, headerMap, ["عدد3", "qty_unit3"])];
+            const priceAliases = [["سعر التعبئة 1", "سعر التعئبة 1", "price_unit1"], ["سعر التعبئة 2", "سعر التعئبة 2", "price_unit2"], ["سعر التعبئة 3", "سعر التعئبة 3", "price_unit3"]];
+            let prices = priceAliases.map(a => readPackagePrice(row, headerMap, a));
+            let rawPrices = priceAliases.map(a => readNumber(row, headerMap, a));
             const baseUnitText = readText(row, headerMap, ["التعبئة", "base_unit"]);
-            // An item with no packaging at all (a service, a battery) is a plain piece.
-            if (!unit1 && !unit2 && !unit3 && !baseUnitText) { unit1 = "قطعة"; plainCount++; }
-            const baseUnit = baseUnitText || unit1 || "قطعة";
-            let unit1To2 = readNumber(row, headerMap, ["عدد تعبئة 1", "unit1_to_unit2"]);
-            const unit2To3 = readNumber(row, headerMap, ["عدد تعبئة 2", "unit2_to_unit3"]);
-            const qty1 = readNumber(row, headerMap, ["عدد1", "qty_unit1"]);
-            const qty2 = readNumber(row, headerMap, ["عدد2", "qty_unit2"]);
-            const qty3 = readNumber(row, headerMap, ["عدد3", "qty_unit3"]);
-            if (!unit1) { warnings.push(`السطر ${excelRow}: تعبئة1 مطلوبة للمادة «${name}».`); return; }
+
+            if (!units[0] && (units[1] || units[2])) {
+                // تعبئة2/3 without تعبئة1: imported with the units moved up, and flagged to be fixed later.
+                const keep = [1, 2].filter(i => units[i]);
+                const was = keep.map(i => `«${units[i]}» (تعبئة${i + 1})`).join(" و ");
+                const pick = <T,>(arr: T[], fill: T) => [0, 1, 2].map(k => (k < keep.length ? arr[keep[k]] : fill));
+                factors = keep.length === 2 && keep[0] === 1 ? [factors[1], null] : [null, null];
+                units = pick(units, ""); counts = pick(counts, null); prices = pick(prices, null); rawPrices = pick(rawPrices, null);
+                shiftedCount++;
+                warn(`تعبئة1 فارغة: ${was} صارت ${keep.length === 2 ? "تعبئة1 وتعبئة2" : "تعبئة1"}. صحّحها لاحقاً.`);
+            }
+            // An item with no packaging columns is counted in what «التعبئة» says, or as a plain piece.
+            if (!units[0]) {
+                units[0] = baseUnitText || "قطعة";
+                if (!baseUnitText) plainCount++;
+            }
+            const [unit1, unit2, unit3] = units;
+            let baseUnit = baseUnitText || unit1;
+            let [unit1To2] = factors;
+            const unit2To3 = factors[1];
+            const [qty1, qty2, qty3] = counts;
             if (unit2 && (!unit1To2 || unit1To2 <= 0)) {
                 unit1To2 = guessFirstFactor(readText(row, headerMap, ["موجود المخزن"]), [unit1, unit2, unit3], unit2To3, [qty1, qty2, qty3],
-                    [readNumber(row, headerMap, ["سعر العام", "price_public", "sell_price"]), readNumber(row, headerMap, ["سعر التعبئة 2", "سعر التعئبة 2", "price_unit2"])]);
-                if (!unit1To2) { warnings.push(`السطر ${excelRow}: لا يُعرف كم ${unit2} في ${unit1} للمادة «${name}» (الرصيد صفر). اكتب «عدد تعبئة 1».`); return; }
-                notes.push(`السطر ${excelRow}: «${name}»: 1 ${unit1} = ${unit1To2} ${unit2}`);
+                    [readNumber(row, headerMap, ["سعر العام", "price_public", "sell_price"]), rawPrices[1]]);
+                if (!unit1To2) { reject(`لا يُعرف كم ${unit2} في ${unit1} (الرصيد صفر). اكتب «عدد تعبئة 1».`); return; }
+                guessedCount++;
+                warn(`حُسب «عدد تعبئة 1»: 1 ${unit1} = ${unit1To2} ${unit2}.`);
             }
-            if (unit3 && (!unit2 || !unit2To3 || unit2To3 <= 0)) { warnings.push(`السطر ${excelRow}: تعبئة3 تحتاج تعبئة2 وعامل تحويل صالح.`); return; }
-            if (![unit1, unit2, unit3].includes(baseUnit)) { warnings.push(`السطر ${excelRow}: التعبئة «${baseUnit}» ليست من تعبئات المادة (تعبئة1/2/3).`); return; }
+            if (unit3 && (!unit2 || !unit2To3 || unit2To3 <= 0)) { reject("تعبئة3 تحتاج تعبئة2 و«عدد تعبئة 2»."); return; }
+            if (![unit1, unit2, unit3].includes(baseUnit)) {
+                warn(`التعبئة «${baseUnit}» ليست من تعبئات المادة، فحُسب الرصيد بـ«${unit1}».`);
+                baseUnit = unit1;
+            }
             const sellPrice = readNumber(row, headerMap, ["سعر العام", "price_public", "sell_price"]);
-            if (sellPrice === null || sellPrice < 0) { warnings.push(`السطر ${excelRow}: سعر العام مطلوب ويجب ألا يكون سالباً.`); return; }
+            if (sellPrice === null || sellPrice < 0) { reject("سعر العام مطلوب ويجب ألا يكون سالباً."); return; }
             const raw: Record<string, unknown> = {
                 name, base_unit: baseUnit, unit1, unit2: unit2 || null, unit3: unit3 || null,
                 unit1_to_unit2: unit1To2, unit2_to_unit3: unit2To3,
@@ -176,14 +202,8 @@ export function parseInventorySheet(matrix: unknown[][], selectedMode: ImportMod
                 if (rounded === null || Math.abs(exact - rounded) <= 0.006 + 0.01 * rounded) raw.quantity = Math.round(exact * 1e6) / 1e6;
             }
             const quantity = deriveBaseQuantity(raw);
-            if (quantity === null || quantity < 0) { warnings.push(`السطر ${excelRow}: لا يمكن تحديد الرصيد. أدخل العدد أو عدد1/عدد2/عدد3.`); return; }
-            const unitSet = new Set(INVENTORY_UNITS);
-            if ([unit1, unit2, unit3].filter(Boolean).some(unit => !unitSet.has(unit))) {
-                warnings.push(`السطر ${excelRow}: توجد وحدة غير موجودة في قائمة الوحدات المعتمدة.`); return;
-            }
+            if (quantity === null || quantity < 0) { reject("لا يمكن تحديد الرصيد. أدخل العدد أو عدد1/عدد2/عدد3."); return; }
             Object.assign(output, {
-                // The packaging goes to the database too (it was read and checked here but never sent, so
-                // import_inventory_rows refused every new row with «تعبئة1 مطلوبة للمادة»).
                 base_unit: baseUnit, unit1, unit2: unit2 || null, unit3: unit3 || null,
                 // A factor only belongs to a packaging that exists (a 0 in an unused column is refused by the database).
                 unit1_to_unit2: unit2 ? unit1To2 : null, unit2_to_unit3: unit3 ? unit2To3 : null,
@@ -193,9 +213,7 @@ export function parseInventorySheet(matrix: unknown[][], selectedMode: ImportMod
                 special_price: readNumber(row, headerMap, ["سعر الخاص", "special_price"]),
                 price_wholesale: readNumber(row, headerMap, ["سعر الجملة", "price_wholesale"]),
                 last_purchase_price: readNumber(row, headerMap, ["آخر شراء", "last_purchase_price"]),
-                price_unit2: readPackagePrice(row, headerMap, ["سعر التعبئة 2", "سعر التعئبة 2", "price_unit2"]),
-                price_unit3: readPackagePrice(row, headerMap, ["سعر التعبئة 3", "سعر التعئبة 3", "price_unit3"]),
-                price_unit1: readPackagePrice(row, headerMap, ["سعر التعبئة 1", "سعر التعئبة 1", "price_unit1"]),
+                price_unit1: prices[0], price_unit2: unit2 ? prices[1] : null, price_unit3: unit3 ? prices[2] : null,
                 min_quantity: readNumber(row, headerMap, ["الحد الأدنى", "min_qty", "min_quantity"]),
                 supplier: readText(row, headerMap, ["الشركة", "supplier"]) || null,
                 store: readText(row, headerMap, ["المخزن", "store"]) || null,
@@ -206,7 +224,15 @@ export function parseInventorySheet(matrix: unknown[][], selectedMode: ImportMod
         }
         parsed.push(output);
     });
-    if (notes.length) notes.unshift(`حُسب «عدد تعبئة 1» من الكميات أو الأسعار لـ ${notes.length} مادة (العمود غير موجود في الملف). راجعها:`);
-    if (plainCount) notes.unshift(`${plainCount} مادة بدون تعبئة سُجّلت بـ«قطعة».`);
-    return { parsed, warnings, notes };
+    const summary: string[] = [];
+    if (plainCount) summary.push(`${plainCount} مادة بدون تعبئة سُجّلت بـ«قطعة».`);
+    if (guessedCount) summary.push(`حُسب «عدد تعبئة 1» من الكميات أو الأسعار لـ ${guessedCount} مادة (العمود غير موجود في الملف).`);
+    if (shiftedCount) summary.push(`${shiftedCount} مادة فيها تعبئة2 أو تعبئة3 بدون تعبئة1: استُوردت ونُقلت تعبئاتها مكاناً للأعلى.`);
+    return { parsed, rejected, warned, summary };
+}
+
+/** «ت 22 — «زيت» (السطر 24)» for the report lines. */
+export function issueLabel(issue: ImportIssue): string {
+    const who = [issue.key ? `ت ${issue.key}` : "", issue.name ? `«${issue.name}»` : ""].filter(Boolean).join(" — ");
+    return `${who || "بدون ت ولا اسم"} (السطر ${issue.row})`;
 }
