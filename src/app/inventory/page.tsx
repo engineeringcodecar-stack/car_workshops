@@ -423,19 +423,21 @@ export default function InventoryPage() {
                     {([["materials", `المواد (${counts.materials})`], ["services", `الخدمات والأجور (${counts.services})`], ["all", "الكل"]] as const).map(([k, label]) =>
                         <button key={k} onClick={() => setKind(k)} className={`px-4 py-2 rounded-xl border text-sm font-bold ${kind === k ? "bg-rose-600 text-white border-rose-500" : "bg-card border-border text-muted-foreground"}`}>{label}</button>)}
                 </div>
-                <div className="glass-card rounded-2xl p-4 grid grid-cols-2 md:flex md:flex-row gap-3">
+                <div className="glass-card rounded-2xl p-4 grid grid-cols-2 md:flex md:flex-row gap-3 relative z-20">
                     <div className="relative flex-1 col-span-2"><Search size={17} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground" /><input value={search} onChange={e => setSearch(e.target.value)} className="input-field w-full pr-10" placeholder="بحث بالاسم أو رقم المادة أو الشركة..." /></div>
                     {isAdmin && <select value={selectedBranch} onChange={e => setSelectedBranch(e.target.value)} className="input-field col-span-2 md:w-56"><option value="">كل الفروع</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select>}
                     <button onClick={() => setOnlyLow(v => !v)} className={`px-4 py-2 rounded-xl border font-bold ${onlyLow ? "border-amber-500/40 bg-amber-500/10 text-amber-300" : "border-border"}`}>المنخفض والنافد</button>
                     <button onClick={fetchInventory} className="p-2.5 rounded-xl border border-border flex items-center justify-center gap-2 font-bold" title="تحديث القائمة"><RefreshCw size={18} /><span className="md:hidden">تحديث</span></button>
                     <div className="relative">
                         <button onClick={() => setColumnsMenuOpen(value => !value)} className="w-full h-full px-4 py-2 rounded-xl border border-border font-bold">اختيار الأعمدة</button>
-                        {columnsMenuOpen && <div className="absolute z-30 left-0 top-full mt-2 w-72 max-h-96 overflow-auto rounded-xl border border-border bg-card p-3 shadow-2xl">
+                        {/* Above the table (the bar is z-20), and on a phone it opens towards the screen, not off its edge. */}
+                        {columnsMenuOpen && <div className="absolute z-30 right-0 md:right-auto md:left-0 top-full mt-2 w-72 max-w-[calc(100vw-2.5rem)] max-h-[60vh] overflow-auto rounded-xl border border-border bg-card p-3 shadow-2xl">
                             <div className="flex justify-between items-center mb-2"><span className="font-bold text-sm">الأعمدة الظاهرة</span><button onClick={() => setVisibleColumns(defaultVisibleColumnKeys(priceFields))} className="text-xs text-rose-400">إعادة الافتراضي</button></div>
                             {INVENTORY_COLUMNS.filter(column => !column.price || canSee(column.price)).map(column => <label key={column.key} className="flex items-center gap-2 py-1.5 text-sm">
                                 <input type="checkbox" checked={visibleColumns.includes(column.key)} onChange={event => setVisibleColumns(current => event.target.checked ? [...new Set([...current, column.key])] : current.filter(key => key !== column.key))} />
                                 <span>{column.label}</span>{column.price && <span className="text-xs text-amber-400">سعر</span>}
                             </label>)}
+                            <button onClick={() => setColumnsMenuOpen(false)} className="sticky bottom-0 mt-2 w-full py-2 rounded-lg bg-rose-600 text-white text-sm font-bold">تم</button>
                         </div>}
                     </div>
                     <button onClick={exportInventory} className="px-4 py-2 rounded-xl border border-emerald-500/30 text-emerald-400 font-bold"><Download size={16} className="inline ml-2" />تصدير</button>
