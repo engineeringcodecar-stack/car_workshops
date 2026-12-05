@@ -94,7 +94,7 @@ export function parseInventorySheet(matrix: unknown[][], selectedMode: ImportMod
     const parsed: ParsedRow[] = [];
     const rejected: ImportIssue[] = [];
     const warned: ImportIssue[] = [];
-    let plainCount = 0, guessedCount = 0, shiftedCount = 0;
+    let plainCount = 0, guessedCount = 0, shiftedCount = 0, renamedCount = 0;
     const seen = new Set<string>();
 
     matrix.slice(1).forEach((rawRow, rowOffset) => {
@@ -179,7 +179,8 @@ export function parseInventorySheet(matrix: unknown[][], selectedMode: ImportMod
                 units[0] = baseUnitText || "قطعة";
                 if (!baseUnitText) plainCount++;
             }
-            const [unit1, unit2, unit3] = units;
+            let [unit1] = units;
+            const [, unit2, unit3] = units;
             let baseUnit = baseUnitText || unit1;
             let [unit1To2] = factors;
             const unit2To3 = factors[1];
@@ -193,8 +194,15 @@ export function parseInventorySheet(matrix: unknown[][], selectedMode: ImportMod
             }
             if (unit3 && (!unit2 || !unit2To3 || unit2To3 <= 0)) { reject("تعبئة3 تحتاج تعبئة2 و«عدد تعبئة 2»."); return; }
             if (![unit1, unit2, unit3].includes(baseUnit)) {
-                warn(`التعبئة «${baseUnit}» ليست من تعبئات المادة، فحُسب الرصيد بـ«${unit1}».`);
-                baseUnit = unit1;
+                if (!unit2) {
+                    // One unit only, and «التعبئة» names another («تك» against a «كارتون» the program fills in by
+                    // itself): «التعبئة» is what the item is counted in, so it becomes the unit.
+                    unit1 = baseUnit;
+                    renamedCount++;
+                } else {
+                    warn(`التعبئة «${baseUnit}» ليست من تعبئات المادة، فحُسب الرصيد بـ«${unit1}».`);
+                    baseUnit = unit1;
+                }
             }
             const sellPrice = readNumber(row, headerMap, ["سعر العام", "price_public", "sell_price"]);
             if (sellPrice === null || sellPrice < 0) { reject("سعر العام مطلوب ويجب ألا يكون سالباً."); return; }
@@ -239,6 +247,7 @@ export function parseInventorySheet(matrix: unknown[][], selectedMode: ImportMod
     const summary: string[] = [];
     if (plainCount) summary.push(`${plainCount} مادة بدون تعبئة سُجّلت بـ«قطعة».`);
     if (guessedCount) summary.push(`حُسب «عدد تعبئة 1» من الكميات أو الأسعار لـ ${guessedCount} مادة (العمود غير موجود في الملف).`);
+    if (renamedCount) summary.push(`${renamedCount} مادة بوحدة واحدة سُجّلت باسم «التعبئة» (مثل «تك») بدل اسم تعبئة1 بدون عدد.`);
     if (shiftedCount) summary.push(`${shiftedCount} مادة فيها تعبئة2 أو تعبئة3 بدون تعبئة1: استُوردت ونُقلت تعبئاتها مكاناً للأعلى.`);
     return { parsed, rejected, warned, summary };
 }
