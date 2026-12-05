@@ -1,6 +1,6 @@
 "use client";
 
-import MonthPicker from "@/components/MonthPicker";
+import MonthPicker, { monthName } from "@/components/MonthPicker";
 import { SERVICE_GROUPS, SERVICE_LABEL } from "@/lib/serviceCatalog";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, Plus, Target, Trash2 } from "lucide-react";
@@ -134,57 +134,82 @@ export default function SalesPlanPage() {
     ];
     const share = staff.length ? 1 / staff.length : 1;
     const stockMatches = stockSearch.trim() ? stock.filter(s => s.name.includes(stockSearch.trim())).slice(0, 30) : stock.slice(0, 30);
+    const branchName = branches.find(b => b.id === branchId)?.name || "";
+    const showAmount = history.some(h => h.amount != null);
+    // .input-field sets width:100% outside Tailwind's layers, so a field is sized by the box around it.
+    const field = "input-field h-11";
+    const labelCls = "block text-xs font-bold text-muted-foreground mb-1.5";
 
     return <main className="min-h-screen p-5 md:p-8 font-ibm" dir="rtl"><div className="max-w-6xl mx-auto space-y-5">
-        <header className="glass-card p-6 rounded-2xl flex flex-wrap items-end justify-between gap-4">
-            <div className="flex items-center gap-4"><div className="w-14 h-14 rounded-2xl bg-violet-500/10 text-violet-400 flex items-center justify-center"><Target size={28} /></div>
-                <div><h1 className="text-2xl md:text-3xl font-bold font-display">خطة المبيعات الشهرية</h1><p className="text-muted-foreground text-sm">الهدف يتقسم بالتساوي على موظفي الاستقبال بالفرع (ومن عنده استقبال من المشرفين)، والسستم يكتب لكل واحد مهامه اليومية تلقائياً.</p></div></div>
-            <div className="flex flex-wrap gap-2">
-                <select className="input-field" value={branchId} onChange={e => setBranchId(e.target.value)} disabled={!isAdmin && !!employeeBranchId}>{branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
-                <MonthPicker value={month} onChange={setMonth} />
+        <header className="glass-card p-5 md:p-6 rounded-2xl space-y-5">
+            <div className="flex items-start gap-4">
+                <div className="w-12 h-12 shrink-0 rounded-2xl bg-violet-500/10 text-violet-400 flex items-center justify-center"><Target size={24} /></div>
+                <div className="min-w-0">
+                    <h1 className="text-2xl md:text-3xl font-bold font-display leading-tight">خطة المبيعات الشهرية</h1>
+                    <p className="text-muted-foreground text-sm mt-1.5 max-w-2xl leading-relaxed">الهدف يتقسم بالتساوي على موظفي الاستقبال بالفرع (ومن عنده استقبال من المشرفين)، والسستم يكتب لكل واحد مهامه اليومية تلقائياً.</p>
+                </div>
+            </div>
+            <div className="flex flex-wrap items-end gap-3 pt-4 border-t border-border">
+                <div className="w-full sm:w-56"><span className={labelCls}>الفرع</span>
+                    <select className={field} value={branchId} onChange={e => setBranchId(e.target.value)} disabled={!isAdmin && !!employeeBranchId} aria-label="الفرع">{branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></div>
+                <div className="w-full sm:w-80"><span className={labelCls}>الشهر</span><MonthPicker value={month} onChange={setMonth} className={field} /></div>
             </div>
         </header>
 
         {loading ? <div className="flex justify-center py-16"><Loader2 className="animate-spin" /></div> : <>
-            {canEdit && <section className="glass-card p-5 rounded-2xl flex flex-wrap items-end gap-3">
-                <label className="text-sm">هدف المبيعات للشهر (د.ع) — اختياري<input inputMode="numeric" className="input-field w-full mt-1 min-w-56" value={amountDraft} onChange={e => setAmountDraft(e.target.value)} placeholder="مثال: 25000000" /></label>
-                <button onClick={savePlan} className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold">{plan ? "حفظ الهدف" : "إنشاء خطة الشهر"}</button>
-                {!plan && <span className="text-xs text-muted-foreground">لا توجد خطة لهذا الفرع في هذا الشهر.</span>}
+            {canEdit && <section className="glass-card p-5 rounded-2xl">
+                <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+                    <h2 className="font-bold text-lg">هدف المبيعات للشهر</h2>
+                    <span className="text-xs text-muted-foreground">{plan ? (plan.target_amount ? `الهدف الحالي: ${fmt(Number(plan.target_amount))} د.ع` : "اختياري — بدون هدف مبلغ") : `لا توجد خطة لـ${branchName || "هذا الفرع"} في هذا الشهر.`}</span>
+                </div>
+                <div className="flex flex-wrap items-end gap-3">
+                    <label className="w-full sm:w-72"><span className={labelCls}>المبلغ (د.ع) — اختياري</span>
+                        <input inputMode="numeric" className={field} value={amountDraft} onChange={e => setAmountDraft(e.target.value)} placeholder="مثال: 25000000" /></label>
+                    <button onClick={savePlan} className="h-11 px-6 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold whitespace-nowrap">{plan ? "حفظ الهدف" : "إنشاء خطة الشهر"}</button>
+                </div>
             </section>}
 
-            {plan && canEdit && <form onSubmit={addItem} className="glass-card p-5 rounded-2xl grid md:grid-cols-[auto_1fr_8rem_8rem_auto] gap-3 items-end">
-                <label className="text-sm">النوع<select className="input-field w-full mt-1" value={form.kind} onChange={e => { const kind = e.target.value as "service" | "product"; setForm(f => ({ ...f, kind, unit: kind === "service" ? "سيارة" : "" })); }}><option value="service">خدمة (عدد سيارات)</option><option value="product">مادة من المخزن</option></select></label>
-                {form.kind === "service"
-                    ? <label className="text-sm">الخدمة<select className="input-field w-full mt-1" value={form.service_key} onChange={e => setForm(f => ({ ...f, service_key: e.target.value }))}>{SERVICE_GROUPS.map(g => <optgroup key={g.title} label={g.title}>{g.items.map(x => <option key={x.key} value={x.key}>{x.label}</option>)}</optgroup>)}</select></label>
-                    : <label className="text-sm">المادة<div className="flex gap-2 mt-1"><input className="input-field w-40" placeholder="بحث" value={stockSearch} onChange={e => setStockSearch(e.target.value)} /><select className="input-field flex-1" value={form.inventory_id} onChange={e => { const s = stock.find(x => x.id === e.target.value); setForm(f => ({ ...f, inventory_id: e.target.value, unit: s?.base_unit || "قطعة" })); }}><option value="">— اختر ({stock.length} مادة) —</option>{stockMatches.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div></label>}
-                <label className="text-sm">الهدف الشهري<input type="number" min="0" step="any" className="input-field w-full mt-1" value={form.target_qty} onChange={e => setForm(f => ({ ...f, target_qty: e.target.value }))} /></label>
-                <label className="text-sm">الوحدة<input className="input-field w-full mt-1" value={form.unit} onChange={e => setForm(f => ({ ...f, unit: e.target.value }))} /></label>
-                <button className="px-4 py-2.5 rounded-xl bg-cyan-600 text-white font-bold flex items-center gap-1"><Plus size={16} />إضافة</button>
+            {plan && canEdit && <form onSubmit={addItem} className="glass-card p-5 rounded-2xl">
+                <h2 className="font-bold text-lg mb-3">إضافة بند للخطة</h2>
+                <div className="grid gap-3 items-end sm:grid-cols-2 lg:grid-cols-[12rem_minmax(0,1fr)_8rem_8rem_auto]">
+                    <label><span className={labelCls}>النوع</span><select className={field} value={form.kind} onChange={e => { const kind = e.target.value as "service" | "product"; setForm(f => ({ ...f, kind, unit: kind === "service" ? "سيارة" : "" })); }}><option value="service">خدمة (عدد سيارات)</option><option value="product">مادة من المخزن</option></select></label>
+                    {form.kind === "service"
+                        ? <label><span className={labelCls}>الخدمة</span><select className={field} value={form.service_key} onChange={e => setForm(f => ({ ...f, service_key: e.target.value }))}>{SERVICE_GROUPS.map(g => <optgroup key={g.title} label={g.title}>{g.items.map(x => <option key={x.key} value={x.key}>{x.label}</option>)}</optgroup>)}</select></label>
+                        : <div><span className={labelCls}>المادة</span><div className="grid grid-cols-[9rem_minmax(0,1fr)] gap-2"><input className={field} placeholder="بحث" aria-label="بحث عن مادة" value={stockSearch} onChange={e => setStockSearch(e.target.value)} /><select className={field} aria-label="المادة" value={form.inventory_id} onChange={e => { const s = stock.find(x => x.id === e.target.value); setForm(f => ({ ...f, inventory_id: e.target.value, unit: s?.base_unit || "قطعة" })); }}><option value="">— اختر ({stock.length} مادة) —</option>{stockMatches.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div></div>}
+                    <label><span className={labelCls}>الهدف الشهري</span><input type="number" min="0" step="any" className={field} placeholder="0" value={form.target_qty} onChange={e => setForm(f => ({ ...f, target_qty: e.target.value }))} /></label>
+                    <label><span className={labelCls}>الوحدة</span><input className={field} value={form.unit} onChange={e => setForm(f => ({ ...f, unit: e.target.value }))} /></label>
+                    <button className="h-11 px-5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold flex items-center justify-center gap-1.5 whitespace-nowrap"><Plus size={16} />إضافة</button>
+                </div>
             </form>}
 
             {plan && <section className="glass-card rounded-2xl overflow-hidden">
-                <div className="p-5 border-b border-border flex flex-wrap justify-between gap-2"><h2 className="font-bold text-lg">التقدم</h2>
-                    <span className="text-xs text-muted-foreground">مضى {monthInfo.passed} من {monthInfo.days} يوم • المتوقع حتى الآن {Math.round(monthInfo.expected * 100)}% • موظفو الاستقبال: {staff.length || "لا يوجد"}</span></div>
-                <div className="overflow-auto"><table className="w-full min-w-[760px] text-sm text-right">
-                    <thead className="bg-muted/40"><tr><th className="p-3">البند</th><th className="p-3">الهدف</th><th className="p-3">المنجز (الفرع)</th><th className="p-3 w-48">النسبة</th>{staff.map(s => <th key={s.id} className="p-3">{s.name}<div className="text-xs text-muted-foreground font-normal">المنجز / الحصة</div></th>)}{isAdmin && <th className="p-3"></th>}</tr></thead>
-                    <tbody>{rows.map(r => { const sold = soldOf(r.id, null); const pct = r.target ? Math.round(sold / r.target * 100) : 0; const behind = pct / 100 < monthInfo.expected - 0.05; return <tr key={r.id || "amount"} className="border-t border-border">
-                        <td className="p-3 font-bold">{r.label}</td>
-                        <td className="p-3 whitespace-nowrap">{fmt(r.target)} {r.unit}</td>
-                        <td className="p-3 whitespace-nowrap">{fmt(sold)}</td>
-                        <td className="p-3"><div className="h-2 bg-muted rounded-full overflow-hidden"><div className={`h-full ${behind ? "bg-rose-500" : "bg-emerald-500"}`} style={{ width: `${Math.min(100, pct)}%` }} /></div><div className={`text-xs mt-1 ${behind ? "text-rose-400" : "text-emerald-400"}`}>{pct}%{behind ? " • متأخر عن الخطة" : ""}</div></td>
-                        {staff.map(s => <td key={s.id} className="p-3 whitespace-nowrap">{fmt(soldOf(r.id, s.id))} / {fmt(Math.ceil(r.target * share))}</td>)}
-                        {canEdit && <td className="p-3">{r.removable ? <button onClick={() => removeItem(r.removable!)} className="text-muted-foreground hover:text-rose-400"><Trash2 size={15} /></button> : null}</td>}
-                    </tr>; })}</tbody>
-                </table>{rows.length === 0 && <div className="text-center text-sm text-muted-foreground py-8">أضف هدف المبيعات أو بنود الخطة.</div>}</div>
+                <div className="p-5 border-b border-border flex flex-wrap items-center justify-between gap-3"><h2 className="font-bold text-lg">التقدم</h2>
+                    <div className="flex flex-wrap gap-2 text-xs">
+                        <span className="px-3 py-1.5 rounded-lg bg-muted/40">مضى <b className="text-foreground">{monthInfo.passed}</b> من {monthInfo.days} يوم</span>
+                        <span className="px-3 py-1.5 rounded-lg bg-muted/40">المتوقع حتى الآن <b className="text-foreground">{Math.round(monthInfo.expected * 100)}%</b></span>
+                        <span className="px-3 py-1.5 rounded-lg bg-muted/40">موظفو الاستقبال: <b className="text-foreground">{staff.length || "لا يوجد"}</b></span>
+                    </div></div>
+                {rows.length === 0 ? <div className="text-center text-sm text-muted-foreground py-10">{canEdit ? "أضف هدف المبيعات أو بنود الخطة من فوق." : "لا توجد بنود في خطة هذا الشهر."}</div>
+                    : <div className="overflow-auto"><table className="w-full min-w-[760px] text-sm text-right">
+                        <thead className="bg-muted/40"><tr><th className="py-3 px-4 whitespace-nowrap">البند</th><th className="py-3 px-4 whitespace-nowrap">الهدف</th><th className="py-3 px-4 whitespace-nowrap">المنجز (الفرع)</th><th className="py-3 px-4 whitespace-nowrap w-48">النسبة</th>{staff.map(s => <th key={s.id} className="py-3 px-4 whitespace-nowrap">{s.name}<div className="text-xs text-muted-foreground font-normal">المنجز / الحصة</div></th>)}{canEdit && <th className="py-3 px-4 whitespace-nowrap w-10"><span className="sr-only">حذف</span></th>}</tr></thead>
+                        <tbody>{rows.map(r => { const sold = soldOf(r.id, null); const pct = r.target ? Math.round(sold / r.target * 100) : 0; const behind = pct / 100 < monthInfo.expected - 0.05; return <tr key={r.id || "amount"} className="border-t border-border">
+                            <td className="py-3 px-4 font-bold whitespace-nowrap">{r.label}</td>
+                            <td className="py-3 px-4 whitespace-nowrap">{fmt(r.target)} {r.unit}</td>
+                            <td className="py-3 px-4 whitespace-nowrap">{fmt(sold)}</td>
+                            <td className="py-3 px-4"><div className="h-2 bg-muted rounded-full overflow-hidden"><div className={`h-full ${behind ? "bg-rose-500" : "bg-emerald-500"}`} style={{ width: `${Math.min(100, pct)}%` }} /></div><div className={`text-xs mt-1 ${behind ? "text-rose-400" : "text-emerald-400"}`}>{pct}%{behind ? " • متأخر عن الخطة" : ""}</div></td>
+                            {staff.map(s => <td key={s.id} className="py-3 px-4 whitespace-nowrap">{fmt(soldOf(r.id, s.id))} / {fmt(Math.ceil(r.target * share))}</td>)}
+                            {canEdit && <td className="py-3 px-4">{r.removable ? <button onClick={() => removeItem(r.removable!)} aria-label={`حذف ${r.label}`} className="text-muted-foreground hover:text-rose-400"><Trash2 size={15} /></button> : null}</td>}
+                        </tr>; })}</tbody>
+                    </table></div>}
             </section>}
 
             {history.length > 0 && <section className="glass-card rounded-2xl overflow-hidden">
                 <div className="p-5 border-b border-border"><h2 className="font-bold text-lg">السجل الشهري للفرع منذ بداية النظام</h2><p className="text-xs text-muted-foreground mt-1">اضغط على شهر لعرض خطته.</p></div>
                 <div className="overflow-auto"><table className="w-full min-w-[560px] text-sm text-right">
-                    <thead className="bg-muted/40"><tr><th className="p-3">الشهر</th><th className="p-3">سيارات (أوامر عمل)</th><th className="p-3">مبيعات مباشرة</th><th className="p-3">تبديل زيت</th>{history.some(h => h.amount != null) && <th className="p-3">القيمة</th>}</tr></thead>
+                    <thead className="bg-muted/40"><tr><th className="py-3 px-4 whitespace-nowrap">الشهر</th><th className="py-3 px-4 whitespace-nowrap">سيارات (أوامر عمل)</th><th className="py-3 px-4 whitespace-nowrap">مبيعات مباشرة</th><th className="py-3 px-4 whitespace-nowrap">تبديل زيت</th>{showAmount && <th className="py-3 px-4 whitespace-nowrap">القيمة</th>}</tr></thead>
                     <tbody>{history.map(h => { const key = String(h.month).slice(0, 7); return <tr key={key} onClick={() => setMonth(key)} className={`border-t border-border cursor-pointer hover:bg-muted/30 ${key === month ? "bg-violet-500/10" : ""}`}>
-                        <td className="p-3 font-bold">{key}</td><td className="p-3">{fmt(h.orders)}</td><td className="p-3">{fmt(h.sales)}</td><td className="p-3">{fmt(h.oil_changes)}</td>
-                        {h.amount != null && <td className="p-3 whitespace-nowrap">{fmt(h.amount)} د.ع</td>}
+                        <td className="py-3 px-4 font-bold whitespace-nowrap">{monthName(key)}</td><td className="py-3 px-4">{fmt(h.orders)}</td><td className="py-3 px-4">{fmt(h.sales)}</td><td className="py-3 px-4">{fmt(h.oil_changes)}</td>
+                        {showAmount && <td className="py-3 px-4 whitespace-nowrap">{h.amount != null ? `${fmt(h.amount)} د.ع` : "—"}</td>}
                     </tr>; })}</tbody>
                 </table></div>
             </section>}
