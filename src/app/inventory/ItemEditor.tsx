@@ -26,10 +26,14 @@ const LEVELS: { level: Level; label: string; hint: string }[] = [
 ];
 const str = (v: number | string | null | undefined) => (v === null || v === undefined ? "" : String(v));
 
-export function ItemEditor({ item, units: unitOptions, canSeePrices, onClose, onSaved }: {
+export function ItemEditor({ item, units: unitOptions, priceFields, onClose, onSaved }: {
     /** units: suggestions only (the usual ones plus every unit already in the stock); any name is accepted. */
-    item: EditableItem; units: string[]; canSeePrices: boolean; onClose: () => void; onSaved: () => void;
+    item: EditableItem; units: string[]; priceFields: Set<string>; onClose: () => void; onSaved: () => void;
 }) {
+    // The packaging prices go together (the general price is worked out from them), so they are edited
+    // only by whoever sees all four; the other prices each on their own. The server drops the rest too.
+    const packPrices = ["sell_price", "price_unit1", "price_unit2", "price_unit3"].every(f => priceFields.has(f));
+    const seePurchase = priceFields.has("purchase_price"), seeSpecial = priceFields.has("special_price"), seeWholesale = priceFields.has("price_wholesale");
     const oldUnits = [item.unit1 || item.base_unit || "قطعة", item.unit2, item.unit3].filter((u): u is string => !!u?.trim());
     const oldBase = item.base_unit || oldUnits[0];
     const [level, setLevel] = useState<Level>(item.unit3 ? 3 : item.unit2 ? 2 : oldUnits[0] !== "قطعة" ? 1 : 0);
@@ -76,7 +80,7 @@ export function ItemEditor({ item, units: unitOptions, canSeePrices, onClose, on
         if (newUnits[1] && !(Number(parseInventoryNumber(f1)) > 0)) return `اكتب كم ${newUnits[1]} في ${newUnits[0]}.`;
         if (newUnits[2] && !(Number(parseInventoryNumber(f2)) > 0)) return `اكتب كم ${newUnits[2]} في ${newUnits[1]}.`;
         if (parseInventoryNumber(qty) === null) return "اكتب الرصيد (0 إذا لا يوجد).";
-        if (canSeePrices && newUnits.every((_, i) => parseInventoryNumber(prices[i]) === null)) return "اكتب سعر تعبئة واحدة على الأقل.";
+        if (packPrices && newUnits.every((_, i) => parseInventoryNumber(prices[i]) === null)) return "اكتب سعر تعبئة واحدة على الأقل.";
         return null;
     };
 
@@ -90,7 +94,7 @@ export function ItemEditor({ item, units: unitOptions, canSeePrices, onClose, on
             unit1_to_unit2: newUnits[1] ? num(f1) : null, unit2_to_unit3: newUnits[2] ? num(f2) : null,
             base_unit: base, quantity: num(qty),
         };
-        if (canSeePrices) {
+        if (packPrices) {
             newUnits.forEach((_, i) => { data[`price_unit${i + 1}`] = num(prices[i]); });
             // The general price is the price of the unit the balance is counted in; when only another
             // unit has a price, it is worked out from that one.
@@ -101,10 +105,10 @@ export function ItemEditor({ item, units: unitOptions, canSeePrices, onClose, on
                 sell = Math.round(Number(parseInventoryNumber(prices[j])) / stockUnitsPerPackage(draft, newUnits[j]) * 100) / 100;
             }
             data.sell_price = String(sell);
-            data.purchase_price = num(purchase);
-            data.special_price = num(special);
-            data.price_wholesale = num(wholesale);
         }
+        if (seePurchase) data.purchase_price = num(purchase);
+        if (seeSpecial) data.special_price = num(special);
+        if (seeWholesale) data.price_wholesale = num(wholesale);
         setSaving(true);
         try {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any -- update_inventory_item is not in the generated types
@@ -164,7 +168,7 @@ export function ItemEditor({ item, units: unitOptions, canSeePrices, onClose, on
                                         <input inputMode="decimal" dir="ltr" value={i === 1 ? f1 : f2} onChange={e => (i === 1 ? setF1 : setF2)(e.target.value)} className={field} />
                                     </div>
                                 ) : <div className="hidden md:block" />}
-                                {canSeePrices && (
+                                {packPrices && (
                                     <div className={i > 0 ? "col-span-2 md:col-span-1" : ""}>
                                         <label className={label}>سعر {u || "التعبئة"} (د.ع)</label>
                                         <input inputMode="decimal" dir="ltr" value={prices[i]} disabled={!u} onChange={e => setPriceBy(prev => ({ ...prev, [u]: e.target.value }))} className={field} />
@@ -182,11 +186,9 @@ export function ItemEditor({ item, units: unitOptions, canSeePrices, onClose, on
                         {preview && <p className="text-xs text-muted-foreground mt-1">يعني: <b className="text-foreground">{preview}</b></p>}
                     </div>
                     <div><label className={label}>الحد الأدنى (بـ{base || "الوحدة"})</label><input inputMode="decimal" dir="ltr" value={min} onChange={e => setMin(e.target.value)} className={field} /></div>
-                    {canSeePrices && <>
-                        <div><label className={label}>سعر الشراء (لكل {base})</label><input inputMode="decimal" dir="ltr" value={purchase} onChange={e => setPurchase(e.target.value)} className={field} /></div>
-                        <div><label className={label}>سعر الخاص (لكل {base})</label><input inputMode="decimal" dir="ltr" value={special} onChange={e => setSpecial(e.target.value)} className={field} /></div>
-                        <div><label className={label}>سعر الجملة (لكل {base})</label><input inputMode="decimal" dir="ltr" value={wholesale} onChange={e => setWholesale(e.target.value)} className={field} /></div>
-                    </>}
+                    {seePurchase && <div><label className={label}>سعر الشراء (لكل {base})</label><input inputMode="decimal" dir="ltr" value={purchase} onChange={e => setPurchase(e.target.value)} className={field} /></div>}
+                    {seeSpecial && <div><label className={label}>سعر الخاص (لكل {base})</label><input inputMode="decimal" dir="ltr" value={special} onChange={e => setSpecial(e.target.value)} className={field} /></div>}
+                    {seeWholesale && <div><label className={label}>سعر الجملة (لكل {base})</label><input inputMode="decimal" dir="ltr" value={wholesale} onChange={e => setWholesale(e.target.value)} className={field} /></div>}
                     <div className="md:col-span-2"><label className={label}>ملاحظات</label><textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2} className={field} /></div>
                 </div>
 

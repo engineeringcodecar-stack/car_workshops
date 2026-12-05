@@ -6,6 +6,7 @@ import { Database, UserRole } from "@/lib/types";
 import { requireAdmin, requireUserManager } from "@/lib/supabase-server";
 import { isAppsScriptUrl, postToSheet, sheetProblemText } from "@/lib/sheetsPost";
 import { sanitizePageKeys } from "@/lib/pages";
+import { sanitizePriceFields } from "@/lib/inventoryPrices";
 
 // Roles a non-admin user-manager (branch manager, or a holder of the «الموظفون» permission)
 // may neither grant nor touch — except their own account, which keeps its role.
@@ -76,6 +77,7 @@ export async function createEmployeeAccount(formData: {
     permission_reports?: boolean;
     permission_employees?: boolean;
     permission_inventory_prices?: boolean;
+    inventory_price_fields?: string[];
     max_discount_percent?: string | number | null;
     allowed_pages?: string[];
 }) {
@@ -140,6 +142,8 @@ export async function createEmployeeAccount(formData: {
                 permission_reports: formData.permission_reports ?? true,
                 permission_employees: formData.permission_employees ?? false,
                 permission_inventory_prices: isAdmin && (formData.permission_inventory_prices ?? false),
+                // Which inventory prices the account sees, one by one: only an Owner/Admin grants them.
+                inventory_price_fields: isAdmin ? sanitizePriceFields(formData.inventory_price_fields) : [],
                 ...(isAdmin && cap.value !== null ? { max_discount_percent: cap.value } : {}),
                 allowed_pages: formData.allowed_pages ? sanitizePageKeys(formData.allowed_pages) : null
             });
@@ -176,6 +180,7 @@ export async function updateEmployeeAccount(
         permission_reports?: boolean;
         permission_employees?: boolean;
         permission_inventory_prices?: boolean;
+        inventory_price_fields?: string[];
         max_discount_percent?: string | number | null;
         allowed_pages?: string[];
     }
@@ -266,7 +271,7 @@ export async function updateEmployeeAccount(
                 permission_customers: formData.permission_customers ?? true,
                 permission_reports: formData.permission_reports ?? true,
                 permission_employees: formData.permission_employees ?? false,
-                ...(isAdmin ? { permission_inventory_prices: formData.permission_inventory_prices ?? false, max_discount_percent: cap.value } : {}),
+                ...(isAdmin ? { permission_inventory_prices: formData.permission_inventory_prices ?? false, inventory_price_fields: sanitizePriceFields(formData.inventory_price_fields), max_discount_percent: cap.value } : {}),
                 allowed_pages: formData.allowed_pages ? sanitizePageKeys(formData.allowed_pages) : null
             })
             .eq('auth_id', authId);

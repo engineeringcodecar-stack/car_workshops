@@ -15,6 +15,7 @@ import {
 } from "@/lib/inventory";
 import { StatTile } from "@/components/shared/StatTile";
 import { ItemEditor } from "./ItemEditor";
+import { ALL_PRICE_FIELDS, type InventoryPriceField } from "@/lib/inventoryPrices";
 
 type Branch = { id: string; name: string };
 type InventoryRow = {
@@ -26,7 +27,7 @@ type InventoryRow = {
     price_unit2: number | null; price_unit3: number | null; supplier: string | null; store: string | null;
     location: string | null; notes: string | null; created_at: string | null; branches?: { name: string } | null;
 };
-type InventoryColumn = { key: string; label: string; price?: boolean; defaultVisible?: boolean; value: (item: InventoryRow, branches: Branch[]) => ReactNode; exportValue?: (item: InventoryRow, branches: Branch[]) => unknown };
+type InventoryColumn = { key: string; label: string; price?: InventoryPriceField; defaultVisible?: boolean; value: (item: InventoryRow, branches: Branch[]) => ReactNode; exportValue?: (item: InventoryRow, branches: Branch[]) => unknown };
 /** skipped: the file's rows left out (header row first, the reason in a last column), to download, fix and import again. */
 type Preview = { mode: ImportMode; fileName: string; sheetName: string; rows: ParsedRow[]; rejected: ImportIssue[]; warned: ImportIssue[]; summary: string[]; skipped: unknown[][] };
 /** What the last import did, kept on screen with every row that had a note. */
@@ -124,14 +125,14 @@ const INVENTORY_COLUMNS: InventoryColumn[] = [
     { key: "unit3", label: "تعبئة 3", value: item => item.unit3 || "—" },
     { key: "units_per1", label: "عدد تعبئة 1", value: item => item.unit1_to_unit2 ?? "—" },
     { key: "units_per2", label: "عدد تعبئة 2", value: item => item.unit2_to_unit3 ?? "—" },
-    { key: "sell_price", label: "سعر العام", price: true, defaultVisible: true, value: item => formatMoney(item.sell_price) },
-    { key: "purchase_price", label: "سعر الشراء", price: true, value: item => formatMoney(item.purchase_price) },
-    { key: "special_price", label: "سعر الخاص", price: true, value: item => formatMoney(item.special_price) },
-    { key: "wholesale", label: "سعر الجملة", price: true, value: item => formatMoney(item.price_wholesale) },
-    { key: "price_unit1", label: "سعر التعبئة 1", price: true, value: item => formatMoney(item.price_unit1) },
-    { key: "price_unit2", label: "سعر التعبئة 2", price: true, value: item => formatMoney(item.price_unit2) },
-    { key: "price_unit3", label: "سعر التعبئة 3", price: true, value: item => formatMoney(item.price_unit3) },
-    { key: "last_purchase", label: "آخر شراء", price: true, value: item => formatMoney(item.last_purchase_price) },
+    { key: "sell_price", label: "سعر العام", price: "sell_price", defaultVisible: true, value: item => formatMoney(item.sell_price) },
+    { key: "purchase_price", label: "سعر الشراء", price: "purchase_price", value: item => formatMoney(item.purchase_price) },
+    { key: "special_price", label: "سعر الخاص", price: "special_price", value: item => formatMoney(item.special_price) },
+    { key: "wholesale", label: "سعر الجملة", price: "price_wholesale", value: item => formatMoney(item.price_wholesale) },
+    { key: "price_unit1", label: "سعر التعبئة 1", price: "price_unit1", value: item => formatMoney(item.price_unit1) },
+    { key: "price_unit2", label: "سعر التعبئة 2", price: "price_unit2", value: item => formatMoney(item.price_unit2) },
+    { key: "price_unit3", label: "سعر التعبئة 3", price: "price_unit3", value: item => formatMoney(item.price_unit3) },
+    { key: "last_purchase", label: "آخر شراء", price: "last_purchase_price", value: item => formatMoney(item.last_purchase_price) },
     { key: "minimum", label: "الحد الأدنى", defaultVisible: true, value: item => Number(item.min_quantity ?? 5).toLocaleString("en-US") },
     { key: "supplier", label: "الشركة", value: item => item.supplier || "—" },
     { key: "store", label: "المخزن", defaultVisible: true, value: item => item.store || "—" },
@@ -150,14 +151,20 @@ const stockState = (item: InventoryRow): "service" | "out" | "low" | "ok" => {
 const PAGE_ROWS = 100;
 
 const priceColumnKeys = INVENTORY_COLUMNS.filter(column => column.price).map(column => column.key);
-const defaultVisibleColumnKeys = (canSeePrices: boolean) => INVENTORY_COLUMNS
-    .filter(column => column.defaultVisible && (canSeePrices || !column.price)).map(column => column.key);
+const defaultVisibleColumnKeys = (prices: Set<string>) => INVENTORY_COLUMNS
+    .filter(column => column.defaultVisible && (!column.price || prices.has(column.price))).map(column => column.key);
+// The stock fields every account reads; each price column is added only when the account may see it.
+const BASE_FIELDS = "id,branch_id,item_code,murabba_id,name,category,quantity,min_quantity,base_unit,unit1,unit2,unit3,unit1_to_unit2,unit2_to_unit3,supplier,store,location,notes,created_at";
 
 export default function InventoryPage() {
-    const { employeeRole, employeeBranchId, employeeId, permissionInventoryPrices, allowedPages, loading: authLoading } = useAuth();
+    const { employeeRole, employeeBranchId, employeeId, inventoryPriceFields, loading: authLoading } = useAuth();
     const isAdmin = employeeRole === "Owner" || employeeRole === "Admin";
-    const canSeePrices = isAdmin || !!permissionInventoryPrices;
-    const isAuthorized = isAdmin || !!allowedPages?.includes("inventory");
+    // Each price is allowed on its own (الإعدادات → أسعار المخزن); Owner/Admin see all.
+    const priceKey = isAdmin ? "all" : [...inventoryPriceFields].sort().join(",");
+    const priceFields = useMemo(() => new Set<string>(priceKey === "all" ? ALL_PRICE_FIELDS : priceKey.split(",").filter(Boolean)), [priceKey]);
+    const canSee = useCallback((field: InventoryPriceField) => priceFields.has(field), [priceFields]);
+    // Abbas: the stock shows for every account (its own branch; Owner/Admin every branch). Technicians keep their own pages.
+    const isAuthorized = !!employeeRole && employeeRole !== "Technician";
     // Abbas: the material itself is edited (name, details, packaging). Checked again in update_inventory_item.
     const canEdit = isAdmin || employeeRole === "BranchManager";
     const [editing, setEditing] = useState<InventoryRow | null>(null);
@@ -188,12 +195,12 @@ export default function InventoryPage() {
         try {
             const saved = localStorage.getItem(key);
             const parsed = saved ? JSON.parse(saved) : null;
-            setVisibleColumns(Array.isArray(parsed) ? parsed.filter((column: unknown) => typeof column === "string") : defaultVisibleColumnKeys(canSeePrices));
+            setVisibleColumns(Array.isArray(parsed) ? parsed.filter((column: unknown) => typeof column === "string") : defaultVisibleColumnKeys(priceFields));
         } catch {
-            setVisibleColumns(defaultVisibleColumnKeys(canSeePrices));
+            setVisibleColumns(defaultVisibleColumnKeys(priceFields));
         }
         setColumnsReady(true);
-    }, [employeeId, canSeePrices]);
+    }, [employeeId, priceFields]);
 
     useEffect(() => {
         if (!columnsReady || !employeeId) return;
@@ -214,11 +221,12 @@ export default function InventoryPage() {
             const all: InventoryRow[] = [];
             const pageSize = 1000;
             for (let from = 0; from < 10000; from += pageSize) {
-                const fields = canSeePrices ? "*,branches(name)" : "id,branch_id,item_code,murabba_id,name,category,quantity,min_quantity,base_unit,unit1,unit2,unit3,unit1_to_unit2,unit2_to_unit3,supplier,store,location,notes,created_at,branches(name)";
+                const fields = [BASE_FIELDS, ...ALL_PRICE_FIELDS.filter(f => priceFields.has(f)), "branches(name)"].join(",");
                 let query = supabase.from("inventory")
                     .select(fields)
                     .order("name").range(from, from + pageSize - 1);
                 const branchFilter = isAdmin ? selectedBranch : employeeBranchId;
+                if (!isAdmin && !branchFilter) break; // an account with no branch sees no stock
                 if (branchFilter) query = query.eq("branch_id", branchFilter);
                 const { data, error } = await query;
                 if (error) throw error;
@@ -236,7 +244,7 @@ export default function InventoryPage() {
         } finally {
             setLoading(false);
         }
-    }, [selectedBranch, canSeePrices, isAdmin, employeeBranchId]);
+    }, [selectedBranch, priceFields, isAdmin, employeeBranchId]);
 
     useEffect(() => {
         if (!isAuthorized) return;
@@ -269,8 +277,8 @@ export default function InventoryPage() {
         .map(u => String(u || "").trim()).filter(Boolean)])], [items]);
 
     const activeColumns = useMemo(() => INVENTORY_COLUMNS.filter(column =>
-        visibleColumns.includes(column.key) && (canSeePrices || !column.price)
-    ), [visibleColumns, canSeePrices]);
+        visibleColumns.includes(column.key) && (!column.price || canSee(column.price))
+    ), [visibleColumns, canSee]);
 
     const chooseFile = async (event: ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0];
@@ -399,7 +407,7 @@ export default function InventoryPage() {
             </div>
 
             {activeTab === "list" ? <>
-                {editing && <ItemEditor item={editing} units={unitOptions} canSeePrices={canSeePrices} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); fetchInventory(); }} />}
+                {editing && <ItemEditor item={editing} units={unitOptions} priceFields={priceFields} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); fetchInventory(); }} />}
                 {!loading && counts.materials > 0 && counts.withStock === 0 && (
                     <div className="rounded-2xl border border-blue-500/30 bg-blue-500/10 p-4 text-sm text-blue-200">
                         كل المواد رصيدها صفر: الأرصدة لم تُدخل بعد. تُدخل مرة واحدة عند الجرد (ساعة الصفر) من «استيراد وتحديث ← تحديث الكميات»، وبعدها يظهر النافد والمنخفض الحقيقي.
@@ -408,7 +416,7 @@ export default function InventoryPage() {
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                     <StatTile icon={<Package size={18} />} tone="text-rose-400 bg-rose-500/10" title="المواد" value={counts.materials.toLocaleString("en-US")} hint={`منها ${counts.withStock.toLocaleString("en-US")} لها رصيد`} />
                     <StatTile icon={<ShieldAlert size={18} />} tone="text-amber-400 bg-amber-500/10" valueClass="text-amber-400" title="منخفضة عن الحد الأدنى" value={counts.low.toLocaleString("en-US")} hint={`ونافدة (صفر): ${counts.out.toLocaleString("en-US")}`} />
-                    {canSeePrices && <StatTile title="قيمة الرصيد بسعر الشراء" value={<>{items.filter(i => !isServiceItem(i)).reduce((sum, i) => sum + Number(i.quantity || 0) * Number(i.purchase_price || 0), 0).toLocaleString("en-US")} <span className="text-sm">د.ع</span></>} />}
+                    {canSee("purchase_price") && <StatTile title="قيمة الرصيد بسعر الشراء" value={<>{items.filter(i => !isServiceItem(i)).reduce((sum, i) => sum + Number(i.quantity || 0) * Number(i.purchase_price || 0), 0).toLocaleString("en-US")} <span className="text-sm">د.ع</span></>} />}
                     <StatTile title="خدمات وأجور" value={counts.services.toLocaleString("en-US")} hint="بدون رصيد، تُعرض منفصلة" />
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -423,8 +431,8 @@ export default function InventoryPage() {
                     <div className="relative">
                         <button onClick={() => setColumnsMenuOpen(value => !value)} className="w-full h-full px-4 py-2 rounded-xl border border-border font-bold">اختيار الأعمدة</button>
                         {columnsMenuOpen && <div className="absolute z-30 left-0 top-full mt-2 w-72 max-h-96 overflow-auto rounded-xl border border-border bg-card p-3 shadow-2xl">
-                            <div className="flex justify-between items-center mb-2"><span className="font-bold text-sm">الأعمدة الظاهرة</span><button onClick={() => setVisibleColumns(defaultVisibleColumnKeys(canSeePrices))} className="text-xs text-rose-400">إعادة الافتراضي</button></div>
-                            {INVENTORY_COLUMNS.filter(column => canSeePrices || !column.price).map(column => <label key={column.key} className="flex items-center gap-2 py-1.5 text-sm">
+                            <div className="flex justify-between items-center mb-2"><span className="font-bold text-sm">الأعمدة الظاهرة</span><button onClick={() => setVisibleColumns(defaultVisibleColumnKeys(priceFields))} className="text-xs text-rose-400">إعادة الافتراضي</button></div>
+                            {INVENTORY_COLUMNS.filter(column => !column.price || canSee(column.price)).map(column => <label key={column.key} className="flex items-center gap-2 py-1.5 text-sm">
                                 <input type="checkbox" checked={visibleColumns.includes(column.key)} onChange={event => setVisibleColumns(current => event.target.checked ? [...new Set([...current, column.key])] : current.filter(key => key !== column.key))} />
                                 <span>{column.label}</span>{column.price && <span className="text-xs text-amber-400">سعر</span>}
                             </label>)}

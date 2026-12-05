@@ -245,6 +245,8 @@ export function Sidebar() {
                     : !!permissionReception;
             }
 
+            // Abbas: the stock page is for every account (prices by الإعدادات → أسعار المخزن).
+            if (item.href === '/inventory') return true;
             // Owner and Admin always see every tab.
             if (employeeRole === 'Owner' || employeeRole === 'Admin') return true;
             // A branch manager always has the accounts, plan and sales pages of their branch.
@@ -272,7 +274,6 @@ export function Sidebar() {
             if (item.href === '/financial-reports') return false;
             if (item.href === '/sales-reports') return employeeRole === 'Supervisor' || employeeRole === 'BranchManager';
             if (item.href === '/sales-plan') return employeeRole === 'Supervisor' || employeeRole === 'BranchManager';
-            if (item.href === '/inventory') return false;
             if (item.href === '/hr/employees') return false;
             // العقود: money on credit — only for staff explicitly granted the tab.
             if (item.href === '/contracts') return false;
