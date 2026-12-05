@@ -11,7 +11,7 @@ import { downloadFullBackup } from "@/lib/backup";
 import { UserRole } from "@/lib/types";
 import { showConfirm, showTypedConfirm, showError, showSuccess } from "@/lib/alerts";
 import { APP_PAGES, legacyAllowedPages, DEFAULT_NEW_EMPLOYEE_PAGES } from "@/lib/pages";
-import { ALL_PRICE_FIELDS, INVENTORY_PRICE_FIELDS } from "@/lib/inventoryPrices";
+import { ALL_PRICE_FIELDS, DEFAULT_PRICE_FIELDS, INVENTORY_PRICE_FIELDS } from "@/lib/inventoryPrices";
 
 export default function SettingsPage() {
     const { t } = useLanguage();
@@ -60,7 +60,7 @@ export default function SettingsPage() {
         permission_reports: true,
         permission_employees: false,
         permission_inventory_prices: false,
-        inventory_price_fields: [] as string[],
+        inventory_price_fields: [...DEFAULT_PRICE_FIELDS] as string[],
         max_discount_percent: "",
         allowed_pages: [...DEFAULT_NEW_EMPLOYEE_PAGES]
     });
@@ -228,7 +228,7 @@ export default function SettingsPage() {
                 permission_reports: true,
                 permission_employees: false,
                 permission_inventory_prices: false,
-        inventory_price_fields: [] as string[],
+        inventory_price_fields: [...DEFAULT_PRICE_FIELDS] as string[],
                 max_discount_percent: "",
                 allowed_pages: [...DEFAULT_NEW_EMPLOYEE_PAGES]
             });
@@ -305,7 +305,7 @@ export default function SettingsPage() {
                 permission_reports: true,
                 permission_employees: false,
                 permission_inventory_prices: false,
-        inventory_price_fields: [] as string[],
+        inventory_price_fields: [...DEFAULT_PRICE_FIELDS] as string[],
                 max_discount_percent: "",
                 allowed_pages: [...DEFAULT_NEW_EMPLOYEE_PAGES]
             });
@@ -854,7 +854,7 @@ export default function SettingsPage() {
                                     permission_reports: true,
                                     permission_employees: false,
                                     permission_inventory_prices: false,
-        inventory_price_fields: [] as string[],
+        inventory_price_fields: [...DEFAULT_PRICE_FIELDS] as string[],
                                     max_discount_percent: "",
                                     allowed_pages: [...DEFAULT_NEW_EMPLOYEE_PAGES]
                                 });
@@ -978,7 +978,7 @@ export default function SettingsPage() {
                                     permission_reports: true,
                                     permission_employees: false,
                                     permission_inventory_prices: false,
-        inventory_price_fields: [] as string[],
+        inventory_price_fields: [...DEFAULT_PRICE_FIELDS] as string[],
                                     max_discount_percent: "",
                                     allowed_pages: [...DEFAULT_NEW_EMPLOYEE_PAGES]
                                 });

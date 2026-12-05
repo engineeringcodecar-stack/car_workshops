@@ -19,3 +19,6 @@ export function sanitizePriceFields(value: unknown): InventoryPriceField[] {
     if (!Array.isArray(value)) return [];
     return ALL_PRICE_FIELDS.filter(k => value.includes(k));
 }
+
+/** What a new account sees (Abbas: the selling prices show for the staff; the rest are hidden). */
+export const DEFAULT_PRICE_FIELDS: InventoryPriceField[] = ["sell_price", "price_unit1", "price_unit2", "price_unit3"];
