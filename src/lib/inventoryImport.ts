@@ -162,6 +162,18 @@ export function parseInventorySheet(matrix: unknown[][], selectedMode: ImportMod
                 shiftedCount++;
                 warn(`تعبئة1 فارغة: ${was} صارت ${keep.length === 2 ? "تعبئة1 وتعبئة2" : "تعبئة1"}. صحّحها لاحقاً.`);
             }
+            // The same name twice («دبة» و«دبة»): one unit, so the repeat is dropped and the factors joined
+            // (the stock arithmetic matches a unit by name and would take the wrong one).
+            for (let i = 2; i >= 1; i--) {
+                if (!units[i] || !units.slice(0, i).includes(units[i])) continue;
+                const before = factors[i - 1] ?? 1, after = i === 1 ? factors[1] : null;
+                warn(`تعبئة${i + 1} «${units[i]}» مكررة فحُذفت.`);
+                units = [...units.slice(0, i), ...units.slice(i + 1), ""];
+                counts = [...counts.slice(0, i), ...counts.slice(i + 1), null];
+                prices = [...prices.slice(0, i), ...prices.slice(i + 1), null];
+                rawPrices = [...rawPrices.slice(0, i), ...rawPrices.slice(i + 1), null];
+                factors = i === 1 ? [after !== null ? before * after : null, null] : [factors[0], null];
+            }
             // An item with no packaging columns is counted in what «التعبئة» says, or as a plain piece.
             if (!units[0]) {
                 units[0] = baseUnitText || "قطعة";
