@@ -4,7 +4,7 @@ import { useBranchFilter } from "@/lib/useBranchFilter";
 import { type ChangeEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 import { parseInventorySheet, type ImportMode, type ParsedRow } from "@/lib/inventoryImport";
-import { Download, FileUp, Loader2, Package, RefreshCw, Search, ShieldAlert, Upload } from "lucide-react";
+import { Download, FileUp, Loader2, Package, Pencil, RefreshCw, Search, ShieldAlert, Upload } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
@@ -14,6 +14,7 @@ import {
     isServiceItem,
 } from "@/lib/inventory";
 import { StatTile } from "@/components/shared/StatTile";
+import { ItemEditor } from "./ItemEditor";
 
 type Branch = { id: string; name: string };
 type InventoryRow = {
@@ -153,6 +154,9 @@ export default function InventoryPage() {
     const isAdmin = employeeRole === "Owner" || employeeRole === "Admin";
     const canSeePrices = isAdmin || !!permissionInventoryPrices;
     const isAuthorized = isAdmin || !!allowedPages?.includes("inventory");
+    // Abbas: the material itself is edited (name, details, packaging). Checked again in update_inventory_item.
+    const canEdit = isAdmin || employeeRole === "BranchManager";
+    const [editing, setEditing] = useState<InventoryRow | null>(null);
     const [branches, setBranches] = useState<Branch[]>([]);
     const [items, setItems] = useState<InventoryRow[]>([]);
     const [selectedBranch, setSelectedBranch] = useBranchFilter(); // the sidebar's branch
@@ -378,6 +382,7 @@ export default function InventoryPage() {
             </div>
 
             {activeTab === "list" ? <>
+                {editing && <ItemEditor item={editing} canSeePrices={canSeePrices} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); fetchInventory(); }} />}
                 {!loading && counts.materials > 0 && counts.withStock === 0 && (
                     <div className="rounded-2xl border border-blue-500/30 bg-blue-500/10 p-4 text-sm text-blue-200">
                         كل المواد رصيدها صفر: الأرصدة لم تُدخل بعد. تُدخل مرة واحدة عند الجرد (ساعة الصفر) من «استيراد وتحديث ← تحديث الكميات»، وبعدها يظهر النافد والمنخفض الحقيقي.
@@ -412,7 +417,7 @@ export default function InventoryPage() {
                 </div>
                 <div className="glass-card rounded-2xl border border-border overflow-auto">
                     <table className="w-full min-w-[900px] text-sm text-right">
-                        <thead className="bg-muted/50 text-muted-foreground"><tr>{activeColumns.map(column => <th key={column.key} className="p-3 whitespace-nowrap">{column.label}</th>)}</tr></thead>
+                        <thead className="bg-muted/50 text-muted-foreground"><tr>{activeColumns.map(column => <th key={column.key} className="p-3 whitespace-nowrap">{column.label}</th>)}{canEdit && <th className="p-3 w-12" aria-label="تعديل" />}</tr></thead>
                         <tbody>
                             {loading ? <tr><td colSpan={activeColumns.length} className="p-12 text-center"><Loader2 className="animate-spin inline ml-2" />جارٍ تحميل المخزن...</td></tr>
                                 : filteredItems.length === 0 ? <tr><td colSpan={activeColumns.length} className="p-12 text-center text-muted-foreground">لا توجد مواد مطابقة.</td></tr>
@@ -421,6 +426,7 @@ export default function InventoryPage() {
                                         const stockCls = state === "out" ? "text-rose-400" : state === "low" ? "text-amber-400" : state === "service" ? "text-muted-foreground" : "text-emerald-400";
                                         return <tr key={item.id} className="border-t border-border/70 hover:bg-muted/30">
                                             {activeColumns.map(column => <td key={column.key} className={`p-3 ${column.key === "code" ? "font-mono" : ""} ${column.key === "name" ? "font-bold" : ""} ${column.key === "stock" ? `font-bold ${stockCls}` : ""}`}>{column.key === "stock" && state === "service" ? "خدمة" : column.key === "stock" && state === "out" ? (Number(item.quantity || 0) < 0 ? <>نافد <span dir="ltr">({column.value(item, branches)})</span></> : "نافد") : column.value(item, branches)}</td>)}
+                                            {canEdit && <td className="p-2"><button onClick={() => setEditing(item)} title="تعديل المادة" aria-label={`تعديل ${item.name}`} className="p-2 rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-muted"><Pencil size={15} /></button></td>}
                                         </tr>;
                                     })}
                         </tbody>
