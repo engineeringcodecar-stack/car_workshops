@@ -11,7 +11,7 @@ import { downloadFullBackup } from "@/lib/backup";
 import { UserRole } from "@/lib/types";
 import { showConfirm, showTypedConfirm, showError, showSuccess } from "@/lib/alerts";
 import { APP_PAGES, legacyAllowedPages, DEFAULT_NEW_EMPLOYEE_PAGES } from "@/lib/pages";
-import { ALL_PRICE_FIELDS, DEFAULT_PRICE_FIELDS, INVENTORY_PRICE_FIELDS } from "@/lib/inventoryPrices";
+import { DEFAULT_PRICE_FIELDS, PRICE_GROUPS } from "@/lib/inventoryPrices";
 
 export default function SettingsPage() {
     const { t } = useLanguage();
@@ -796,14 +796,11 @@ export default function SettingsPage() {
                                     ))}
                                 </div>
                                 {isAdmin && <div className="bg-amber-500/5 p-3 rounded-xl border border-amber-500/20 text-xs space-y-2.5">
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <span className="text-foreground font-bold">أسعار المخزن الظاهرة لهذا الموظف</span>
-                                        <span className="flex gap-3"><button type="button" onClick={() => setFormData({ ...formData, inventory_price_fields: [...ALL_PRICE_FIELDS] })} className="text-amber-400 hover:underline">الكل</button><button type="button" onClick={() => setFormData({ ...formData, inventory_price_fields: [] })} className="text-muted-foreground hover:underline">ولا سعر</button></span>
-                                    </div>
+                                    <span className="block text-foreground font-bold">الأسعار الظاهرة لهذا الموظف بالمخزن</span>
                                     <div className="grid grid-cols-2 gap-2">
-                                        {INVENTORY_PRICE_FIELDS.map(f => <label key={f.key} className="flex items-center gap-2 cursor-pointer bg-card/40 p-2 rounded-lg border border-border/50">
-                                            <input type="checkbox" checked={formData.inventory_price_fields.includes(f.key)} onChange={e => setFormData({ ...formData, inventory_price_fields: e.target.checked ? [...formData.inventory_price_fields, f.key] : formData.inventory_price_fields.filter(k => k !== f.key) })} className="accent-amber-500 w-4 h-4 rounded cursor-pointer" />
-                                            <span className="text-foreground font-medium whitespace-nowrap">{f.label}</span>
+                                        {PRICE_GROUPS.map(g => <label key={g.key} className="flex items-start gap-2 cursor-pointer bg-card/40 p-2.5 rounded-lg border border-border/50">
+                                            <input type="checkbox" checked={g.fields.every(f => formData.inventory_price_fields.includes(f))} onChange={e => setFormData({ ...formData, inventory_price_fields: e.target.checked ? [...new Set([...formData.inventory_price_fields, ...g.fields])] : formData.inventory_price_fields.filter(k => !(g.fields as string[]).includes(k)) })} className="accent-amber-500 w-4 h-4 rounded cursor-pointer mt-0.5" />
+                                            <span><span className="block text-foreground font-bold">{g.label}</span><span className="text-muted-foreground">{g.hint}</span></span>
                                         </label>)}
                                     </div>
                                     <label className="flex items-center gap-2 cursor-pointer pt-2 border-t border-amber-500/20">
@@ -937,14 +934,11 @@ export default function SettingsPage() {
                                     ))}
                                 </div>
                                 {isAdmin && <div className="bg-amber-500/5 p-3 rounded-xl border border-amber-500/20 text-xs space-y-2.5">
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <span className="text-foreground font-bold">أسعار المخزن الظاهرة لهذا الموظف</span>
-                                        <span className="flex gap-3"><button type="button" onClick={() => setFormData({ ...formData, inventory_price_fields: [...ALL_PRICE_FIELDS] })} className="text-amber-400 hover:underline">الكل</button><button type="button" onClick={() => setFormData({ ...formData, inventory_price_fields: [] })} className="text-muted-foreground hover:underline">ولا سعر</button></span>
-                                    </div>
+                                    <span className="block text-foreground font-bold">الأسعار الظاهرة لهذا الموظف بالمخزن</span>
                                     <div className="grid grid-cols-2 gap-2">
-                                        {INVENTORY_PRICE_FIELDS.map(f => <label key={f.key} className="flex items-center gap-2 cursor-pointer bg-card/40 p-2 rounded-lg border border-border/50">
-                                            <input type="checkbox" checked={formData.inventory_price_fields.includes(f.key)} onChange={e => setFormData({ ...formData, inventory_price_fields: e.target.checked ? [...formData.inventory_price_fields, f.key] : formData.inventory_price_fields.filter(k => k !== f.key) })} className="accent-amber-500 w-4 h-4 rounded cursor-pointer" />
-                                            <span className="text-foreground font-medium whitespace-nowrap">{f.label}</span>
+                                        {PRICE_GROUPS.map(g => <label key={g.key} className="flex items-start gap-2 cursor-pointer bg-card/40 p-2.5 rounded-lg border border-border/50">
+                                            <input type="checkbox" checked={g.fields.every(f => formData.inventory_price_fields.includes(f))} onChange={e => setFormData({ ...formData, inventory_price_fields: e.target.checked ? [...new Set([...formData.inventory_price_fields, ...g.fields])] : formData.inventory_price_fields.filter(k => !(g.fields as string[]).includes(k)) })} className="accent-amber-500 w-4 h-4 rounded cursor-pointer mt-0.5" />
+                                            <span><span className="block text-foreground font-bold">{g.label}</span><span className="text-muted-foreground">{g.hint}</span></span>
                                         </label>)}
                                     </div>
                                     <label className="flex items-center gap-2 cursor-pointer pt-2 border-t border-amber-500/20">
