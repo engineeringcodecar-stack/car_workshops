@@ -334,7 +334,7 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
                             <div className="flex-1"><label className={label}>اسم المادة</label>
                                 <input ref={nameRef} autoFocus value={name} onChange={e => setName(e.target.value)} onKeyDown={onEnter} placeholder="مثلاً: لكوي مولي 5w30 رصاصي" className="input-field w-full text-base py-3" /></div>
                             {canPickBranch && branches.length > 1
-                                ? <div className="w-36"><label className={label}>الفرع</label><select value={branch} onChange={e => setBranch(e.target.value)} className={field}>{branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></div>
+                                ? <div className="w-44 shrink-0"><label className={label}>الفرع</label><select value={branch} onChange={e => setBranch(e.target.value)} className={field}>{branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></div>
                                 : <span className="text-xs text-muted-foreground pb-3 whitespace-nowrap">فرع {branches.find(b => b.id === branch)?.name || ""}</span>}
                         </div>
                         {sameName && <p className="text-xs text-amber-400 font-bold">موجودة مادة بنفس الاسم بهذا الفرع. تأكد إنها مو نفسها قبل ما تضيف.</p>}

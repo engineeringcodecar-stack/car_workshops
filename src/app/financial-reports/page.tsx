@@ -675,8 +675,8 @@ export default function ReportsPage() {
                                                         <td className="p-4 font-mono">{row.item_code || '-'}</td>
                                                         <td className="p-4 text-foreground font-bold">{row.name}</td>
                                                         <td className="p-4 text-center font-mono font-bold text-lg">{row.quantity}</td>
-                                                        <td className="p-4 font-mono text-muted-foreground">{formatPurchase(row.purchase_price, row.purchase_currency)}</td>
-                                                        <td className="p-4 font-mono font-bold text-emerald-500">{row.sell_price} د.ع</td>
+                                                        <td className="p-4 tabular-nums text-muted-foreground whitespace-nowrap">{formatPurchase(row.purchase_price, row.purchase_currency)}</td>
+                                                        <td className="p-4 tabular-nums font-bold text-emerald-500 whitespace-nowrap">{Number(row.sell_price || 0).toLocaleString('en-US')} د.ع</td>
                                                     </>
                                                 ) : activeTab === 'work-orders' ? (
                                                     <>

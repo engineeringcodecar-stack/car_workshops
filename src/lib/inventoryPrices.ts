@@ -24,6 +24,13 @@ export function formatPurchase(value: number | string | null | undefined, curren
     return purchaseCurrency(currency) === "USD" ? `$${n}` : `${n} د.ع`;
 }
 
+/** The currency the database gives an imported purchase price with no «عملة الشراء» and no dollar sign
+ *  (inventory_purchase_currency): under 1000 is dollars, apart from round 250s. Used for the preview. */
+export function importedPurchaseCurrency(amount: number, given?: unknown): PurchaseCurrency {
+    if (given === "USD" || given === "IQD") return given;
+    return amount > 0 && amount < 1000 && !(amount >= 250 && amount % 250 === 0) ? "USD" : "IQD";
+}
+
 /** Totals kept apart per currency (no exchange rate is stored): «1,250,000 د.ع + $3,400». */
 export function formatPurchaseSums(rows: { amount: number; currency: unknown }[]): string {
     let iqd = 0, usd = 0;

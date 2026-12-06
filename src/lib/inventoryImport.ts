@@ -216,6 +216,9 @@ export function parseInventorySheet(matrix: unknown[][], selectedMode: ImportMod
                 }
             }
             const sellPrice = readNumber(row, headerMap, ["سعر العام", "price_public", "sell_price"]);
+            if (sellPrice === null && /\$|usd|دولار/i.test(readText(row, headerMap, ["سعر العام", "price_public", "sell_price"]))) {
+                reject("سعر العام يُكتب بالدينار. الدولار لسعر الشراء فقط."); return;
+            }
             if (sellPrice === null || sellPrice < 0) { reject("سعر العام مطلوب ويجب ألا يكون سالباً."); return; }
             const raw: Record<string, unknown> = {
                 name, base_unit: baseUnit, unit1, unit2: unit2 || null, unit3: unit3 || null,

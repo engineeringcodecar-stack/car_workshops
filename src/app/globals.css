@@ -465,7 +465,8 @@ select.input-field[class*=" h-"] {
     max-width: 90vw;
     text-align: right;
     direction: rtl;
-    background: rgba(13, 18, 36, 0.95);
+    /* Opaque: the text under an open list showed through it (the sale form's empty-cart hint). */
+    background: rgb(13, 18, 36);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
     border: 1px solid rgba(244, 63, 94, 0.2);
@@ -474,7 +475,7 @@ select.input-field[class*=" h-"] {
 }
 
 .light-theme .suggestion-dropdown {
-    background: rgba(255, 255, 255, 0.98);
+    background: rgb(255, 255, 255);
     border: 1px solid rgba(225, 29, 72, 0.15);
     box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.08), 0 10px 10px -5px rgba(0, 0, 0, 0.03);
 }

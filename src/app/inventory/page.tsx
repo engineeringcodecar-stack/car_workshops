@@ -15,7 +15,7 @@ import {
 } from "@/lib/inventory";
 import { StatTile } from "@/components/shared/StatTile";
 import { ItemEditor } from "./ItemEditor";
-import { ALL_PRICE_FIELDS, formatPurchase, formatPurchaseSums, type InventoryPriceField } from "@/lib/inventoryPrices";
+import { ALL_PRICE_FIELDS, formatPurchase, formatPurchaseSums, importedPurchaseCurrency, type InventoryPriceField } from "@/lib/inventoryPrices";
 import { priceColumnsFor } from "@/lib/permissions";
 import { useCan } from "@/lib/useCan";
 import { matchesWords, searchWords } from "@/lib/textMatch";
@@ -98,6 +98,17 @@ function modeForSheet(name: string): ImportMode | null {
     if (normalized.includes("موادجديدة")) return "new";
     if (normalized.includes("المخزن")) return "full";
     return null;
+}
+
+/** The prices of a price-update row, named: «عام 25,000 • شراء $9». */
+function previewPrices(row: Record<string, unknown>): string {
+    const named: [string, string][] = [["sell_price", "عام"], ["price_unit1", "تعبئة1"], ["price_unit2", "تعبئة2"], ["price_unit3", "تعبئة3"], ["special_price", "خاص"], ["price_wholesale", "جملة"]];
+    const parts = named.filter(([k]) => row[k] !== undefined && row[k] !== null).map(([k, label]) => `${label} ${Number(row[k]).toLocaleString("en-US")}`);
+    if (row.purchase_price !== undefined && row.purchase_price !== null) {
+        const amount = Number(row.purchase_price);
+        parts.push(`شراء ${formatPurchase(amount, importedPurchaseCurrency(amount, row.purchase_currency))}`);
+    }
+    return parts.join(" • ");
 }
 
 function formatMoney(value: number | null | undefined) {
@@ -508,7 +519,7 @@ export default function InventoryPage() {
                     <div className="flex flex-wrap justify-between items-center gap-3"><div><h3 className="text-lg font-bold">المعاينة: {MODE_LABEL[preview.mode]}</h3><p className="text-sm text-muted-foreground">{preview.fileName} • {preview.sheetName} • {preview.rows.length.toLocaleString("en-US")} صف صالح</p></div><button onClick={commitImport} disabled={importing} className="px-5 py-2.5 rounded-xl bg-emerald-600 disabled:opacity-60 text-white font-bold">{importing ? <><Loader2 className="animate-spin inline ml-2" size={16} />جارٍ التطبيق...</> : "تطبيق الاستيراد"}</button></div>
                     <ImportIssues summary={preview.summary} warned={preview.warned} rejected={preview.rejected} done={false}
                         onDownloadRejected={preview.skipped.length > 0 ? () => downloadSkipped(preview) : undefined} onDownloadReport={() => downloadReport(preview)} />
-                    <div className="overflow-auto border border-border rounded-xl"><table className="w-full text-sm"><thead className="bg-muted"><tr><th className="p-2">سطر الملف</th><th className="p-2">الفرع</th><th className="p-2">ت</th><th className="p-2">المادة</th><th className="p-2">العدد / الأسعار</th></tr></thead><tbody>{preview.rows.slice(0,20).map(row => <tr key={`${row.__key}:${row.__row}`} className="border-t border-border"><td className="p-2 text-center">{row.__row}</td><td className="p-2">{branches.find(b => b.id === row.branch_id)?.name}</td><td className="p-2 font-mono">{row.murabba_id as string}</td><td className="p-2">{String(row.name || "—")}</td><td className="p-2">{row.quantity !== undefined ? String(row.quantity) : [row.sell_price, row.price_unit2, row.price_unit3].filter(v => v !== undefined).map(v => Number(v).toLocaleString("en-US")).join(" / ") || "—"}</td></tr>)}</tbody></table></div>
+                    <div className="overflow-auto border border-border rounded-xl"><table className="w-full text-sm"><thead className="bg-muted"><tr><th className="p-2">سطر الملف</th><th className="p-2">الفرع</th><th className="p-2">ت</th><th className="p-2">المادة</th><th className="p-2">العدد / الأسعار</th></tr></thead><tbody>{preview.rows.slice(0,20).map(row => <tr key={`${row.__key}:${row.__row}`} className="border-t border-border"><td className="p-2 text-center">{row.__row}</td><td className="p-2">{branches.find(b => b.id === row.branch_id)?.name}</td><td className="p-2 font-mono">{row.murabba_id as string}</td><td className="p-2">{String(row.name || "—")}</td><td className="p-2">{row.quantity !== undefined ? String(row.quantity) : previewPrices(row) || "—"}</td></tr>)}</tbody></table></div>
                     {preview.rows.length > 20 && <p className="text-xs text-muted-foreground">معروض أول 20 صفًا؛ سيتم إرسال كل الصفوف الصالحة ({preview.rows.length.toLocaleString("en-US")}).</p>}
                 </div>}
             </div>}
