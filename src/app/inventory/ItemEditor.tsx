@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Copy, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
@@ -20,11 +20,13 @@ export type EditableItem = {
 /** 0 = no packaging (قطعة), 1 = one named unit, 2 and 3 = nested packagings (كارتون → دبة → لتر). */
 type Level = 0 | 1 | 2 | 3;
 const LEVELS: { level: Level; label: string; hint: string }[] = [
-    { level: 0, label: "بدون تعبئة", hint: "تُعدّ بالقطعة" },
+    { level: 0, label: "بدون تعبئة", hint: "اعتيادية" },
     { level: 1, label: "تعبئة واحدة", hint: "مثل: دبة" },
     { level: 2, label: "تعبئتين", hint: "مثل: كارتون ← دبة" },
     { level: 3, label: "ثلاث تعبئات", hint: "مثل: كارتون ← دبة ← لتر" },
 ];
+/** «قطعة» is the unit of an item with no packaging; Abbas wants it read «اعتيادية» (it stays «قطعة» in the data). */
+const unitText = (u: string | null | undefined) => (!u || u === "قطعة" ? "اعتيادية" : u);
 const str = (v: number | string | null | undefined) => (v === null || v === undefined ? "" : String(v));
 const NEW_ITEM: EditableItem = {
     id: "", name: "", murabba_id: null, item_code: "", category: null, quantity: 0, min_quantity: 5, base_unit: "قطعة",
@@ -93,6 +95,30 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
     const [packOpen, setPackOpen] = useState(!isNew);
     const [more, setMore] = useState(false);
     const nameRef = useRef<HTMLInputElement>(null);
+    // Packaging names the staff added to the suggestions (inventory_units), on top of the built-in ones.
+    const [ownUnits, setOwnUnits] = useState<string[]>([]);
+    const [newUnit, setNewUnit] = useState("");
+    useEffect(() => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inventory_units is not in the generated types
+        (supabase as any).from("inventory_units").select("name").order("name").then(({ data }: { data: { name: string }[] | null }) => setOwnUnits((data || []).map(r => r.name)));
+    }, []);
+    const suggestions = [...new Set([...unitOptions, ...ownUnits])].filter(u => u !== "قطعة");
+    const addUnit = async () => {
+        const u = newUnit.trim().replace(/\s+/g, " ");
+        if (!u) return;
+        if (suggestions.includes(u)) { setNewUnit(""); return; }
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inventory_units is not in the generated types
+        const { error } = await (supabase as any).from("inventory_units").insert({ name: u });
+        if (error) { showError("تعذرت إضافة التعبئة", error.code === "42501" ? "ما عندك صلاحية إضافة أو تعديل المواد." : errorText(error) || "حدث خطأ."); return; }
+        setOwnUnits(prev => [...prev, u].sort()); setNewUnit("");
+        showSuccess("تمت الإضافة", `صارت «${u}» ضمن اقتراحات التعبئات.`);
+    };
+    const removeUnit = async (u: string) => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inventory_units is not in the generated types
+        const { error } = await (supabase as any).from("inventory_units").delete().eq("name", u);
+        if (error) { showError("تعذر الحذف", errorText(error) || "حدث خطأ."); return; }
+        setOwnUnits(prev => prev.filter(x => x !== u));
+    };
 
     // The units as they will be saved, and the unit the balance is counted in: the old one when it
     // is still there (adding a carton above «قطعة» keeps the count in pieces), otherwise the unit
@@ -206,6 +232,7 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
     };
 
     const field = "input-field w-full text-sm";
+    const per = base === "قطعة" ? "" : base; // «الرصيد», not «الرصيد بـقطعة»
     const label = "text-xs text-muted-foreground mb-1 block";
     const onEnter = (e: React.KeyboardEvent) => { if (e.key === "Enter" && !saving) { e.preventDefault(); save(); } };
 
@@ -220,13 +247,13 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
                     </button>
                 ))}
             </div>
-            <datalist id="inventoryUnits">{unitOptions.map(u => <option key={u} value={u} />)}</datalist>
+            <datalist id="inventoryUnits">{suggestions.map(u => <option key={u} value={u} />)}</datalist>
             <div className="space-y-2">
                 {newUnits.map((u, i) => (
                     <div key={i} className="grid grid-cols-2 md:grid-cols-3 gap-2 items-end rounded-xl border border-border p-3">
                         <div>
                             <label className={label}>{level === 0 ? "الوحدة" : `التعبئة ${i + 1}${i === 0 && level > 1 ? " (الأكبر)" : ""}`}</label>
-                            {level === 0 ? <div className="input-field text-sm bg-muted/40">قطعة</div>
+                            {level === 0 ? <div className="input-field text-sm bg-muted/40">اعتيادية</div>
                                 : <input list="inventoryUnits" value={units[i]} placeholder="دبة، كارتون، لتر…" onChange={e => setUnits(prev => prev.map((x, k) => (k === i ? e.target.value : x)))} className={field} />}
                         </div>
                         {i > 0 ? (
@@ -237,13 +264,24 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
                         ) : <div className="hidden md:block" />}
                         {packPrices && (
                             <div className={i > 0 ? "col-span-2 md:col-span-1" : ""}>
-                                <label className={label}>سعر {u || "التعبئة"} (د.ع)</label>
+                                <label className={label}>{level === 0 ? "السعر" : `سعر ${u || "التعبئة"}`} (د.ع)</label>
                                 <input inputMode="decimal" dir="ltr" value={prices[i]} disabled={!u} onChange={e => setPriceBy(prev => ({ ...prev, [u]: e.target.value }))} className={field} />
                             </div>
                         )}
                     </div>
                 ))}
             </div>
+            {level > 0 && <div className="rounded-xl border border-dashed border-border p-3 space-y-2">
+                <p className="text-xs text-muted-foreground">التعبئة مو موجودة بالاقتراحات؟ أضفها هنا وتطلع للكل.</p>
+                <div className="flex gap-2">
+                    <input value={newUnit} onChange={e => setNewUnit(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); addUnit(); } }} placeholder="مثلاً: شوال، رول، بكت" className={field} />
+                    <button type="button" onClick={addUnit} className="shrink-0 px-3 rounded-xl border border-border text-sm font-bold flex items-center gap-1 hover:bg-muted"><Plus size={14} /> أضف للاقتراحات</button>
+                </div>
+                {ownUnits.length > 0 && <div className="flex flex-wrap gap-1.5">
+                    {ownUnits.map(u => <span key={u} className="text-xs rounded-lg bg-muted px-2 py-1 flex items-center gap-1">{u}
+                        <button type="button" onClick={() => removeUnit(u)} aria-label={`حذف ${u} من الاقتراحات`} className="text-muted-foreground hover:text-rose-400"><X size={12} /></button></span>)}
+                </div>}
+            </div>}
         </div>
     );
     const details = <>
@@ -253,18 +291,18 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
         <div><label className={label}>المخزن</label><input value={store} onChange={e => setStore(e.target.value)} className={field} /></div>
         <div><label className={label}>الموقع</label><input value={location} onChange={e => setLocation(e.target.value)} className={field} /></div>
     </>;
-    const minField = <div><label className={label}>الحد الأدنى (بـ{base || "الوحدة"})</label><input inputMode="decimal" dir="ltr" value={min} onChange={e => setMin(e.target.value)} className={field} /></div>;
-    const purchaseField = seePurchase && <div><label className={label}>سعر الشراء (لكل {base})</label><input inputMode="decimal" dir="ltr" value={purchase} onChange={e => setPurchase(e.target.value)} onKeyDown={isNew ? onEnter : undefined} className={field} /></div>;
+    const minField = <div><label className={label}>الحد الأدنى{per ? ` (بـ${per})` : ""}</label><input inputMode="decimal" dir="ltr" value={min} onChange={e => setMin(e.target.value)} className={field} /></div>;
+    const purchaseField = seePurchase && <div><label className={label}>سعر الشراء{per ? ` (لكل ${per})` : ""}</label><input inputMode="decimal" dir="ltr" value={purchase} onChange={e => setPurchase(e.target.value)} onKeyDown={isNew ? onEnter : undefined} className={field} /></div>;
     const otherPrices = <>
-        {seeSpecial && <div><label className={label}>سعر الخاص (لكل {base})</label><input inputMode="decimal" dir="ltr" value={special} onChange={e => setSpecial(e.target.value)} className={field} /></div>}
-        {seeWholesale && <div><label className={label}>سعر الجملة (لكل {base})</label><input inputMode="decimal" dir="ltr" value={wholesale} onChange={e => setWholesale(e.target.value)} className={field} /></div>}
+        {seeSpecial && <div><label className={label}>سعر الخاص{per ? ` (لكل ${per})` : ""}</label><input inputMode="decimal" dir="ltr" value={special} onChange={e => setSpecial(e.target.value)} className={field} /></div>}
+        {seeWholesale && <div><label className={label}>سعر الجملة{per ? ` (لكل ${per})` : ""}</label><input inputMode="decimal" dir="ltr" value={wholesale} onChange={e => setWholesale(e.target.value)} className={field} /></div>}
     </>;
     const notesField = <div className="md:col-span-2"><label className={label}>ملاحظات</label><textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2} className={field} /></div>;
     const qtyField = (
         <div>
-            <label className={label}>الرصيد بـ{base || "الوحدة"}</label>
+            <label className={label}>الرصيد{per ? ` بـ${per}` : ""}</label>
             <input inputMode="decimal" dir="ltr" value={qty} placeholder={isNew ? "0" : undefined} onChange={e => setQty(e.target.value)} onKeyDown={isNew ? onEnter : undefined} className={field} />
-            {preview && <p className="text-xs text-muted-foreground mt-1">يعني: <b className="text-foreground">{preview}</b></p>}
+            {preview && level > 0 && newUnits.every(Boolean) && <p className="text-xs text-muted-foreground mt-1">يعني: <b className="text-foreground">{preview}</b></p>}
         </div>
     );
 
@@ -291,7 +329,7 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
                         {similar.length > 0 && <div className="rounded-xl border border-border divide-y divide-border">
                             <p className="px-3 py-1.5 text-xs text-muted-foreground">مواد مشابهة: «انسخ» ياخذ منها التعبئة والأسعار والمجموعة، وتغيّر الاسم بس.</p>
                             {similar.map(x => <div key={x.id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
-                                <span className="min-w-0 truncate">{x.name} <span className="text-xs text-muted-foreground">• {x.base_unit || x.unit1 || "قطعة"}{x.sell_price != null ? ` • ${Number(x.sell_price).toLocaleString("en-US")} د.ع` : ""}</span></span>
+                                <span className="min-w-0 truncate">{x.name} <span className="text-xs text-muted-foreground">• {unitText(x.base_unit || x.unit1)}{x.sell_price != null ? ` • ${Number(x.sell_price).toLocaleString("en-US")} د.ع` : ""}</span></span>
                                 <button type="button" onClick={() => copyFrom(x)} className="shrink-0 px-2.5 py-1 rounded-lg border border-border text-xs font-bold flex items-center gap-1 hover:bg-muted"><Copy size={13} /> انسخ</button>
                             </div>)}
                         </div>}
@@ -306,7 +344,7 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
 
                     <div className="rounded-xl border border-border">
                         <button type="button" onClick={() => setPackOpen(o => !o)} className="w-full flex items-center justify-between px-3 py-2.5 text-sm">
-                            <span>التعبئة: <b>{newUnits.filter(Boolean).join(" ← ") || "قطعة"}</b></span>
+                            <span>التعبئة: <b>{level === 0 ? "اعتيادية" : newUnits.filter(Boolean).join(" ← ") || "—"}</b></span>
                             <span className="text-xs text-rose-400 flex items-center gap-1">{packOpen ? "إخفاء" : "تغيير التعبئة"} <ChevronDown size={14} className={packOpen ? "rotate-180" : ""} /></span>
                         </button>
                         {packOpen && <div className="p-3 pt-0">{packaging}</div>}
