@@ -28,8 +28,9 @@ export function nextCodes(existing: string[], count: number): string[] {
     return out;
 }
 
-export default function ImportAccountsModal({ branches, onClose, onSaved }: {
-    branches: { id: string; name: string }[]; onClose: () => void; onSaved: () => void;
+export default function ImportAccountsModal({ branches, ownBranchOnly = false, onClose, onSaved }: {
+    /** ownBranchOnly: a branch account lists only the logins of its branch (the database refuses others). */
+    branches: { id: string; name: string }[]; ownBranchOnly?: boolean; onClose: () => void; onSaved: () => void;
 }) {
     const [accounts, setAccounts] = useState<Account[] | null>(null);
     const [codes, setCodes] = useState<string[]>([]);
@@ -42,20 +43,21 @@ export default function ImportAccountsModal({ branches, onClose, onSaved }: {
             const [{ data: acc, error: e1 }, { data: hr, error: e2 }] = await Promise.all([
                 supabase.from("employees").select("id, name, phone, branch_id, role").is("archived_at", null).order("name"),
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- account_id is not in the generated types yet
-                (supabase as any).from("hr_employees").select("account_id, employee_code"),
+                (supabase as any).rpc("hr_used_keys"), // every branch's numbers and links, nothing else
             ]);
             if (cancelled) return;
             if (e1 || e2) { showError("خطأ", "تعذّر تحميل حسابات الدخول."); setAccounts([]); return; }
             const hrRows = (hr || []) as { account_id: string | null; employee_code: string }[];
             const linked = new Set(hrRows.map(h => h.account_id).filter(Boolean));
-            const free = ((acc || []) as Account[]).filter(a => !linked.has(a.id) && (a.name || "").trim());
+            const free = ((acc || []) as Account[]).filter(a => !linked.has(a.id) && (a.name || "").trim()
+                && (!ownBranchOnly || branches.some(b => b.id === a.branch_id)));
             setAccounts(free);
             setCodes(hrRows.map(h => h.employee_code || ""));
             // The owner is not a wage earner: left unticked, can be ticked by hand.
             setPicked(new Set(free.filter(a => a.role !== "Owner").map(a => a.id)));
         })();
         return () => { cancelled = true; };
-    }, []);
+    }, [branches, ownBranchOnly]); // the parent's state: stable while the window is open
 
     const branchName = (id: string | null) => branches.find(b => b.id === id)?.name || "بدون فرع";
     const chosen = useMemo(() => (accounts || []).filter(a => picked.has(a.id)), [accounts, picked]);

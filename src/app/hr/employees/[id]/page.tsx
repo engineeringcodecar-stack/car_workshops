@@ -6,6 +6,7 @@ import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
+import { useCan } from "@/lib/useCan";
 import { showError, showSuccess, showConfirm } from "@/lib/alerts";
 import {
     HrEmployee, HrAttendance, ATTENDANCE_STATUSES, NO_HOURS_STATUSES,
@@ -48,8 +49,13 @@ export default function HrEmployeeProfilePage() {
     const params = useParams();
     const router = useRouter();
     const id = params.id as string;
-    const { employeeRole, loading: authLoading } = useAuth();
+    const { employeeRole, employeeBranchId, allowedPages, loading: authLoading } = useAuth();
     const isAdmin = employeeRole === "Owner" || employeeRole === "Admin";
+    // The owner may open the records to an account for its own branch (الصلاحيات ← الموظفون);
+    // the database shows and changes that branch only.
+    const can = useCan();
+    const canOpen = isAdmin || (Array.isArray(allowedPages) && allowedPages.includes("hr") && !!employeeBranchId);
+    const ownBranchOnly = (list: { id: string; name: string }[]) => (isAdmin ? list : list.filter(b => b.id === employeeBranchId));
 
     const [emp, setEmp] = useState<HrEmployee | null>(null);
     const [records, setRecords] = useState<HrAttendance[]>([]);   // ALL records for this employee
@@ -84,7 +90,7 @@ export default function HrEmployeeProfilePage() {
             if (empRes.error) throw empRes.error;
             setEmp(empRes.data || null);
             setRecords(attRes.data || []);
-            if (brRes.data) setBranches(brRes.data as any);
+            if (brRes.data) setBranches(ownBranchOnly(brRes.data as { id: string; name: string }[]));
         } catch (err: any) {
             showError("خطأ", err.message || "تعذر تحميل ملف الموظف.");
         } finally {
@@ -92,7 +98,7 @@ export default function HrEmployeeProfilePage() {
         }
     };
 
-    useEffect(() => { if (isAdmin && id) fetchData(); }, [isAdmin, id]);
+    useEffect(() => { if (canOpen && id) fetchData(); }, [canOpen, id]);
 
     // Rebuild period rows whenever range or stored records change
     useEffect(() => {
@@ -407,13 +413,13 @@ export default function HrEmployeeProfilePage() {
         return <div className="min-h-screen flex items-center justify-center"><div className="w-8 h-8 border-2 border-rose-500 border-t-transparent rounded-full animate-spin" /></div>;
     }
 
-    if (!isAdmin) {
+    if (!canOpen) {
         return (
             <div className="min-h-screen flex items-center justify-center p-6 font-ibm" dir="rtl">
                 <div className="glass-card p-10 rounded-3xl border-border text-center max-w-md">
                     <Lock size={40} className="text-rose-500 mx-auto mb-4" />
                     <h2 className="text-xl font-bold text-foreground mb-2">غير مصرح</h2>
-                    <p className="text-muted-foreground">قسم الموارد البشرية متاح فقط للمالك ومدير النظام.</p>
+                    <p className="text-muted-foreground">قسم الموارد البشرية يحتاج تبويب «الموظفون» من المالك (لفرعك بس).</p>
                 </div>
             </div>
         );
@@ -461,15 +467,15 @@ export default function HrEmployeeProfilePage() {
                             <div className="bg-white p-2 rounded-xl border border-border shrink-0" title="رمز الموظف">
                                 <QRCodeSVG value={`HR-EMP:${emp.employee_code}`} size={72} />
                             </div>
-                            <button onClick={() => setIsEditOpen(true)}
+                            {can("hr.edit") && <button onClick={() => setIsEditOpen(true)}
                                 className="px-4 py-2.5 bg-muted hover:bg-rose-600 hover:text-white border border-border text-foreground rounded-xl font-bold text-sm transition-colors flex items-center gap-2">
                                 <Edit2 size={16} /> تعديل البيانات
-                            </button>
-                            <button onClick={deleteEmployee}
+                            </button>}
+                            {can("hr.delete") && <button onClick={deleteEmployee}
                                 className="px-4 py-2.5 bg-rose-500/10 hover:bg-rose-600 hover:text-white border border-rose-500/20 text-rose-500 rounded-xl font-bold text-sm transition-colors flex items-center gap-2"
                                 title="حذف الموظف نهائياً">
                                 <Trash2 size={16} /> حذف
-                            </button>
+                            </button>}
                         </div>
                     </div>
                 </div>
@@ -516,8 +522,8 @@ export default function HrEmployeeProfilePage() {
                 {activeTab === "attendance" && (
                     <div className="space-y-6">
 
-                        {/* Bulk & Period Editor */}
-                        <div className="glass-card rounded-3xl border border-border overflow-hidden shadow-xl shadow-black/5">
+                        {/* Bulk & Period Editor (الصلاحيات ← الموظفون ← يسجّل الدوام) */}
+                        {can("hr.attendance") && <div className="glass-card rounded-3xl border border-border overflow-hidden shadow-xl shadow-black/5">
                             {/* Editor Header & Date Range Controls */}
                             <div className="p-5 border-b border-border bg-card/60 space-y-4">
                                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -705,7 +711,7 @@ export default function HrEmployeeProfilePage() {
                                     {savingPeriod ? <Loader2 className="animate-spin" size={17} /> : <Save size={17} />} حفظ التغييرات
                                 </button>
                             </div>
-                        </div>
+                        </div>}
 
                         {/* Month records archive */}
                         <div className="glass-card rounded-2xl border border-border overflow-hidden">
@@ -741,7 +747,7 @@ export default function HrEmployeeProfilePage() {
                                                     </td>
                                                     <td className="py-2.5 px-4 text-muted-foreground text-xs max-w-[180px] truncate">{r.note || "—"}</td>
                                                     <td className="py-2.5 px-4">
-                                                        <button onClick={() => deleteRecord(r)} className="p-1.5 text-muted-foreground hover:text-rose-500 transition-colors" title="حذف السجل"><Trash2 size={15} /></button>
+                                                        {can("hr.attendance") && <button onClick={() => deleteRecord(r)} className="p-1.5 text-muted-foreground hover:text-rose-500 transition-colors" title="حذف السجل"><Trash2 size={15} /></button>}
                                                     </td>
                                                 </tr>
                                             ))}

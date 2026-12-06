@@ -68,7 +68,16 @@ export const PERMISSION_TREE: PermissionSection[] = [
             tab("sales-plan", [{ key: "sales_plan.edit", label: "يحدد هدف الشهر وبنوده", hint: "لفرعه بس" }]),
         ],
     },
-    { title: "الإدارة", pages: [tab("hr"), tab("settings")] },
+    {
+        title: "الإدارة", pages: [
+            tab("hr", [
+                { key: "hr.edit", label: "يضيف ويعدّل سجلات الموظفين", hint: "ويستوردها من حسابات الدخول" },
+                { key: "hr.attendance", label: "يسجّل الدوام ويعدّله" },
+                { key: "hr.delete", label: "يحذف سجل موظف" },
+            ]),
+            tab("settings"),
+        ],
+    },
 ];
 
 export const ACTION_KEYS = PERMISSION_TREE.flatMap(s => s.pages.flatMap(p => p.actions.map(a => a.key)));

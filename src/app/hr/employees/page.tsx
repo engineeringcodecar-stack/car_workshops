@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
+import { useCan } from "@/lib/useCan";
 import { showError } from "@/lib/alerts";
 import {
     HrEmployee, HrAttendance,
@@ -31,8 +32,13 @@ type MonthAgg = {
 };
 
 export default function HrEmployeesPage() {
-    const { employeeRole, loading: authLoading } = useAuth();
+    const { employeeRole, employeeBranchId, allowedPages, loading: authLoading } = useAuth();
     const isAdmin = employeeRole === "Owner" || employeeRole === "Admin";
+    // The owner may open the records to an account for its own branch (الصلاحيات ← الموظفون);
+    // the database shows and changes that branch only.
+    const can = useCan();
+    const canOpen = isAdmin || (Array.isArray(allowedPages) && allowedPages.includes("hr") && !!employeeBranchId);
+    const ownBranchOnly = (list: { id: string; name: string }[]) => (isAdmin ? list : list.filter(b => b.id === employeeBranchId));
 
     const [employees, setEmployees] = useState<HrEmployee[]>([]);
     const [monthRecords, setMonthRecords] = useState<HrAttendance[]>([]);
@@ -73,7 +79,7 @@ export default function HrEmployeesPage() {
             if (attRes.error) throw attRes.error;
             setEmployees(empRes.data || []);
             setMonthRecords(attRes.data || []);
-            if (brRes.data) setBranches(brRes.data as any);
+            if (brRes.data) setBranches(ownBranchOnly(brRes.data as { id: string; name: string }[]));
         } catch (err: any) {
             showError("خطأ", err.message || "تعذر تحميل بيانات الموظفين. تأكد من تشغيل ملف قاعدة البيانات (migration).");
         } finally {
@@ -81,7 +87,7 @@ export default function HrEmployeesPage() {
         }
     };
 
-    useEffect(() => { if (isAdmin) fetchData(); }, [isAdmin]);
+    useEffect(() => { if (canOpen) fetchData(); }, [canOpen]);
 
     // Per-employee aggregation for the CURRENT month — one place computes it all.
     const aggByEmp = useMemo(() => {
@@ -150,13 +156,13 @@ export default function HrEmployeesPage() {
         return <div className="min-h-screen flex items-center justify-center"><div className="w-8 h-8 border-2 border-rose-500 border-t-transparent rounded-full animate-spin" /></div>;
     }
 
-    if (!isAdmin) {
+    if (!canOpen) {
         return (
             <div className="min-h-screen flex items-center justify-center p-6 font-ibm" dir="rtl">
                 <div className="glass-card p-10 rounded-3xl border-border text-center max-w-md">
                     <Lock size={40} className="text-rose-500 mx-auto mb-4" />
                     <h2 className="text-xl font-bold text-foreground mb-2">غير مصرح</h2>
-                    <p className="text-muted-foreground">قسم الموارد البشرية متاح فقط للمالك ومدير النظام.</p>
+                    <p className="text-muted-foreground">قسم الموارد البشرية يحتاج تبويب «الموظفون» من المالك (لفرعك بس).</p>
                 </div>
             </div>
         );
@@ -186,14 +192,14 @@ export default function HrEmployeesPage() {
                                 className="w-full bg-card border border-border rounded-xl py-2.5 pr-10 pl-4 text-foreground focus:outline-none focus:border-rose-500 transition-colors"
                             />
                         </div>
-                        <button onClick={() => setIsImportOpen(true)}
+                        {can("hr.edit") && <button onClick={() => setIsImportOpen(true)}
                             className="shrink-0 px-4 py-2.5 bg-muted hover:bg-muted/70 border border-border font-bold rounded-xl transition-colors flex items-center gap-2 whitespace-nowrap">
                             <UserPlus size={18} /> استيراد من حسابات الدخول
-                        </button>
-                        <button onClick={() => setIsModalOpen(true)}
+                        </button>}
+                        {can("hr.edit") && <button onClick={() => setIsModalOpen(true)}
                             className="shrink-0 px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-bold rounded-xl transition-colors flex items-center gap-2 shadow-lg shadow-rose-500/20 whitespace-nowrap">
                             <Plus size={18} /> إضافة موظف جديد
-                        </button>
+                        </button>}
                     </div>
                 </div>
 
@@ -361,7 +367,7 @@ export default function HrEmployeesPage() {
                 )}
             </div>
 
-            {isImportOpen && <ImportAccountsModal branches={branches} onClose={() => setIsImportOpen(false)} onSaved={fetchData} />}
+            {isImportOpen && <ImportAccountsModal branches={branches} ownBranchOnly={!isAdmin} onClose={() => setIsImportOpen(false)} onSaved={fetchData} />}
             {isModalOpen && (
                 <EmployeeFormModal
                     employee={null}

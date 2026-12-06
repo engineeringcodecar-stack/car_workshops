@@ -25,7 +25,7 @@ export default function EmployeeFormModal({ employee, branches, onClose, onSaved
         employee_code: employee?.employee_code || "",
         photo: employee?.photo || "",
         job_title: employee?.job_title || "",
-        branch_id: employee?.branch_id || "",
+        branch_id: employee?.branch_id || (branches.length === 1 ? branches[0].id : ""),
         phone: employee?.phone || "",
         hire_date: employee?.hire_date || "",
         status: employee?.status || "active",
@@ -43,7 +43,7 @@ export default function EmployeeFormModal({ employee, branches, onClose, onSaved
             const [{ data: acc }, { data: hr }] = await Promise.all([
                 supabase.from("employees").select("id, name, phone, branch_id").is("archived_at", null).order("name"),
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                (supabase as any).from("hr_employees").select("id, account_id"),
+                (supabase as any).rpc("hr_used_keys"), // every branch's links, nothing else
             ]);
             if (!alive) return;
             setAccounts((acc || []) as { id: string; name: string; phone: string | null; branch_id: string | null }[]);
