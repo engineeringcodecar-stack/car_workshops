@@ -57,26 +57,23 @@ export default function GlobalSearch({ open, onClose, pages, canOrders, canCusto
             const latin = toLatin(term);
             const digits = latin.replace(/\D/g, "");
             const like = `%${term}%`;
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST builder types differ per select
-            const branch = (x: any) => (scopeBranch ? x.eq("branch_id", scopeBranch) : x);
-            const sel = "id, report_number, order_type, created_at, selected_services, vehicles!inner (make, model, plate_number, clients!inner (name, phone))";
+            const sel = "id, report_number, order_type, created_at, selected_services, vehicles (make, model, plate_number, clients (name, phone))";
             const runs: PromiseLike<Hit[]>[] = [];
             if (canOrders) {
                 // Exact order number: every branch the account may read, first in the list.
                 if (/^#?\d+$/.test(latin)) runs.push(supabase.from("inspection_reports").select("id, report_number, order_type, created_at, selected_services, branch_id, branches (name), vehicles (make, model, plate_number, clients (name, phone))")
                     .eq("report_number", parseInt(digits, 10)).limit(3).then((r: { data: unknown }) => ((r.data || []) as (OrderRow & { branch_id?: string })[])
                         .map(o => orderHit(o, o.branch_id && o.branch_id !== scopeBranch ? `فرع ${String(one(o.branches as { name?: string } | null)?.name || "آخر").replace(/^فرع\s+/, "")}` : undefined))));
-                runs.push(branch(supabase.from("inspection_reports").select(sel))
-                    .or(`name.ilike.${like}${digits.length >= 4 ? `,phone.ilike.%${digits}%` : ""}`, { referencedTable: "vehicles.clients" })
-                    .order("created_at", { ascending: false }).limit(5).then((r: { data: unknown }) => ((r.data || []) as OrderRow[]).map(o => orderHit(o))));
-                runs.push(branch(supabase.from("inspection_reports").select(sel))
-                    .or(`plate_number.ilike.${like},make.ilike.${like},model.ilike.${like}`, { referencedTable: "vehicles" })
-                    .order("created_at", { ascending: false }).limit(5).then((r: { data: unknown }) => ((r.data || []) as OrderRow[]).map(o => orderHit(o))));
-                // Direct sales have no car: their customer is kept on the order itself.
-                runs.push(branch(supabase.from("inspection_reports").select("id, report_number, order_type, created_at, selected_services, vehicles (make, model, plate_number, clients (name, phone))"))
-                    .eq("order_type", "sale")
-                    .or(`selected_services->0->>customerName.ilike.${like}${digits.length >= 4 ? `,selected_services->0->>customerPhone.ilike.%${digits}%` : ""}`)
-                    .order("created_at", { ascending: false }).limit(5).then((r: { data: unknown }) => ((r.data || []) as OrderRow[]).map(o => orderHit(o))));
+                // Everything else in the database (search_work_orders): the words in any order across the
+                // number, customer (a direct sale's too), phone and car, one Arabic spelling (احمد = أحمد).
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the rpc is newer than the generated types
+                runs.push(Promise.resolve((supabase as any).rpc("search_work_orders", { p_term: term, p_branch: scopeBranch, p_limit: 8 }))
+                    .then(async (r: { data: unknown; error: unknown }) => {
+                        const ids = (r.data || []) as string[];
+                        if (r.error || ids.length === 0) return [] as Hit[];
+                        const { data } = await supabase.from("inspection_reports").select(sel).in("id", ids).order("created_at", { ascending: false });
+                        return ((data || []) as OrderRow[]).map(o => orderHit(o));
+                    }));
             }
             if (canCustomers) {
                 runs.push(supabase.from("clients").select("id, name, phone")

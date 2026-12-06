@@ -21,8 +21,6 @@ import { isPartsBranchName } from "@/lib/partsRequests";
 import InspectionForm from "./components/InspectionForm";
 
 const ORDER_SELECT = `id, report_number, status, order_type, branch_id, created_at, total_price, selected_services, vehicles (make, model, plate_number, clients (name, phone))`;
-// Inner-join variant so filters on the embedded vehicle/client actually narrow the rows.
-const ORDER_SELECT_INNER = `id, report_number, status, order_type, branch_id, created_at, total_price, selected_services, vehicles!inner (make, model, plate_number, clients!inner (name, phone))`;
 
 const isAccounted = (o: any) => {
     if (o.order_type === 'sale') return true;
@@ -370,8 +368,6 @@ function ReceptionContainer() {
             const applyBranch = (q: any) => branchId ? q.eq('branch_id', branchId) : q;
             // Arabic-Indic digits (٠-٩) aren't matched by \d — convert before the number/phone checks.
             const latinTerm = toLatinDigits(term);
-            const digits = latinTerm.replace(/\D/g, "");
-            const like = `%${term}%`;
             const runs: Promise<any[]>[] = [];
             // 1) exact order number — the main case
             if (/^\d+$/.test(latinTerm)) {
@@ -379,24 +375,25 @@ function ReceptionContainer() {
                     supabase.from('inspection_reports').select(ORDER_SELECT).eq('report_number', parseInt(latinTerm, 10)).limit(50)
                 ).then((r: any) => r.data || []).catch(() => []));
             }
-            // 2) customer name / phone
-            runs.push(applyBranch(
-                supabase.from('inspection_reports').select(ORDER_SELECT_INNER)
-                    .or(`name.ilike.${like}${digits ? `,phone.ilike.%${digits}%` : ""}`, { referencedTable: 'vehicles.clients' })
-                    .order('created_at', { ascending: false }).limit(50)
-            ).then((r: any) => r.data || []).catch(() => []));
-            // 3) vehicle plate / make / model
-            runs.push(applyBranch(
-                supabase.from('inspection_reports').select(ORDER_SELECT_INNER)
-                    .or(`plate_number.ilike.${like},make.ilike.${like},model.ilike.${like}`, { referencedTable: 'vehicles' })
-                    .order('created_at', { ascending: false }).limit(50)
-            ).then((r: any) => r.data || []).catch(() => []));
+            // 2) everything else, in the database (search_work_orders): the words in any order across
+            //    the number, customer name and phone (a direct sale's too), car make, model, plate and
+            //    booklet, with one Arabic spelling (احمد = أحمد, ة = ه, ى = ي) and spaces ignored.
+            runs.push(Promise.resolve((supabase as any).rpc('search_work_orders', { p_term: term, p_branch: branchId, p_limit: 50 }))
+                .then(async (r: any) => {
+                    const ids = (r.data || []) as string[];
+                    if (r.error || ids.length === 0) return [];
+                    const { data } = await supabase.from('inspection_reports').select(ORDER_SELECT).in('id', ids);
+                    return data || [];
+                }).catch(() => []));
             const lists = await Promise.all(runs);
             if (token !== searchToken.current) return; // a newer search superseded this one
             const seen = new Set<string>();
             const merged: any[] = [];
             lists.flat().forEach((o: any) => { if (o && !seen.has(o.id)) { seen.add(o.id); merged.push(o); } });
-            merged.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+            // The exact order number first, then the newest.
+            const exact = /^\d+$/.test(latinTerm) ? parseInt(latinTerm, 10) : null;
+            merged.sort((a, b) => Number(b.report_number === exact) - Number(a.report_number === exact)
+                || new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
             setSearchResults(merged);
             setSearching(false);
         }, 300);
