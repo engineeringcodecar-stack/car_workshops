@@ -159,7 +159,7 @@ const defaultVisibleColumnKeys = (prices: Set<string>) => INVENTORY_COLUMNS
 const BASE_FIELDS = "id,branch_id,item_code,murabba_id,name,category,quantity,min_quantity,base_unit,unit1,unit2,unit3,unit1_to_unit2,unit2_to_unit3,supplier,store,location,notes,created_at";
 
 export default function InventoryPage() {
-    const { employeeRole, employeeBranchId, employeeId, permissions, allowedPages, loading: authLoading } = useAuth();
+    const { employeeRole, employeeBranchId, employeeId, permissions, permissionsReady, allowedPages, loading: authLoading } = useAuth();
     const can = useCan();
     const isAdmin = employeeRole === "Owner" || employeeRole === "Admin";
     // Each price is allowed on its own (الإعدادات → أسعار المخزن); Owner/Admin see all.
@@ -198,9 +198,12 @@ export default function InventoryPage() {
     const [columnsReady, setColumnsReady] = useState(false);
     const [columnsMenuOpen, setColumnsMenuOpen] = useState(false);
 
+    // The saved column list, or the default one. Decided only once the permissions have arrived
+    // (they load a moment after the account), or the default would be saved without the prices.
+    // v2: lists saved before that fix were missing the selling price, so everyone starts again once.
     useEffect(() => {
-        if (!employeeId) return;
-        const key = `inventoryColumns:${employeeId}`;
+        if (!employeeId || (!isAdmin && !permissionsReady)) return;
+        const key = `inventoryColumns:v2:${employeeId}`;
         try {
             const saved = localStorage.getItem(key);
             const parsed = saved ? JSON.parse(saved) : null;
@@ -209,11 +212,11 @@ export default function InventoryPage() {
             setVisibleColumns(defaultVisibleColumnKeys(priceFields));
         }
         setColumnsReady(true);
-    }, [employeeId, priceFields]);
+    }, [employeeId, priceFields, isAdmin, permissionsReady]);
 
     useEffect(() => {
         if (!columnsReady || !employeeId) return;
-        try { localStorage.setItem(`inventoryColumns:${employeeId}`, JSON.stringify(visibleColumns)); } catch {}
+        try { localStorage.setItem(`inventoryColumns:v2:${employeeId}`, JSON.stringify(visibleColumns)); } catch {}
     }, [columnsReady, employeeId, visibleColumns]);
 
     const fetchBranches = useCallback(async () => {

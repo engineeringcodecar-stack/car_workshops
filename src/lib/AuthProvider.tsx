@@ -25,6 +25,8 @@ interface AuthContextType {
     inventoryPriceFields: string[];
     /** Action permissions (src/lib/permissions.ts); Owner/Admin hold every one regardless. */
     permissions: string[];
+    /** The background read of the permissions has finished (until then they are empty). */
+    permissionsReady: boolean;
     /** Per-tab permissions (sidebar keys). null = not configured → legacy flags apply. */
     allowedPages: string[] | null;
     loading: boolean;
@@ -71,6 +73,7 @@ const AuthContext = createContext<AuthContextType>({
     permissionInventoryPrices: null,
     inventoryPriceFields: [],
     permissions: [],
+    permissionsReady: false,
     allowedPages: null,
     loading: true,
     signOut: async () => {},
@@ -93,6 +96,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const [permissionInventoryPrices, setPermissionInventoryPrices] = useState<boolean | null>(null);
     const [inventoryPriceFields, setInventoryPriceFields] = useState<string[]>([]);
     const [permissions, setPermissions] = useState<string[]>([]);
+    const [permissionsReady, setPermissionsReady] = useState(false);
     const [allowedPages, setAllowedPages] = useState<string[] | null>(null);
     const [loading, setLoading] = useState(true);
     const [timedOut, setTimedOut] = useState(false);
@@ -201,8 +205,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                     setPermissionInventoryPrices(!!pricePermission?.permission_inventory_prices);
                     setInventoryPriceFields(Array.isArray(pricePermission?.inventory_price_fields) ? pricePermission!.inventory_price_fields! : []);
                     setPermissions(Array.isArray(pricePermission?.permissions) ? pricePermission!.permissions! : []);
+                    setPermissionsReady(true);
                 })
-                .catch(() => { setPermissionInventoryPrices(false); setInventoryPriceFields([]); setPermissions([]); });
+                .catch(() => { setPermissionInventoryPrices(false); setInventoryPriceFields([]); setPermissions([]); setPermissionsReady(true); });
             const rawPages = (data[0] as any).allowed_pages;
             setAllowedPages(Array.isArray(rawPages) ? rawPages.filter((k: any) => typeof k === "string") : null);
 
@@ -330,6 +335,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                     setPermissionInventoryPrices(null);
                     setInventoryPriceFields([]);
                     setPermissions([]);
+                    setPermissionsReady(false);
                     setAllowedPages(null);
                     branchKeyRef.current = null;
                     setLoading(false);
@@ -482,7 +488,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     return (
         <AuthContext.Provider value={{
-            user, session, employeeRole, employeeName, employeeBranchId, employeeId, permissionInventoryPrices, inventoryPriceFields, permissions,
+            user, session, employeeRole, employeeName, employeeBranchId, employeeId, permissionInventoryPrices, inventoryPriceFields, permissions, permissionsReady,
             permissionDashboard, permissionReception, permissionWorkOrders,
             permissionCustomers, permissionReports, permissionEmployees,
             allowedPages,
