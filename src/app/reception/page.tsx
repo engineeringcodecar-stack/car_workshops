@@ -378,7 +378,8 @@ function ReceptionContainer() {
             // 2) everything else, in the database (search_work_orders): the words in any order across
             //    the number, customer name and phone (a direct sale's too), car make, model, plate and
             //    booklet, with one Arabic spelling (احمد = أحمد, ة = ه, ى = ي) and spaces ignored.
-            runs.push(Promise.resolve((supabase as any).rpc('search_work_orders', { p_term: term, p_branch: branchId, p_limit: 50 }))
+            const searchOnce = () => Promise.resolve((supabase as any).rpc('search_work_orders', { p_term: term, p_branch: branchId, p_limit: 50 }));
+            runs.push(searchOnce().then((r: { error: unknown }) => (r.error ? searchOnce() : r)) // one retry: a passing error must not show «no results»
                 .then(async (r: any) => {
                     const ids = (r.data || []) as string[];
                     if (r.error || ids.length === 0) return [];

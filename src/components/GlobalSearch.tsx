@@ -67,7 +67,8 @@ export default function GlobalSearch({ open, onClose, pages, canOrders, canCusto
                 // Everything else in the database (search_work_orders): the words in any order across the
                 // number, customer (a direct sale's too), phone and car, one Arabic spelling (احمد = أحمد).
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the rpc is newer than the generated types
-                runs.push(Promise.resolve((supabase as any).rpc("search_work_orders", { p_term: term, p_branch: scopeBranch, p_limit: 8 }))
+                const searchOnce = () => Promise.resolve((supabase as any).rpc("search_work_orders", { p_term: term, p_branch: scopeBranch, p_limit: 8 }));
+                runs.push(searchOnce().then((r: { error: unknown }) => (r.error ? searchOnce() : r)) // one retry on a passing error
                     .then(async (r: { data: unknown; error: unknown }) => {
                         const ids = (r.data || []) as string[];
                         if (r.error || ids.length === 0) return [] as Hit[];
