@@ -37,7 +37,7 @@ export default function GeneralTasks({ branchId, branchName, canEdit, isAdmin, e
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const { error } = await (supabase as any).from("general_tasks").insert({
             branch_id: isAdmin && form.allBranches ? null : branchId, service_key: form.service_key,
-            label: `تبديل ${SERVICE_LABEL[form.service_key] || form.service_key}`, daily_qty: qty, created_by: employeeId,
+            label: SERVICE_LABEL[form.service_key] || form.service_key, // no «تبديل»: أوكتان and سيراميك are added, not changed daily_qty: qty, created_by: employeeId,
         });
         setSaving(false);
         if (error) return showError("لم تتم الإضافة", errorText(error));
