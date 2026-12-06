@@ -15,7 +15,7 @@ import {
 } from "@/lib/inventory";
 import { StatTile } from "@/components/shared/StatTile";
 import { ItemEditor } from "./ItemEditor";
-import { ALL_PRICE_FIELDS, type InventoryPriceField } from "@/lib/inventoryPrices";
+import { ALL_PRICE_FIELDS, formatPurchase, formatPurchaseSums, type InventoryPriceField } from "@/lib/inventoryPrices";
 import { priceColumnsFor } from "@/lib/permissions";
 import { useCan } from "@/lib/useCan";
 import { matchesWords, searchWords } from "@/lib/textMatch";
@@ -23,7 +23,7 @@ import { matchesWords, searchWords } from "@/lib/textMatch";
 type Branch = { id: string; name: string };
 type InventoryRow = {
     id: string; branch_id: string; item_code: string; murabba_id: string | null; name: string;
-    category: string | null; quantity: number; min_quantity: number | null; purchase_price: number | null;
+    category: string | null; quantity: number; min_quantity: number | null; purchase_price: number | null; purchase_currency?: string | null;
     sell_price: number; special_price: number | null; price_wholesale: number | null; last_purchase_price: number | null;
     base_unit: string | null; unit1: string | null; unit2: string | null; unit3: string | null;
     unit1_to_unit2: number | null; unit2_to_unit3: number | null; price_unit1: number | null;
@@ -129,13 +129,13 @@ const INVENTORY_COLUMNS: InventoryColumn[] = [
     { key: "units_per1", label: "عدد تعبئة 1", value: item => item.unit1_to_unit2 ?? "—" },
     { key: "units_per2", label: "عدد تعبئة 2", value: item => item.unit2_to_unit3 ?? "—" },
     { key: "sell_price", label: "سعر العام", price: "sell_price", defaultVisible: true, value: item => formatMoney(item.sell_price) },
-    { key: "purchase_price", label: "سعر الشراء", price: "purchase_price", value: item => formatMoney(item.purchase_price) },
+    { key: "purchase_price", label: "سعر الشراء", price: "purchase_price", value: item => formatPurchase(item.purchase_price, item.purchase_currency) },
     { key: "special_price", label: "سعر الخاص", price: "special_price", value: item => formatMoney(item.special_price) },
     { key: "wholesale", label: "سعر الجملة", price: "price_wholesale", value: item => formatMoney(item.price_wholesale) },
     { key: "price_unit1", label: "سعر التعبئة 1", price: "price_unit1", value: item => formatMoney(item.price_unit1) },
     { key: "price_unit2", label: "سعر التعبئة 2", price: "price_unit2", value: item => formatMoney(item.price_unit2) },
     { key: "price_unit3", label: "سعر التعبئة 3", price: "price_unit3", value: item => formatMoney(item.price_unit3) },
-    { key: "last_purchase", label: "آخر شراء", price: "last_purchase_price", value: item => formatMoney(item.last_purchase_price) },
+    { key: "last_purchase", label: "آخر شراء", price: "last_purchase_price", value: item => formatPurchase(item.last_purchase_price, item.purchase_currency) },
     { key: "minimum", label: "الحد الأدنى", defaultVisible: true, value: item => Number(item.min_quantity ?? 5).toLocaleString("en-US") },
     { key: "supplier", label: "الشركة", value: item => item.supplier || "—" },
     { key: "store", label: "المخزن", defaultVisible: true, value: item => item.store || "—" },
@@ -157,7 +157,7 @@ const priceColumnKeys = INVENTORY_COLUMNS.filter(column => column.price).map(col
 const defaultVisibleColumnKeys = (prices: Set<string>) => INVENTORY_COLUMNS
     .filter(column => column.defaultVisible && (!column.price || prices.has(column.price))).map(column => column.key);
 // The stock fields every account reads; each price column is added only when the account may see it.
-const BASE_FIELDS = "id,branch_id,item_code,murabba_id,name,category,quantity,min_quantity,base_unit,unit1,unit2,unit3,unit1_to_unit2,unit2_to_unit3,supplier,store,location,notes,created_at";
+const BASE_FIELDS = "id,branch_id,item_code,murabba_id,name,category,quantity,min_quantity,base_unit,unit1,unit2,unit3,unit1_to_unit2,unit2_to_unit3,supplier,store,location,notes,created_at,purchase_currency";
 
 export default function InventoryPage() {
     const { employeeRole, employeeBranchId, employeeId, permissions, permissionsReady, allowedPages, loading: authLoading } = useAuth();
@@ -432,7 +432,7 @@ export default function InventoryPage() {
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                     <StatTile icon={<Package size={18} />} tone="text-rose-400 bg-rose-500/10" title="المواد" value={counts.materials.toLocaleString("en-US")} hint={`منها ${counts.withStock.toLocaleString("en-US")} لها رصيد`} />
                     <StatTile icon={<ShieldAlert size={18} />} tone="text-amber-400 bg-amber-500/10" valueClass="text-amber-400" title="منخفضة عن الحد الأدنى" value={counts.low.toLocaleString("en-US")} hint={`ونافدة (صفر): ${counts.out.toLocaleString("en-US")}`} />
-                    {canSee("purchase_price") && <StatTile title="قيمة الرصيد بسعر الشراء" value={<>{items.filter(i => !isServiceItem(i)).reduce((sum, i) => sum + Number(i.quantity || 0) * Number(i.purchase_price || 0), 0).toLocaleString("en-US")} <span className="text-sm">د.ع</span></>} />}
+                    {canSee("purchase_price") && <StatTile title="قيمة الرصيد بسعر الشراء" value={formatPurchaseSums(items.filter(i => !isServiceItem(i)).map(i => ({ amount: Number(i.quantity || 0) * Number(i.purchase_price || 0), currency: i.purchase_currency })))} />}
                     <StatTile title="خدمات وأجور" value={counts.services.toLocaleString("en-US")} hint="بدون رصيد، تُعرض منفصلة" />
                 </div>
                 <div className="flex flex-wrap gap-2">

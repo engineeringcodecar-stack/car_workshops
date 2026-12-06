@@ -44,6 +44,14 @@ export function parseInventoryNumber(value: unknown): number | null {
     return Number.isFinite(parsed) ? parsed : null;
 }
 
+/** A purchase price as typed or imported: «$13.5», «13.5 USD» and «13.5 دولار» are dollars.
+ *  Only the purchase price takes a dollar sign; selling prices stay in dinars. */
+export function parsePurchaseNumber(value: unknown): { amount: number | null; usd: boolean } {
+    if (typeof value !== "string") return { amount: parseInventoryNumber(value), usd: false };
+    const usd = /\$|usd|دولار/i.test(value);
+    return { amount: parseInventoryNumber(value.replace(/\$|usd|دولار/gi, "")), usd };
+}
+
 export function getBaseUnit(item: InventoryPackaging): string {
     return String(item.base_unit || item.unit1 || "قطعة").trim();
 }

@@ -7,6 +7,7 @@ import { invoiceMoney } from "@/lib/contracts";
 import * as XLSX from 'xlsx';
 import { FileText, Download, Calendar as CalIcon, Filter, Layers, PieChart, ShoppingCart, Wrench, BarChart2, Users, BookOpen, Printer } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart as RechartsPieChart, Pie, Cell, CartesianGrid, Legend } from "recharts";
+import { formatPurchase } from "@/lib/inventoryPrices";
 
 type ReportType = 'revenue' | 'work-orders' | 'inventory' | 'analytics';
 
@@ -234,7 +235,7 @@ export default function ReportsPage() {
                 }
             } else if (activeTab === 'inventory') {
                 const data = await fetchAllPages((from, to) => {
-                    let q = supabase.from('inventory').select('item_code, name, category, quantity, purchase_price, sell_price');
+                    let q = supabase.from('inventory').select('item_code, name, category, quantity, purchase_price, purchase_currency, sell_price');
                     if (employeeBranchId) q = q.eq('branch_id', employeeBranchId);
                     return q.order('name').range(from, to);
                 });
@@ -342,6 +343,7 @@ export default function ReportsPage() {
                 'التصنيف': row.category,
                 'الكمية المقدرة': row.quantity,
                 'سعر الوحدة للشراء': row.purchase_price,
+                'عملة الشراء': row.purchase_currency === 'USD' ? 'دولار' : 'دينار',
                 'سعر البيع الافتراضي': row.sell_price
             }));
             ws = XLSX.utils.json_to_sheet(formattedData);
@@ -673,7 +675,7 @@ export default function ReportsPage() {
                                                         <td className="p-4 font-mono">{row.item_code || '-'}</td>
                                                         <td className="p-4 text-foreground font-bold">{row.name}</td>
                                                         <td className="p-4 text-center font-mono font-bold text-lg">{row.quantity}</td>
-                                                        <td className="p-4 font-mono text-muted-foreground">{row.purchase_price} د.ع</td>
+                                                        <td className="p-4 font-mono text-muted-foreground">{formatPurchase(row.purchase_price, row.purchase_currency)}</td>
                                                         <td className="p-4 font-mono font-bold text-emerald-500">{row.sell_price} د.ع</td>
                                                     </>
                                                 ) : activeTab === 'work-orders' ? (

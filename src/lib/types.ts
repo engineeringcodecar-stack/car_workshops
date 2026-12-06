@@ -364,6 +364,7 @@ export interface Database {
           name: string
           category: string
           purchase_price: number | null
+          purchase_currency: string
           sell_price: number
           quantity: number | null
           min_quantity: number | null
@@ -393,6 +394,7 @@ export interface Database {
           name: string
           category: string
           purchase_price?: number | null
+          purchase_currency?: string
           sell_price: number
           quantity?: number | null
           min_quantity?: number | null
@@ -422,6 +424,7 @@ export interface Database {
           name?: string
           category?: string
           purchase_price?: number | null
+          purchase_currency?: string
           sell_price?: number
           quantity?: number | null
           min_quantity?: number | null

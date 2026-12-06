@@ -1,5 +1,5 @@
 import * as XLSX from "xlsx";
-import { deriveBaseQuantity, normalizeInventoryHeader, parseInventoryNumber } from "@/lib/inventory";
+import { deriveBaseQuantity, normalizeInventoryHeader, parseInventoryNumber, parsePurchaseNumber } from "@/lib/inventory";
 
 export type ImportMode = "full" | "new" | "quantities" | "prices";
 export type ParsedRow = Record<string, unknown> & { __row: number; __key: string };
@@ -19,6 +19,16 @@ function readText(row: unknown[], index: Map<string, number>, aliases: string[])
 
 function readNumber(row: unknown[], index: Map<string, number>, aliases: string[]): number | null {
     return parseInventoryNumber(cellValue(row, index, aliases));
+}
+
+const PURCHASE_ALIASES = ["سعر الشراء", "cost_avg", "purchase_price"];
+/** The purchase price and its currency: «عملة الشراء» (دولار / دينار) when the sheet has it, a dollar sign
+ *  in the cell, otherwise left to the database (a price under 1000 is taken as dollars). */
+function readPurchase(row: unknown[], index: Map<string, number>): { purchase_price: number | null; purchase_currency?: "IQD" | "USD" } {
+    const { amount, usd } = parsePurchaseNumber(cellValue(row, index, PURCHASE_ALIASES));
+    const named = readText(row, index, ["عملة الشراء", "العملة", "purchase_currency"]);
+    const currency = /\$|usd|دولار/i.test(named) ? "USD" : /iqd|دينار|د\.?\s*ع/i.test(named) ? "IQD" : usd ? "USD" : undefined;
+    return currency ? { purchase_price: amount, purchase_currency: currency } : { purchase_price: amount };
 }
 
 /** A packaging's own price: 0 or blank means "not set", so the price is worked out from سعر العام and the
@@ -126,7 +136,6 @@ export function parseInventorySheet(matrix: unknown[][], selectedMode: ImportMod
             const priceColumns: [string, string[]][] = [
                 ["sell_price", ["سعر العام", "price_public", "sell_price"]],
                 ["special_price", ["سعر الخاص", "special_price"]],
-                ["purchase_price", ["سعر الشراء", "cost_avg", "purchase_price"]],
                 ["price_wholesale", ["سعر الجملة", "price_wholesale"]],
                 ["price_unit2", ["سعر التعبئة 2", "سعر التعئبة 2", "price_unit2"]],
                 ["price_unit3", ["سعر التعبئة 3", "سعر التعئبة 3", "price_unit3"]],
@@ -137,7 +146,9 @@ export function parseInventorySheet(matrix: unknown[][], selectedMode: ImportMod
                 const value = readNumber(row, headerMap, aliases);
                 if (value !== null) output[field] = value;
             }
-            if (!Object.keys(output).some(field => priceColumns.some(([key]) => key === field))) {
+            const purchase = readPurchase(row, headerMap);
+            if (purchase.purchase_price !== null) Object.assign(output, purchase);
+            if (!Object.keys(output).some(field => field === "purchase_price" || priceColumns.some(([key]) => key === field))) {
                 reject("لا يحتوي على سعر لتحديثه."); return;
             }
         } else {
@@ -229,7 +240,7 @@ export function parseInventorySheet(matrix: unknown[][], selectedMode: ImportMod
                 unit1_to_unit2: unit2 ? unit1To2 : null, unit2_to_unit3: unit3 ? unit2To3 : null,
                 name, category: readText(row, headerMap, ["المجموعة", "group", "category"]) || "غير مصنف",
                 quantity, sell_price: sellPrice,
-                purchase_price: readNumber(row, headerMap, ["سعر الشراء", "cost_avg", "purchase_price"]),
+                ...readPurchase(row, headerMap),
                 special_price: readNumber(row, headerMap, ["سعر الخاص", "special_price"]),
                 price_wholesale: readNumber(row, headerMap, ["سعر الجملة", "price_wholesale"]),
                 last_purchase_price: readNumber(row, headerMap, ["آخر شراء", "last_purchase_price"]),

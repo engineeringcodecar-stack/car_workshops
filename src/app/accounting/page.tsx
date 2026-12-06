@@ -59,7 +59,7 @@ export default function AccountingPage() {
 
             const { data: inventory } = await supabase
                 .from('inventory')
-                .select('name, quantity, purchase_price');
+                .select('name, quantity, purchase_price, purchase_currency');
 
             const fakeLedger: Transaction[] = [];
             let rev = 0;
@@ -83,7 +83,8 @@ export default function AccountingPage() {
 
             if (inventory) {
                 inventory.forEach((i, idx) => {
-                    const cost = (i.quantity || 0) * (i.purchase_price || 0);
+                    // Dollar purchase prices are not added to dinar expenses (no exchange rate is stored).
+                    const cost = i.purchase_currency === 'USD' ? 0 : (i.quantity || 0) * (i.purchase_price || 0);
                     exp += cost;
                     // Mocking inventory purchase as past expense
                     if (cost > 0) {

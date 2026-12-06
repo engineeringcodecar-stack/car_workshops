@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Copy, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
-import { formatInventoryStock, parseInventoryNumber, stockUnitsPerPackage } from "@/lib/inventory";
+import { formatInventoryStock, parseInventoryNumber, parsePurchaseNumber, stockUnitsPerPackage } from "@/lib/inventory";
+import { purchaseCurrency, type PurchaseCurrency } from "@/lib/inventoryPrices";
 import { foldText, matchesWords, searchWords } from "@/lib/textMatch";
 
 export type EditableItem = {
@@ -12,7 +13,7 @@ export type EditableItem = {
     quantity: number; min_quantity: number | null; base_unit: string | null;
     unit1: string | null; unit2: string | null; unit3: string | null;
     unit1_to_unit2: number | null; unit2_to_unit3: number | null;
-    sell_price?: number | null; purchase_price?: number | null; special_price?: number | null; price_wholesale?: number | null;
+    sell_price?: number | null; purchase_price?: number | null; purchase_currency?: string | null; special_price?: number | null; price_wholesale?: number | null;
     price_unit1?: number | null; price_unit2?: number | null; price_unit3?: number | null;
     supplier: string | null; store: string | null; location: string | null; notes: string | null;
 };
@@ -80,6 +81,9 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
     // The unit the balance is counted in: the item's own, or the copied item's when adding.
     const [baseHint, setBaseHint] = useState(oldBase);
     const [purchase, setPurchase] = useState(str(item.purchase_price));
+    const [buyCur, setBuyCur] = useState<PurchaseCurrency>(purchaseCurrency(item.purchase_currency));
+    // «$13.5» or «13.5 دولار» typed in the purchase price switches it to dollars.
+    const typePurchase = (v: string) => { const p = parsePurchaseNumber(v); if (p.usd) { setBuyCur("USD"); setPurchase(p.amount === null ? "" : String(p.amount)); } else setPurchase(v); };
     const [special, setSpecial] = useState(str(item.special_price));
     const [wholesale, setWholesale] = useState(str(item.price_wholesale));
     const [qty, setQty] = useState(str(item.quantity));
@@ -159,7 +163,7 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
         setLevel(f.level); setUnits(f.names); setPriceBy(f.priceBy); setBaseHint(f.base);
         setF1(str(x.unit1_to_unit2)); setF2(str(x.unit2_to_unit3));
         setCategory(x.category || ""); setSupplier(x.supplier || ""); setStore(x.store || ""); setLocation(x.location || "");
-        setMin(str(x.min_quantity ?? 5)); setPurchase(str(x.purchase_price)); setSpecial(str(x.special_price)); setWholesale(str(x.price_wholesale));
+        setMin(str(x.min_quantity ?? 5)); setPurchase(str(x.purchase_price)); setBuyCur(purchaseCurrency(x.purchase_currency)); setSpecial(str(x.special_price)); setWholesale(str(x.price_wholesale));
         if (f.level > 0) setPackOpen(true);
         nameRef.current?.focus();
     };
@@ -186,7 +190,7 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
             }
             data.sell_price = String(sell);
         }
-        if (seePurchase) data.purchase_price = num(purchase);
+        if (seePurchase) { data.purchase_price = num(purchase); data.purchase_currency = buyCur; }
         if (seeSpecial) data.special_price = num(special);
         if (seeWholesale) data.price_wholesale = num(wholesale);
         setSaving(true);
@@ -292,7 +296,15 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
         <div><label className={label}>الموقع</label><input value={location} onChange={e => setLocation(e.target.value)} className={field} /></div>
     </>;
     const minField = <div><label className={label}>الحد الأدنى{per ? ` (بـ${per})` : ""}</label><input inputMode="decimal" dir="ltr" value={min} onChange={e => setMin(e.target.value)} className={field} /></div>;
-    const purchaseField = seePurchase && <div><label className={label}>سعر الشراء{per ? ` (لكل ${per})` : ""}</label><input inputMode="decimal" dir="ltr" value={purchase} onChange={e => setPurchase(e.target.value)} onKeyDown={isNew ? onEnter : undefined} className={field} /></div>;
+    const purchaseField = seePurchase && <div><label className={label}>سعر الشراء{per ? ` (لكل ${per})` : ""}</label>
+        <div className="flex gap-1.5">
+            <input inputMode="decimal" dir="ltr" value={purchase} onChange={e => typePurchase(e.target.value)} onKeyDown={isNew ? onEnter : undefined} className={field} />
+            {/* The purchase price is often in dollars (Abbas); the selling prices stay in dinars. */}
+            <div className="shrink-0 flex rounded-xl border border-border overflow-hidden text-sm font-bold" role="group" aria-label="عملة سعر الشراء">
+                {(["IQD", "USD"] as const).map(c => <button key={c} type="button" onClick={() => setBuyCur(c)} aria-pressed={buyCur === c}
+                    className={`px-3 ${buyCur === c ? "bg-rose-600 text-white" : "hover:bg-muted"}`}>{c === "USD" ? "$" : "د.ع"}</button>)}
+            </div>
+        </div></div>;
     const otherPrices = <>
         {seeSpecial && <div><label className={label}>سعر الخاص{per ? ` (لكل ${per})` : ""}</label><input inputMode="decimal" dir="ltr" value={special} onChange={e => setSpecial(e.target.value)} className={field} /></div>}
         {seeWholesale && <div><label className={label}>سعر الجملة{per ? ` (لكل ${per})` : ""}</label><input inputMode="decimal" dir="ltr" value={wholesale} onChange={e => setWholesale(e.target.value)} className={field} /></div>}

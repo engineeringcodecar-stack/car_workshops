@@ -75,7 +75,7 @@ inspection_reports(id uuid, report_number int, branch_id uuid, vehicle_id uuid N
   -- هذا الجدول الأساسي لأوامر العمل والمبيعات.
   -- status (عربي): 'تم الاستلام','قيد العمل','تم الانتهاء','متأخر','ملغى'
   -- order_type: 'maintenance' (أمر صيانة) أو 'sale' (بيع منتج). المبيعات vehicle_id فيها NULL.
-inventory(id uuid, branch_id uuid, item_code text, name text, category text, purchase_price numeric, sell_price numeric, quantity int, min_quantity int)
+inventory(id uuid, branch_id uuid, item_code text, name text, category text, purchase_price numeric, purchase_currency text /* IQD or USD: purchase_price is in this currency, sell_price always IQD */, sell_price numeric, quantity int, min_quantity int)
 report_services(id uuid, report_id uuid, category text, status text, notes text, service_price numeric, created_at timestamptz)
 used_parts(id uuid, report_id uuid, inventory_id uuid, quantity int, unit_price numeric, total_price numeric, part_name text, part_code text)
 pos_sales(id bigint, total_amount numeric, payment_method text, items jsonb, created_at timestamptz)

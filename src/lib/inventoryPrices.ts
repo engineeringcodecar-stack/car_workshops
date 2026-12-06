@@ -14,6 +14,26 @@ export const INVENTORY_PRICE_FIELDS = [
 export type InventoryPriceField = typeof INVENTORY_PRICE_FIELDS[number]["key"];
 export const ALL_PRICE_FIELDS: InventoryPriceField[] = INVENTORY_PRICE_FIELDS.map(f => f.key);
 
+/** The currency of an item's purchase price (and last purchase): dollars for most bought parts. */
+export type PurchaseCurrency = "IQD" | "USD";
+export const purchaseCurrency = (value: unknown): PurchaseCurrency => (value === "USD" ? "USD" : "IQD");
+
+export function formatPurchase(value: number | string | null | undefined, currency: unknown): string {
+    if (value === null || value === undefined || value === "") return "—";
+    const n = Number(value).toLocaleString("en-US");
+    return purchaseCurrency(currency) === "USD" ? `$${n}` : `${n} د.ع`;
+}
+
+/** Totals kept apart per currency (no exchange rate is stored): «1,250,000 د.ع + $3,400». */
+export function formatPurchaseSums(rows: { amount: number; currency: unknown }[]): string {
+    let iqd = 0, usd = 0;
+    for (const r of rows) { if (purchaseCurrency(r.currency) === "USD") usd += r.amount; else iqd += r.amount; }
+    const parts = [];
+    if (iqd || !usd) parts.push(`${Math.round(iqd).toLocaleString("en-US")} د.ع`);
+    if (usd) parts.push(`$${(Math.round(usd * 100) / 100).toLocaleString("en-US")}`);
+    return parts.join(" + ");
+}
+
 /** Keep only known price columns (used server-side before storing). */
 export function sanitizePriceFields(value: unknown): InventoryPriceField[] {
     if (!Array.isArray(value)) return [];
