@@ -1673,7 +1673,7 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                                                         <Edit2 size={14}/> تعديل البيانات
                                                     </button>
                                                 ) : (
-                                                    isOwnerOrAdmin && (
+                                                    can('customers.delete') && (
                                                         <button onClick={() => handleDeleteClient(selectedProfile.id)} className="text-xs font-bold text-rose-500 hover:text-rose-400 flex items-center gap-1 bg-rose-500/10 px-3 py-1.5 rounded-lg">
                                                             <Trash2 size={14}/> حذف العميل نهائياً
                                                         </button>
@@ -1823,7 +1823,7 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                                                                     <FileText size={14} /> ملصق الدفتر
                                                                 </button>
                                                             )}
-                                                            {isOwnerOrAdmin && selectedProfile.allReports.some(r => r.vehicle?.id === v.id) && (
+                                                            {can('customers.move_contract') && selectedProfile.allReports.some(r => r.vehicle?.id === v.id) && (
                                                                 <div className="basis-full flex">{cid ? (
                                                                     <button onClick={() => moveVehicle(v, null)} disabled={movingVehicleId === v.id}
                                                                         className="px-3 py-2 bg-muted hover:bg-muted/70 border border-border rounded-xl text-xs font-bold flex items-center gap-1.5 disabled:opacity-60"

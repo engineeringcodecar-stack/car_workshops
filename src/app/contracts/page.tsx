@@ -18,6 +18,7 @@ import * as XLSX from "xlsx";
 import { Landmark, Car, FileText, Wallet, Loader2, RefreshCcw, Download, Plus, Trash2, Clock, ShoppingCart, X, Link2, Copy, Undo2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
+import { useCan } from "@/lib/useCan";
 import { useContractsState, invoiceMoney, type Contract } from "@/lib/contracts";
 import { withCommas, digitsOnly } from "@/lib/format";
 import { showSuccess, showError, showConfirm } from "@/lib/alerts";
@@ -116,6 +117,7 @@ export default function ContractsPage() {
 function ContractBalance({ contract, contracts, onPick }: { contract: Contract; contracts: Contract[]; onPick: (id: string) => void }) {
     const { employeeRole, employeeBranchId, employeeName } = useAuth();
     const isAdmin = employeeRole === "Owner" || employeeRole === "Admin";
+    const can = useCan();
     // A branch-pinned employee sees their branch's share; Owner/Admin see the whole contract.
     const scopeBranch = employeeBranchId && !isAdmin ? employeeBranchId : null;
 
@@ -248,13 +250,13 @@ function ContractBalance({ contract, contracts, onPick }: { contract: Contract; 
                 <Link href={`/reception?contract=${contract.id}&sale=1`} className="px-4 py-2 rounded-xl bg-card border border-amber-500/40 text-amber-300 hover:bg-amber-500/10 text-sm font-bold flex items-center gap-2">
                     <ShoppingCart size={15} /> بيع مواد
                 </Link>
-                {isAdmin && paidAtClose.length > 0 && (
+                {can("contracts.received") && paidAtClose.length > 0 && (
                     <button onClick={() => setShowReceived(true)} className="px-4 py-2 rounded-xl bg-card border border-amber-500/40 text-amber-300 hover:bg-amber-500/10 text-sm font-bold flex items-center gap-2"
                         title="فواتير مغلقة سُجّل عليها مبلغ واصل">
                         <Undo2 size={15} /> مراجعة الواصل ({paidAtClose.length})
                     </button>
                 )}
-                {isAdmin && (
+                {can("contracts.share") && (
                     <button onClick={() => setShowShare(true)} className="px-4 py-2 rounded-xl bg-card border border-border hover:bg-muted text-sm font-bold flex items-center gap-2">
                         <Link2 size={15} /> رابط مشاهدة للجهة
                     </button>
@@ -269,7 +271,7 @@ function ContractBalance({ contract, contracts, onPick }: { contract: Contract; 
             {showShare && <ShareLinkModal contract={contract} onClose={() => setShowShare(false)} />}
             {showReceived && <ReceivedReviewModal contract={contract} rows={paidAtClose} onClose={() => setShowReceived(false)} onChanged={refresh} />}
             {showPayments && (
-                <PaymentsModal contract={contract} payments={payments} total={summary.paid} canDelete={isAdmin}
+                <PaymentsModal contract={contract} payments={payments} total={summary.paid} canAdd={can("contracts.payment_add")} canDelete={can("contracts.payment_delete")}
                     pinnedBranch={scopeBranch} employeeName={employeeName} onClose={() => setShowPayments(false)} onChanged={refresh} />
             )}
         </div>
@@ -280,8 +282,8 @@ function Card({ label, value, sub, icon, tone }: { label: string; value: string;
     return <StatTile icon={icon} tone={tone} title={label} value={<span dir="ltr">{value}</span>} hint={sub} />;
 }
 
-function PaymentsModal({ contract, payments, total, canDelete, pinnedBranch, employeeName, onClose, onChanged }: {
-    contract: Contract; payments: Payment[]; total: number; canDelete: boolean;
+function PaymentsModal({ contract, payments, total, canAdd, canDelete, pinnedBranch, employeeName, onClose, onChanged }: {
+    contract: Contract; payments: Payment[]; total: number; canAdd: boolean; canDelete: boolean;
     pinnedBranch: string | null; employeeName: string | null; onClose: () => void; onChanged: () => void;
 }) {
     const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
@@ -328,8 +330,8 @@ function PaymentsModal({ contract, payments, total, canDelete, pinnedBranch, emp
                     <h2 className="text-xl font-bold flex items-center gap-2"><Wallet className="text-emerald-400" size={20} /> دفعات عقد {contract.name}</h2>
                     <button onClick={onClose} className="p-2 rounded-xl bg-muted hover:bg-rose-500 hover:text-white border border-border"><X size={18} /></button>
                 </div>
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                    <div className="glass-card p-4 rounded-2xl border border-emerald-500/20 space-y-3 h-max">
+                <div className={`grid grid-cols-1 gap-4 ${canAdd ? "lg:grid-cols-3" : ""}`}>
+                    {canAdd && <div className="glass-card p-4 rounded-2xl border border-emerald-500/20 space-y-3 h-max">
                         <h3 className="font-bold flex items-center gap-2 text-sm"><Plus size={15} className="text-emerald-400" /> تسجيل دفعة من الجهة</h3>
                         <input inputMode="numeric" dir="ltr" value={withCommas(amount)} onChange={e => setAmount(digitsOnly(e.target.value))} placeholder="المبلغ (د.ع)" className="input-field text-right font-bold" />
                         <input type="date" value={paidAt} onChange={e => setPaidAt(e.target.value)} className="input-field" />
@@ -343,8 +345,8 @@ function PaymentsModal({ contract, payments, total, canDelete, pinnedBranch, emp
                         <button onClick={add} disabled={saving} className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center justify-center gap-2 disabled:opacity-60">
                             {saving ? <Loader2 size={16} className="animate-spin" /> : <Plus size={16} />} حفظ الدفعة
                         </button>
-                    </div>
-                    <div className="lg:col-span-2 glass-card rounded-2xl border border-border/50 overflow-x-auto">
+                    </div>}
+                    <div className={`${canAdd ? "lg:col-span-2 " : ""}glass-card rounded-2xl border border-border/50 overflow-x-auto`}>
                         {payments.length === 0 ? (
                             <div className="p-8 text-center text-muted-foreground text-sm">لم تُسجَّل أي دفعة بعد.</div>
                         ) : (

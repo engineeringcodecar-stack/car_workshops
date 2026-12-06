@@ -24,7 +24,20 @@ export const PERMISSION_TREE: PermissionSection[] = [
             tab("parts-requests"), tab("work-orders"), tab("audit"),
         ],
     },
-    { title: "العملاء", pages: [tab("customers"), tab("contracts")] },
+    {
+        title: "العملاء", pages: [
+            tab("customers", [
+                { key: "customers.delete", label: "يحذف عميل", hint: "ويه سياراته؛ زياراته تحتاج «يحذف أمر عمل» هم" },
+                { key: "customers.move_contract", label: "ينقل سيارة بين العملاء والعقود", hint: "هي وكل أوراق عملها" },
+            ]),
+            tab("contracts", [
+                { key: "contracts.payment_add", label: "يسجّل دفعة من الجهة" },
+                { key: "contracts.payment_delete", label: "يحذف أو يعدّل دفعة" },
+                { key: "contracts.received", label: "يحوّل الواصل إلى آجل", hint: "مراجعة الواصل على فواتير العقد المغلقة" },
+                { key: "contracts.share", label: "رابط مشاهدة للجهة", hint: "ينشئه أو يغيّره أو يوقفه" },
+            ]),
+        ],
+    },
     {
         title: "المخزن", pages: [
             tab("inventory", [
@@ -79,7 +92,7 @@ export const ROLE_TEMPLATES: Record<string, { pages: string[]; permissions: stri
     },
     BranchManager: {
         pages: ["dashboard", "reception", "parts-requests", "suggestions", "work-orders", "audit", "customers", "contracts", "reports", "inventory", "sales-reports", "sales-plan", "settings"],
-        permissions: ["inventory.price_sell", "inventory.price_purchase", "inventory.add", "inventory.edit", "inventory.delete", "reports.amounts", "orders.reopen", "orders.delete", "orders.move_branch"],
+        permissions: ["inventory.price_sell", "inventory.price_purchase", "inventory.add", "inventory.edit", "inventory.delete", "reports.amounts", "orders.reopen", "orders.delete", "orders.move_branch", "contracts.payment_add"],
     },
     Technician: { pages: [], permissions: [] },
 };
