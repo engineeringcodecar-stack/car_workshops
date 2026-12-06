@@ -14,6 +14,7 @@ import { legacyAllowedPages, DEFAULT_NEW_EMPLOYEE_PAGES } from "@/lib/pages";
 import { DEFAULT_PRICE_FIELDS } from "@/lib/inventoryPrices";
 import { ROLE_TEMPLATES } from "@/lib/permissions";
 import PermissionTree from "./PermissionTree";
+import { useCan } from "@/lib/useCan";
 
 export default function SettingsPage() {
     const { t } = useLanguage();
@@ -21,6 +22,7 @@ export default function SettingsPage() {
     // Owner/Admin. Staff who only carry the "الموظفون" permission flag can manage
     // accounts, but not admin-level ones — mirrors requireUserManager() on the server.
     const isAdmin = employeeRole === 'Owner' || employeeRole === 'Admin';
+    const can = useCan();
     const [backingUp, setBackingUp] = useState(false);
     // A branch manager (or any non-admin account manager with a branch) manages only the
     // accounts of their own branch — the server actions enforce the same.
@@ -247,6 +249,7 @@ export default function SettingsPage() {
     // Who this user may edit/delete — same rule the server enforces, so the screen
     // never offers an action that is going to come back rejected.
     const canManage = (emp: any) => {
+        if (!isAdmin && emp.id !== employeeId && !can('settings.users_edit')) return false;
         if (emp.role === 'Owner') return employeeRole === 'Owner';
         if (emp.role === 'Admin') return isAdmin;
         if (scopeBranch && emp.branch_id !== scopeBranch) return false;
@@ -658,7 +661,7 @@ export default function SettingsPage() {
                                                     <button onClick={() => handleEditUserClick(emp)} className="text-blue-500 hover:bg-blue-500/10 p-1.5 rounded transition-colors text-xs font-bold border border-blue-500/20">تعديل</button>
                                                 )}
                                                 <a href={`/employees/${emp.id}`} className="text-cyan-400 hover:bg-cyan-500/10 p-1.5 rounded transition-colors text-xs font-bold border border-cyan-500/20">الملف</a>
-                                                {canManage(emp) && emp.id !== employeeId && emp.role !== 'Owner' && (
+                                                {canManage(emp) && can('settings.users_delete') && emp.id !== employeeId && emp.role !== 'Owner' && (
                                                     <button onClick={() => handleDeleteUser(emp.auth_id, emp.name, emp.role)} className="ms-4 text-rose-500 hover:bg-rose-500/10 p-1.5 rounded transition-colors text-xs font-bold border border-rose-500/20" title="أرشفة الحساب وإيقاف دخوله">حذف</button>
                                                 )}
                                                 {!canManage(emp) && (
@@ -677,14 +680,14 @@ export default function SettingsPage() {
                         </table>
                     </div>
                     
-                    <div className="mt-4 flex justify-end">
+                    {can('settings.users_add') && <div className="mt-4 flex justify-end">
                         <button 
                             onClick={() => setIsAddModalOpen(true)}
                             className="px-5 py-2.5 bg-cyan-600 hover:bg-cyan-500 text-white font-bold rounded-xl transition flex items-center gap-2 shadow-lg shadow-cyan-500/20"
                         >
                             <Plus size={18} /> إنشاء حساب دخول جديد
                         </button>
-                    </div>
+                    </div>}
                 </div>
             </div>
 

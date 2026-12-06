@@ -22,6 +22,7 @@ export const APP_PAGES: AppPage[] = [
     { key: 'sales-plan', href: '/sales-plan', label: 'خطة المبيعات الشهرية' },
     { key: 'inventory', href: '/inventory', label: 'المخزن الموحد' },
     { key: 'hr', href: '/hr/employees', label: 'الموظفون' },
+    { key: 'oversight', href: '/oversight', label: 'الرقابة الإدارية' },
     { key: 'settings', href: '/settings', label: 'الإعدادات' },
 ];
 

@@ -78,6 +78,8 @@ export type UserManagerGuardResult =
            * branch on record, manages only the accounts of that branch. null = every branch.
            */
           scopeBranch: string | null;
+          /** The caller's action permissions (src/lib/permissions.ts); Owner/Admin need none. */
+          permissions: string[];
       }
     | { ok: false; error: string };
 
@@ -89,6 +91,7 @@ type CallerResult =
           role: UserRole;
           branchId: string | null;
           canManageUsers: boolean;
+          permissions: string[];
       }
     | { ok: false; error: string };
 
@@ -124,7 +127,7 @@ async function resolveCaller(): Promise<CallerResult> {
 
     const { data: employee, error: roleError } = await supabaseAdmin
         .from("employees")
-        .select("role, branch_id, permission_employees")
+        .select("role, branch_id, permission_employees, permissions")
         .eq("auth_id", user.id)
         .limit(1)
         .maybeSingle();
@@ -142,7 +145,9 @@ async function resolveCaller(): Promise<CallerResult> {
         userId: user.id,
         role: employee.role,
         branchId: employee.branch_id ?? null,
-        canManageUsers: ADMIN_ROLES.includes(employee.role) || employee.role === "BranchManager" || employee.permission_employees === true,
+        canManageUsers: ADMIN_ROLES.includes(employee.role) || employee.role === "BranchManager" || employee.permission_employees === true
+            || (employee.permissions ?? []).some((k: string) => k.startsWith("settings.users_")),
+        permissions: employee.permissions ?? [],
     };
 }
 
@@ -193,6 +198,7 @@ export async function requireUserManager(): Promise<UserManagerGuardResult> {
         role: caller.role,
         isAdmin,
         scopeBranch: isAdmin ? null : caller.branchId,
+        permissions: caller.permissions,
     };
 }
 

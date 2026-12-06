@@ -121,6 +121,8 @@ export interface Database {
           permission_customers: boolean | null
           permission_reports: boolean | null
           permission_employees: boolean | null
+          permissions: string[]
+          allowed_pages: string[] | null
           archived_at: string | null
         }
         Insert: {
@@ -138,6 +140,8 @@ export interface Database {
           permission_customers?: boolean | null
           permission_reports?: boolean | null
           permission_employees?: boolean | null
+          permissions?: string[]
+          allowed_pages?: string[] | null
           archived_at?: string | null
         }
         Update: {
@@ -155,6 +159,8 @@ export interface Database {
           permission_customers?: boolean | null
           permission_reports?: boolean | null
           permission_employees?: boolean | null
+          permissions?: string[]
+          allowed_pages?: string[] | null
           archived_at?: string | null
         }
         Relationships: [

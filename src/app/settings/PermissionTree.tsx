@@ -9,7 +9,11 @@ import { PERMISSION_TREE, ROLE_TEMPLATES } from "@/lib/permissions";
 
 const ROLE_NAMES: Record<string, string> = { Receptionist: "موظف استقبال", Supervisor: "مشرف", BranchManager: "مدير فرع", Technician: "فني" };
 
+// Tabs only the owner or the admin hands out (the server keeps them as they were otherwise).
+const OWNER_ONLY_TABS = ["hr", "oversight"];
+
 export default function PermissionTree({ pages, permissions, role, canEditActions, onChange }: {
+    /** canEditActions: Owner/Admin. Others change tabs only, and not the owner-only ones. */
     pages: string[]; permissions: string[]; role: string; canEditActions: boolean;
     onChange: (pages: string[], permissions: string[]) => void;
 }) {
@@ -23,7 +27,7 @@ export default function PermissionTree({ pages, permissions, role, canEditAction
     const sectionKeys = (i: number) => PERMISSION_TREE[i].pages;
     const setSection = (i: number, on: boolean) => {
         const tabs = sectionKeys(i);
-        const tabKeys = tabs.map(t => t.page), actionKeys = tabs.flatMap(t => t.actions.map(a => a.key));
+        const tabKeys = tabs.map(t => t.page).filter(p => canEditActions || !OWNER_ONLY_TABS.includes(p)), actionKeys = tabs.flatMap(t => t.actions.map(a => a.key));
         onChange(
             on ? [...new Set([...pages, ...tabKeys])] : pages.filter(p => !tabKeys.includes(p)),
             on ? (canEditActions ? [...new Set([...permissions, ...actionKeys])] : permissions) : permissions.filter(k => !actionKeys.includes(k)),
@@ -55,11 +59,13 @@ export default function PermissionTree({ pages, permissions, role, canEditAction
                         {isOpen && <div className="p-2 space-y-1.5">
                             {tabs.map(t => {
                                 const on = pages.includes(t.page);
+                                const locked = !canEditActions && OWNER_ONLY_TABS.includes(t.page);
                                 return (
                                     <div key={t.page} className={`rounded-lg border ${on ? "border-cyan-500/30 bg-cyan-500/5" : "border-border/50"}`}>
                                         <label className="flex items-center gap-2 p-2 cursor-pointer">
-                                            <input type="checkbox" checked={on} onChange={e => togglePage(t.page, t.actions.map(a => a.key), e.target.checked)} className="accent-cyan-500 w-4 h-4 rounded cursor-pointer" />
+                                            <input type="checkbox" checked={on} disabled={locked} onChange={e => togglePage(t.page, t.actions.map(a => a.key), e.target.checked)} className="accent-cyan-500 w-4 h-4 rounded cursor-pointer disabled:opacity-50" />
                                             <span className="font-bold text-foreground">{t.label}</span>
+                                            {locked && <span className="text-muted-foreground">(المالك بس)</span>}
                                             {t.actions.length > 0 && <span className="text-muted-foreground">({t.actions.filter(a => permissions.includes(a.key)).length} من {t.actions.length} صلاحيات)</span>}
                                         </label>
                                         {t.actions.length > 0 && (

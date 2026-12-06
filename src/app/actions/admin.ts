@@ -8,6 +8,20 @@ import { isAppsScriptUrl, postToSheet, sheetProblemText } from "@/lib/sheetsPost
 import { sanitizePageKeys } from "@/lib/pages";
 import { priceColumnsFor, ROLE_TEMPLATES, sanitizePermissions } from "@/lib/permissions";
 
+/** Tabs only an Owner/Admin hands out: they open other people's records (HR) and the audit log. */
+const OWNER_ONLY_TABS = ["hr", "oversight"];
+/** The tabs to store. Another manager's choice keeps the owner-only tabs as the account had them. */
+function pagesFrom(requested: string[] | undefined, isAdmin: boolean, had: unknown): string[] | null {
+    if (!requested) return null;
+    const pages = sanitizePageKeys(requested);
+    if (isAdmin) return pages;
+    const kept = Array.isArray(had) ? had.filter((p): p is string => typeof p === "string" && OWNER_ONLY_TABS.includes(p)) : [];
+    return [...pages.filter(p => !OWNER_ONLY_TABS.includes(p)), ...kept];
+}
+
+/** A refusal that says what was tried and which permission the owner gives for it. */
+const NO_PERMISSION = (what: string, label: string) => `${what} يحتاج صلاحية «${label}» من المالك (الإعدادات ← الصلاحيات ← الإعدادات).`;
+
 /** The stored permission columns: the action keys, and the two older columns kept in step with them
  *  (the report functions read permission_inventory_prices; inventory_price_fields is the old list). */
 function permissionColumns(value: unknown) {
@@ -98,6 +112,7 @@ export async function createEmployeeAccount(formData: {
     const guard = await requireUserManager();
     if (!guard.ok) return { success: false, error: guard.error };
     const { supabaseAdmin, isAdmin, role: callerRole, scopeBranch } = guard;
+    if (!isAdmin && !guard.permissions.includes("settings.users_add")) return { success: false, error: NO_PERMISSION("إنشاء حساب", "ينشئ حساب") };
 
     // A user-manager who isn't Owner/Admin cannot mint an Owner/Admin/branch-manager account,
     // which would otherwise turn the permission flag into a self-promotion path.
@@ -157,7 +172,7 @@ export async function createEmployeeAccount(formData: {
                 // From a branch manager: the job's default template.
                 ...permissionColumns(isAdmin ? formData.permissions : ROLE_TEMPLATES[formData.role]?.permissions ?? []),
                 ...(isAdmin && cap.value !== null ? { max_discount_percent: cap.value } : {}),
-                allowed_pages: formData.allowed_pages ? sanitizePageKeys(formData.allowed_pages) : null
+                allowed_pages: pagesFrom(formData.allowed_pages, isAdmin, [])
             });
 
         if (dbError) {
@@ -204,13 +219,14 @@ export async function updateEmployeeAccount(
 
     const { data: target, error: targetError } = await supabaseAdmin
         .from("employees")
-        .select("role, branch_id, phone")
+        .select("role, branch_id, phone, allowed_pages")
         .eq("auth_id", authId)
         .maybeSingle();
     if (targetError) return { success: false, error: targetError.message };
 
     // A non-admin editing their own account keeps their role, branch and tabs.
     const keepAccess = !isAdmin && authId === userId;
+    if (!isAdmin && !keepAccess && !guard.permissions.includes("settings.users_edit")) return { success: false, error: NO_PERMISSION("تعديل الحساب", "يعدّل الحسابات") };
     if (scopeBranch && !keepAccess && target?.branch_id !== scopeBranch) {
         return { success: false, error: OUTSIDE_BRANCH };
     }
@@ -285,7 +301,7 @@ export async function updateEmployeeAccount(
                 permission_reports: formData.permission_reports ?? true,
                 permission_employees: formData.permission_employees ?? false,
                 ...(isAdmin ? { ...permissionColumns(formData.permissions), max_discount_percent: cap.value } : {}),
-                allowed_pages: formData.allowed_pages ? sanitizePageKeys(formData.allowed_pages) : null
+                allowed_pages: pagesFrom(formData.allowed_pages, isAdmin, target?.allowed_pages)
             })
             .eq('auth_id', authId);
 
@@ -302,6 +318,7 @@ export async function deleteEmployeeAccount(authId: string) {
     const guard = await requireUserManager();
     if (!guard.ok) return { success: false, error: guard.error };
     const { supabaseAdmin, userId, isAdmin, role: callerRole, scopeBranch } = guard;
+    if (!isAdmin && !guard.permissions.includes("settings.users_delete")) return { success: false, error: NO_PERMISSION("حذف الحساب", "يحذف حساب") };
 
     // Guard against an admin deleting their own account and locking themselves out.
     if (authId === userId) {

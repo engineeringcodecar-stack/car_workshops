@@ -159,9 +159,9 @@ function Details({ e, branches }: { e: Entry; branches: Record<string, string> }
 }
 
 export default function OversightPage() {
-    const { employeeRole, loading: authLoading } = useAuth();
+    const { employeeRole, allowedPages, loading: authLoading } = useAuth();
     const isAdmin = employeeRole === "Owner" || employeeRole === "Admin";
-    const canView = isAdmin || employeeRole === "BranchManager";
+    const canView = isAdmin || employeeRole === "BranchManager" || (Array.isArray(allowedPages) && allowedPages.includes("oversight"));
 
     const today = baghdadDay();
     const [from, setFrom] = useState(() => { const d = new Date(); d.setUTCDate(d.getUTCDate() - 6); return baghdadDay(d); });

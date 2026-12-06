@@ -249,8 +249,9 @@ export function Sidebar() {
             if (employeeRole === 'Owner' || employeeRole === 'Admin') return true;
             // A branch manager always has the accounts, plan and sales pages of their branch.
             if (employeeRole === 'BranchManager' && ['/settings', '/sales-plan', '/sales-reports', '/oversight'].includes(item.href)) return true;
-            // الرقابة الإدارية: Owner/Admin and branch managers only, whatever the tab list says.
-            if (item.href === '/oversight') return false;
+            // الرقابة الإدارية: branch managers always; anyone else only when the tab is ticked
+            // (their own branch's log; the database decides the same in audit_log_scope).
+            if (item.href === '/oversight') return Array.isArray(allowedPages) && allowedPages.includes('oversight');
 
             // Per-tab permissions (الإعدادات → صلاحيات التبويبات): when configured,
             // the allowed_pages list is the single source of truth for this employee.

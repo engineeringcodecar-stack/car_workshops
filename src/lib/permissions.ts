@@ -75,7 +75,12 @@ export const PERMISSION_TREE: PermissionSection[] = [
                 { key: "hr.attendance", label: "يسجّل الدوام ويعدّله" },
                 { key: "hr.delete", label: "يحذف سجل موظف" },
             ]),
-            tab("settings"),
+            tab("oversight"),
+            tab("settings", [
+                { key: "settings.users_add", label: "ينشئ حساب", hint: "لفرعه، وبدون حسابات المدراء" },
+                { key: "settings.users_edit", label: "يعدّل الحسابات", hint: "الاسم والرمز والتبويبات" },
+                { key: "settings.users_delete", label: "يحذف حساب" },
+            ]),
         ],
     },
 ];
@@ -110,7 +115,7 @@ export const ROLE_TEMPLATES: Record<string, { pages: string[]; permissions: stri
     },
     BranchManager: {
         pages: ["dashboard", "reception", "parts-requests", "suggestions", "work-orders", "audit", "customers", "contracts", "reports", "inventory", "sales-reports", "sales-plan", "settings"],
-        permissions: ["inventory.price_sell", "inventory.price_purchase", "inventory.add", "inventory.edit", "inventory.delete", "reports.amounts", "orders.reopen", "orders.delete", "orders.move_branch", "contracts.payment_add", "audit.close", "audit.exclude", "parts.cancel", "parts.archive", "sales_plan.edit"],
+        permissions: ["inventory.price_sell", "inventory.price_purchase", "inventory.add", "inventory.edit", "inventory.delete", "reports.amounts", "orders.reopen", "orders.delete", "orders.move_branch", "contracts.payment_add", "audit.close", "audit.exclude", "parts.cancel", "parts.archive", "sales_plan.edit", "settings.users_add", "settings.users_edit", "settings.users_delete"],
     },
     Technician: { pages: [], permissions: [] },
 };
