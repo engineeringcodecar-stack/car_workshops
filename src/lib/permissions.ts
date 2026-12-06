@@ -14,7 +14,16 @@ const tab = (page: string, actions: PermissionAction[] = []): PermissionPage => 
 
 export const PERMISSION_TREE: PermissionSection[] = [
     { title: "الرئيسية", pages: [tab("dashboard")] },
-    { title: "العمل اليومي", pages: [tab("reception"), tab("parts-requests"), tab("work-orders"), tab("audit")] },
+    {
+        title: "العمل اليومي", pages: [
+            tab("reception", [
+                { key: "orders.reopen", label: "يرجّع الأمر المنتهي للعمل", hint: "وإذا فاتورته مغلقة تنفتح من جديد (تنسجل بالرقابة)" },
+                { key: "orders.delete", label: "يحذف أمر عمل أو فاتورة", hint: "من الاستقبال وسجل العملاء" },
+                { key: "orders.move_branch", label: "ينقل الأمر لفرع ثاني" },
+            ]),
+            tab("parts-requests"), tab("work-orders"), tab("audit"),
+        ],
+    },
     { title: "العملاء", pages: [tab("customers"), tab("contracts")] },
     {
         title: "المخزن", pages: [
@@ -62,15 +71,15 @@ export function priceColumnsFor(permissions: string[]): string[] {
 export const ROLE_TEMPLATES: Record<string, { pages: string[]; permissions: string[] }> = {
     Receptionist: {
         pages: ["dashboard", "reception", "parts-requests", "suggestions", "work-orders", "audit", "customers", "reports", "inventory"],
-        permissions: ["inventory.price_sell"],
+        permissions: ["inventory.price_sell", "orders.reopen", "orders.delete"],
     },
     Supervisor: {
         pages: ["dashboard", "reception", "parts-requests", "suggestions", "work-orders", "audit", "customers", "reports", "inventory", "sales-reports", "sales-plan"],
-        permissions: ["inventory.price_sell"],
+        permissions: ["inventory.price_sell", "orders.reopen", "orders.delete"],
     },
     BranchManager: {
         pages: ["dashboard", "reception", "parts-requests", "suggestions", "work-orders", "audit", "customers", "contracts", "reports", "inventory", "sales-reports", "sales-plan", "settings"],
-        permissions: ["inventory.price_sell", "inventory.price_purchase", "inventory.add", "inventory.edit", "inventory.delete", "reports.amounts"],
+        permissions: ["inventory.price_sell", "inventory.price_purchase", "inventory.add", "inventory.edit", "inventory.delete", "reports.amounts", "orders.reopen", "orders.delete", "orders.move_branch"],
     },
     Technician: { pages: [], permissions: [] },
 };

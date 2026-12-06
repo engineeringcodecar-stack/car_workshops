@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useAuth } from "@/lib/AuthProvider";
+import { useCan } from "@/lib/useCan";
 import { supabase } from "@/lib/supabase";
 import { reopenWorkOrder } from "@/lib/reopenOrder";
 import { toLatinDigits } from "@/lib/format";
@@ -107,6 +108,7 @@ function ReceptionContainer() {
     // Owner/Admin drive the branch from this page's own dropdown (which offers كل الفروع).
     // Everyone else stays locked to the branch on their employee record.
     const isBranchAdmin = employeeRole === 'Owner' || employeeRole === 'Admin';
+    const can = useCan();
     const isBranchPinned = !!employeeBranchId && !isBranchAdmin;
     // null = كل الفروع → no branch predicate on the list queries.
     const listBranchId = isBranchPinned ? employeeBranchId : (selectedBranchId || null);
@@ -526,7 +528,7 @@ function ReceptionContainer() {
                 >
                     <Edit2 size={16} /><span className="md:hidden">تعديل</span>
                 </button>
-                {o.status === 'تم الانتهاء' && (
+                {o.status === 'تم الانتهاء' && can('orders.reopen') && (
                     <button
                         onClick={() => handleReopenOrder(o.id, o.report_number)}
                         className={btn}
@@ -536,6 +538,7 @@ function ReceptionContainer() {
                     </button>
                 )}
                 {/* Delete stands apart from «تعديل» (they used to sit side by side in the same red). */}
+                {can('orders.delete') && <>
                 <span className="hidden md:block w-px h-7 bg-border mx-1 self-center shrink-0" aria-hidden="true" />
                 <button
                     onClick={() => handleDeleteOrder(o.id, o.report_number)}
@@ -544,6 +547,7 @@ function ReceptionContainer() {
                 >
                     <Trash2 size={16} /><span className="md:hidden">حذف</span>
                 </button>
+                </>}
             </>
         );
     };

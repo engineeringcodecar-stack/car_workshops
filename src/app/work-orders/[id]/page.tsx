@@ -11,6 +11,7 @@ const ENGINE_COLORS = ["نظيف", "نصف نظيف", "أسود"];
 import catalogRaw from '@/lib/data/servicesCatalog.json';
 import Link from "next/link";
 import { useAuth } from "@/lib/AuthProvider";
+import { useCan } from "@/lib/useCan";
 import { PrintableInspectionReport } from "@/components/PrintableInspectionReport";
 import InspectionChecklist from "@/components/InspectionChecklist";
 import { emptyInspection } from "@/lib/comprehensiveInspection";
@@ -140,6 +141,7 @@ export default function WorkOrderDetailPage() {
     const router = useRouter();
     const id = params.id as string;
     const { employeeRole, employeeBranchId, permissionWorkOrders, loading: authLoading } = useAuth();
+    const can = useCan();
 
     const [order, setOrder] = useState<WorkOrder | null>(null);
     const hiddenServices = hiddenMainServices(order?.branches?.name);
@@ -879,7 +881,7 @@ export default function WorkOrderDetailPage() {
                             <span className="px-6 py-2.5 rounded-xl bg-emerald-500/10 text-emerald-600 border border-emerald-500/30 font-bold flex items-center gap-2">
                                 <CheckCircle2 size={18} /> المركبة جاهزة
                             </span>
-                            {(employeeRole === 'Admin' || employeeRole === 'BranchManager' || employeeRole === 'Supervisor' || employeeRole === 'Owner') && (
+                            {can('orders.reopen') && (
                                 <button onClick={handleReopen} className="px-4 py-2.5 rounded-xl bg-amber-500/10 text-amber-500 hover:bg-amber-500/20 border border-amber-500/30 font-bold transition-all flex items-center gap-2" title="إرجاع السيارة للعمل">
                                     <RefreshCcw size={16} /> إرجاع للعمل
                                 </button>

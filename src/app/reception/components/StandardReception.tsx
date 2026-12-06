@@ -9,6 +9,7 @@ import { useBranchStock, stockHits, linkStock, unlinkIfRenamed, hasStockLink, wi
 import { useSearchParams, useRouter } from "next/navigation";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { useAuth } from "@/lib/AuthProvider";
+import { useCan } from "@/lib/useCan";
 import { discountProblem, useDiscountCap } from "@/lib/discount";
 import { normalizeIraqiPhone, phoneProblem, vehicleFieldProblem, focusField, type FieldProblem } from "@/lib/validate";
 import { supabase } from "@/lib/supabase";
@@ -428,6 +429,16 @@ export default function StandardReception({
     const router = useRouter();
     const editId = searchParams.get('edit');
     const [editReportId, setEditReportId] = useState<string | null>(null);
+    // Moving an order to another branch follows its permission (الصلاحيات ← الاستقبال); staff pinned
+    // to a branch load only their own, so the full list is fetched for whoever may move orders.
+    const can = useCan();
+    const mayMove = can('orders.move_branch');
+    const [allBranchList, setAllBranchList] = useState<{ id: string; name: string }[]>([]);
+    useEffect(() => {
+        if (!editReportId || !mayMove || branches.length > 1) return;
+        supabase.from('branches').select('id, name').then(({ data }) => { if (data) setAllBranchList(data); });
+    }, [editReportId, mayMove, branches.length]);
+    const moveBranches = allBranchList.length > branches.length ? allBranchList : branches;
     // Edit-only: the order's own car (a corrected plate updates it instead of adding a car),
     // the floor-added extras' total, and the duration estimate the loaded services imply.
     const [editVehicleId, setEditVehicleId] = useState<string | null>(null);
@@ -1578,8 +1589,8 @@ export default function StandardReception({
                             )}
                             {/* Moving the order being edited (owner/admin): only to a branch with the same form, and not while
                                 it holds the old branch's stock materials. Saved with the edit; the database checks it again. */}
-                            {editReportId && !isSale && (employeeRole === 'Owner' || employeeRole === 'Admin') && branches.length > 1 && (() => {
-                                const nameOf = (id: string | null) => branches.find(b => b.id === id)?.name || "";
+                            {editReportId && !isSale && mayMove && moveBranches.length > 1 && (() => {
+                                const nameOf = (id: string | null) => moveBranches.find(b => b.id === id)?.name || "";
                                 const kind = branchFormKind(nameOf(originalBranchId || selectedBranchId));
                                 const moved = !!originalBranchId && !!selectedBranchId && selectedBranchId !== originalBranchId;
                                 return (
@@ -1601,7 +1612,7 @@ export default function StandardReception({
                                             }}
                                             className="input-field"
                                         >
-                                            {branches.filter(b => b.id === selectedBranchId || branchFormKind(b.name) === kind).map(b => (
+                                            {moveBranches.filter(b => b.id === selectedBranchId || branchFormKind(b.name) === kind).map(b => (
                                                 <option key={b.id} value={b.id}>{b.name}</option>
                                             ))}
                                         </select>

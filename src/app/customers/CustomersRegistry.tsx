@@ -5,6 +5,7 @@ import { carsCount } from "@/lib/format";
 import { useBranchFilter } from "@/lib/useBranchFilter";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { useAuth } from "@/lib/AuthProvider";
+import { useCan } from "@/lib/useCan";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { reopenWorkOrder } from "@/lib/reopenOrder";
@@ -118,6 +119,7 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
     const router = useRouter();
     const { employeeRole, employeeBranchId, permissionCustomers, allowedPages, loading: authLoading } = useAuth();
     const isOwnerOrAdmin = employeeRole === 'Owner' || employeeRole === 'Admin';
+    const can = useCan();
     // Hooks must run unconditionally on every render (Rules of Hooks). The access
     // guards that early-return live below, after all hooks/handlers are declared.
     const isAuthorized = cid
@@ -1885,7 +1887,7 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                                         ) : loadedReports[activeProfileTab] ? (
                                             <VisitDetailsView 
                                                 report={loadedReports[activeProfileTab]}
-                                                isOwnerOrAdmin={isOwnerOrAdmin}
+                                                canDeleteReport={can('orders.delete')} canReopenReport={can('orders.reopen')}
                                                 onDeleteReport={handleDeleteReport}
                                                 onReopenReport={handleReopenReport}
                                                 router={router}
@@ -1943,9 +1945,9 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
     );
 }
 
-function VisitDetailsView({ report, isOwnerOrAdmin, onDeleteReport, onReopenReport, router, contractId = null }: {
+function VisitDetailsView({ report, canDeleteReport, canReopenReport, onDeleteReport, onReopenReport, router, contractId = null }: {
     report: any;
-    isOwnerOrAdmin: boolean;
+    canDeleteReport: boolean; canReopenReport: boolean;
     onDeleteReport: (id: string, num: number) => Promise<void>;
     onReopenReport: (id: string, num: number) => Promise<void>;
     router: any;
@@ -2086,7 +2088,7 @@ function VisitDetailsView({ report, isOwnerOrAdmin, onDeleteReport, onReopenRepo
                     <p className="h-9 flex items-center text-sm font-bold text-emerald-500 bg-emerald-500/10 px-3 rounded-lg border border-emerald-500/20" dir="ltr">
                         {report.total_price ? report.total_price.toLocaleString() : 0} <span className="text-xs mr-1">د.ع</span>
                     </p>
-                    {(report.status === "completed" || report.status === "تم الانتهاء") && (
+                    {canReopenReport && (report.status === "completed" || report.status === "تم الانتهاء") && (
                         <button onClick={() => onReopenReport(report.id, report.report_number)} className="h-9 px-3 flex items-center gap-1.5 bg-amber-500/10 hover:bg-amber-500 hover:text-white rounded-lg text-amber-500 font-bold text-xs transition-colors border border-amber-500/30" title="إرجاع السيارة للعمل">
                             <RefreshCcw size={15}/> إرجاع للعمل
                         </button>
@@ -2102,7 +2104,7 @@ function VisitDetailsView({ report, isOwnerOrAdmin, onDeleteReport, onReopenRepo
                     <button onClick={() => router.push(`/print/${report.id}?mode=full`)} className="h-9 w-9 flex items-center justify-center bg-muted hover:bg-emerald-500 hover:text-white rounded-lg text-muted-foreground transition-colors border border-border" title="طباعة الفاتورة">
                         <FileText size={15}/>
                     </button>
-                    {isOwnerOrAdmin && (
+                    {canDeleteReport && (
                         <button onClick={() => onDeleteReport(report.id, report.report_number)} className="ms-3 h-9 w-9 flex items-center justify-center bg-muted hover:bg-rose-600 hover:text-white rounded-lg text-rose-400 transition-colors border border-rose-500/30" title="حذف الفاتورة">
                             <Trash2 size={15}/>
                         </button>
