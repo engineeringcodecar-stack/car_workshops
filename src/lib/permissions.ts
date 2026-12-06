@@ -1,0 +1,76 @@
+// The permission tree (الإعدادات → الصلاحيات). One place lists every tab, in the sidebar's order,
+// with the actions inside it. A tab is a page key in employees.allowed_pages (see pages.ts); an
+// action is a key in employees.permissions, checked by the page AND by the database
+// (public.has_permission). Owner/Admin hold every permission. A new action is added here once,
+// and it appears in the settings tree and in the role templates.
+import { APP_PAGES } from "@/lib/pages";
+
+export type PermissionAction = { key: string; label: string; hint?: string };
+export type PermissionPage = { page: string; label: string; actions: PermissionAction[] };
+export type PermissionSection = { title: string; pages: PermissionPage[] };
+
+const label = (page: string) => APP_PAGES.find(p => p.key === page)?.label ?? page;
+const tab = (page: string, actions: PermissionAction[] = []): PermissionPage => ({ page, label: label(page), actions });
+
+export const PERMISSION_TREE: PermissionSection[] = [
+    { title: "الرئيسية", pages: [tab("dashboard")] },
+    { title: "العمل اليومي", pages: [tab("reception"), tab("parts-requests"), tab("work-orders"), tab("audit")] },
+    { title: "العملاء", pages: [tab("customers"), tab("contracts")] },
+    {
+        title: "المخزن", pages: [
+            tab("inventory", [
+                { key: "inventory.price_sell", label: "يشوف سعر البيع", hint: "العام والتعبئات والخاص والجملة" },
+                { key: "inventory.price_purchase", label: "يشوف سعر الشراء", hint: "سعر الشراء وآخر شراء" },
+                { key: "inventory.add", label: "يضيف مادة جديدة" },
+                { key: "inventory.edit", label: "يعدّل المادة", hint: "الاسم والتعبئة والرصيد والأسعار اللي يشوفها" },
+                { key: "inventory.delete", label: "يحذف مادة" },
+                { key: "inventory.import", label: "يستورد ملف المخزن", hint: "يحتاج سعر البيع والشراء" },
+                { key: "inventory.all_branches", label: "كل الفروع", hint: "بدونها فرعه بس" },
+            ]),
+            tab("suggestions"),
+        ],
+    },
+    {
+        title: "التقارير", pages: [
+            tab("reports"), tab("financial-reports"),
+            tab("sales-reports", [{ key: "reports.amounts", label: "يشوف المبالغ والإيرادات", hint: "تقارير المبيعات وسجل الفني والرقابة" }]),
+            tab("technician-report"), tab("sales-plan"),
+        ],
+    },
+    { title: "الإدارة", pages: [tab("hr"), tab("settings")] },
+];
+
+export const ACTION_KEYS = PERMISSION_TREE.flatMap(s => s.pages.flatMap(p => p.actions.map(a => a.key)));
+
+/** Keep only known action keys (used server-side before storing). */
+export function sanitizePermissions(value: unknown): string[] {
+    if (!Array.isArray(value)) return [];
+    return ACTION_KEYS.filter(k => value.includes(k));
+}
+
+/** Inventory price columns an account sees, from its two price permissions. */
+export const SELL_PRICE_COLUMNS = ["sell_price", "price_unit1", "price_unit2", "price_unit3", "special_price", "price_wholesale"];
+export const PURCHASE_PRICE_COLUMNS = ["purchase_price", "last_purchase_price"];
+export function priceColumnsFor(permissions: string[]): string[] {
+    return [
+        ...(permissions.includes("inventory.price_sell") ? SELL_PRICE_COLUMNS : []),
+        ...(permissions.includes("inventory.price_purchase") ? PURCHASE_PRICE_COLUMNS : []),
+    ];
+}
+
+/** A starting point per job (Abbas's roles); the owner then ticks or unticks anything. */
+export const ROLE_TEMPLATES: Record<string, { pages: string[]; permissions: string[] }> = {
+    Receptionist: {
+        pages: ["dashboard", "reception", "parts-requests", "suggestions", "work-orders", "audit", "customers", "reports", "inventory"],
+        permissions: ["inventory.price_sell"],
+    },
+    Supervisor: {
+        pages: ["dashboard", "reception", "parts-requests", "suggestions", "work-orders", "audit", "customers", "reports", "inventory", "sales-reports", "sales-plan"],
+        permissions: ["inventory.price_sell"],
+    },
+    BranchManager: {
+        pages: ["dashboard", "reception", "parts-requests", "suggestions", "work-orders", "audit", "customers", "contracts", "reports", "inventory", "sales-reports", "sales-plan", "settings"],
+        permissions: ["inventory.price_sell", "inventory.price_purchase", "inventory.add", "inventory.edit", "inventory.delete", "reports.amounts"],
+    },
+    Technician: { pages: [], permissions: [] },
+};

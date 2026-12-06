@@ -20,12 +20,5 @@ export function sanitizePriceFields(value: unknown): InventoryPriceField[] {
     return ALL_PRICE_FIELDS.filter(k => value.includes(k));
 }
 
-/** Abbas: an account is given two things only — the selling price and the purchase price.
- *  Each group turns all of its columns on or off together. */
-export const PRICE_GROUPS: { key: "sell" | "purchase"; label: string; hint: string; fields: InventoryPriceField[] }[] = [
-    { key: "sell", label: "سعر البيع", hint: "العام والتعبئات والخاص والجملة", fields: ["sell_price", "price_unit1", "price_unit2", "price_unit3", "special_price", "price_wholesale"] },
-    { key: "purchase", label: "سعر الشراء", hint: "سعر الشراء وآخر شراء", fields: ["purchase_price", "last_purchase_price"] },
-];
-
 /** What a new account sees: the selling price; the purchase price is hidden. */
-export const DEFAULT_PRICE_FIELDS: InventoryPriceField[] = [...PRICE_GROUPS[0].fields];
+export const DEFAULT_PRICE_FIELDS: InventoryPriceField[] = ["sell_price", "price_unit1", "price_unit2", "price_unit3", "special_price", "price_wholesale"];

@@ -1,9 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Loader2, Pencil, X } from "lucide-react";
+import { Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import { showError, showSuccess } from "@/lib/alerts";
+import { showConfirm, showError, showSuccess } from "@/lib/alerts";
 import { formatInventoryStock, parseInventoryNumber, stockUnitsPerPackage } from "@/lib/inventory";
 
 export type EditableItem = {
@@ -25,11 +25,24 @@ const LEVELS: { level: Level; label: string; hint: string }[] = [
     { level: 3, label: "ثلاث تعبئات", hint: "مثل: كارتون ← دبة ← لتر" },
 ];
 const str = (v: number | string | null | undefined) => (v === null || v === undefined ? "" : String(v));
+const NEW_ITEM: EditableItem = {
+    id: "", name: "", murabba_id: null, item_code: "", category: null, quantity: 0, min_quantity: 5, base_unit: "قطعة",
+    unit1: "قطعة", unit2: null, unit3: null, unit1_to_unit2: null, unit2_to_unit3: null,
+    supplier: null, store: null, location: null, notes: null,
+};
+const errorText = (e: unknown) => e && typeof e === "object" && "message" in e ? String((e as { message: unknown }).message) : "";
 
-export function ItemEditor({ item, units: unitOptions, priceFields, onClose, onSaved }: {
-    /** units: suggestions only (the usual ones plus every unit already in the stock); any name is accepted. */
-    item: EditableItem; units: string[]; priceFields: Set<string>; onClose: () => void; onSaved: () => void;
+export function ItemEditor({ item: given, units: unitOptions, priceFields, branches = [], branchId = "", canPickBranch = false, canDelete = false, onClose, onSaved }: {
+    /** item: null adds a new material (add_inventory_item); otherwise it is edited (update_inventory_item).
+     *  units: suggestions only (the usual ones plus every unit already in the stock); any name is accepted. */
+    item: EditableItem | null; units: string[]; priceFields: Set<string>;
+    branches?: { id: string; name: string }[]; branchId?: string; canPickBranch?: boolean; canDelete?: boolean;
+    onClose: () => void; onSaved: () => void;
 }) {
+    const isNew = !given;
+    const item = given ?? NEW_ITEM;
+    const [branch, setBranch] = useState(branchId || branches[0]?.id || "");
+    const [code, setCode] = useState("");
     // The packaging prices go together (the general price is worked out from them), so they are edited
     // only by whoever sees all four; the other prices each on their own. The server drops the rest too.
     const packPrices = ["sell_price", "price_unit1", "price_unit2", "price_unit3"].every(f => priceFields.has(f));
@@ -74,6 +87,7 @@ export function ItemEditor({ item, units: unitOptions, priceFields, onClose, onS
     }, [qty, base, level, units, f1, f2]);
 
     const problem = (): string | null => {
+        if (isNew && !branch) return "اختر الفرع.";
         if (!name.trim()) return "اكتب اسم المادة.";
         if (newUnits.some(u => !u)) return "اكتب اسم كل تعبئة.";
         if (new Set(newUnits).size !== newUnits.length) return "أسماء التعبئات يجب أن تختلف.";
@@ -111,14 +125,32 @@ export function ItemEditor({ item, units: unitOptions, priceFields, onClose, onS
         if (seeWholesale) data.price_wholesale = num(wholesale);
         setSaving(true);
         try {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- update_inventory_item is not in the generated types
-            const { error } = await (supabase as any).rpc("update_inventory_item", { p_id: item.id, p_data: data });
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- these functions are not in the generated types
+            const db = supabase as any;
+            const { error } = isNew
+                ? await db.rpc("add_inventory_item", { p_branch: branch, p_data: { ...data, murabba_id: code.trim() } })
+                : await db.rpc("update_inventory_item", { p_id: item.id, p_data: data });
             if (error) throw error;
-            showSuccess("تم الحفظ", `حُفظت المادة «${name.trim()}».`);
+            showSuccess(isNew ? "تمت الإضافة" : "تم الحفظ", `${isNew ? "أُضيفت" : "حُفظت"} المادة «${name.trim()}».`);
             onSaved();
         } catch (e: unknown) {
-            const msg = e && typeof e === "object" && "message" in e ? String((e as { message: unknown }).message) : "";
-            showError("تعذر الحفظ", msg.includes("update_inventory_item") ? "ميزة تعديل المادة تحتاج تحديث قاعدة البيانات." : msg || "حدث خطأ.");
+            showError(isNew ? "تعذرت الإضافة" : "تعذر الحفظ", errorText(e) || "حدث خطأ.");
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const remove = async () => {
+        if (!(await showConfirm("حذف المادة", `سيتم حذف «${item.name}» من المخزن نهائياً. المادة المستعملة بأوامر عمل ما تنحذف: صفّر رصيدها بدل الحذف.`, "حذف", true))) return;
+        setSaving(true);
+        try {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- delete_inventory_item is not in the generated types
+            const { error } = await (supabase as any).rpc("delete_inventory_item", { p_id: item.id });
+            if (error) throw error;
+            showSuccess("تم الحذف", `حُذفت المادة «${item.name}».`);
+            onSaved();
+        } catch (e: unknown) {
+            showError("تعذر الحذف", errorText(e) || "حدث خطأ.");
         } finally {
             setSaving(false);
         }
@@ -130,11 +162,16 @@ export function ItemEditor({ item, units: unitOptions, priceFields, onClose, onS
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3" dir="rtl" onClick={onClose}>
             <div className="bg-background border border-border rounded-3xl w-full max-w-2xl max-h-[92vh] overflow-y-auto p-5 md:p-6 space-y-5" onClick={e => e.stopPropagation()}>
                 <div className="flex items-center justify-between gap-3">
-                    <h2 className="text-lg font-bold flex items-center gap-2"><Pencil className="text-rose-500" size={18} /> تعديل المادة <span className="font-mono text-sm text-muted-foreground">{item.murabba_id || item.item_code}</span></h2>
+                    <h2 className="text-lg font-bold flex items-center gap-2">{isNew ? <><Plus className="text-rose-500" size={18} /> إضافة مادة</> : <><Pencil className="text-rose-500" size={18} /> تعديل المادة <span className="font-mono text-sm text-muted-foreground">{item.murabba_id || item.item_code}</span></>}</h2>
                     <button onClick={onClose} className="p-2 rounded-xl bg-muted hover:bg-rose-500 hover:text-white border border-border" aria-label="إغلاق"><X size={18} /></button>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {isNew && <>
+                        <div><label className={label}>الفرع</label>
+                            <select value={branch} onChange={e => setBranch(e.target.value)} disabled={!canPickBranch} className={field}>{branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></div>
+                        <div><label className={label}>ت (رقم المادة)</label><input value={code} onChange={e => setCode(e.target.value)} dir="ltr" placeholder="تلقائي" className={field} /></div>
+                    </>}
                     <div className="md:col-span-2"><label className={label}>اسم المادة</label><input value={name} onChange={e => setName(e.target.value)} className={field} /></div>
                     <div><label className={label}>المجموعة</label><input value={category} onChange={e => setCategory(e.target.value)} className={field} /></div>
                     <div><label className={label}>الشركة</label><input value={supplier} onChange={e => setSupplier(e.target.value)} className={field} /></div>
@@ -193,9 +230,10 @@ export function ItemEditor({ item, units: unitOptions, priceFields, onClose, onS
                 </div>
 
                 <div className="flex flex-wrap gap-2 justify-end">
+                    {!isNew && canDelete && <button onClick={remove} disabled={saving} className="ml-auto px-4 py-2.5 rounded-xl border border-rose-500/40 text-rose-400 hover:bg-rose-500/10 font-bold flex items-center gap-2"><Trash2 size={16} /> حذف المادة</button>}
                     <button onClick={onClose} className="px-4 py-2.5 rounded-xl border border-border font-bold">إلغاء</button>
                     <button onClick={save} disabled={saving} className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold disabled:opacity-60 flex items-center gap-2">
-                        {saving && <Loader2 size={16} className="animate-spin" />} حفظ
+                        {saving && <Loader2 size={16} className="animate-spin" />} {isNew ? "إضافة" : "حفظ"}
                     </button>
                 </div>
             </div>

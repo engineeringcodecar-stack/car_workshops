@@ -10,8 +10,10 @@ import { SHEETS_APPS_SCRIPT } from "@/lib/sheetsAppsScript";
 import { downloadFullBackup } from "@/lib/backup";
 import { UserRole } from "@/lib/types";
 import { showConfirm, showTypedConfirm, showError, showSuccess } from "@/lib/alerts";
-import { APP_PAGES, legacyAllowedPages, DEFAULT_NEW_EMPLOYEE_PAGES } from "@/lib/pages";
-import { DEFAULT_PRICE_FIELDS, PRICE_GROUPS } from "@/lib/inventoryPrices";
+import { legacyAllowedPages, DEFAULT_NEW_EMPLOYEE_PAGES } from "@/lib/pages";
+import { DEFAULT_PRICE_FIELDS } from "@/lib/inventoryPrices";
+import { ROLE_TEMPLATES } from "@/lib/permissions";
+import PermissionTree from "./PermissionTree";
 
 export default function SettingsPage() {
     const { t } = useLanguage();
@@ -61,6 +63,7 @@ export default function SettingsPage() {
         permission_employees: false,
         permission_inventory_prices: false,
         inventory_price_fields: [...DEFAULT_PRICE_FIELDS] as string[],
+        permissions: [...(ROLE_TEMPLATES.Receptionist.permissions)] as string[],
         max_discount_percent: "",
         allowed_pages: [...DEFAULT_NEW_EMPLOYEE_PAGES]
     });
@@ -229,6 +232,7 @@ export default function SettingsPage() {
                 permission_employees: false,
                 permission_inventory_prices: false,
         inventory_price_fields: [...DEFAULT_PRICE_FIELDS] as string[],
+        permissions: [...(ROLE_TEMPLATES.Receptionist.permissions)] as string[],
                 max_discount_percent: "",
                 allowed_pages: [...DEFAULT_NEW_EMPLOYEE_PAGES]
             });
@@ -271,6 +275,7 @@ export default function SettingsPage() {
             permission_employees: emp.permission_employees ?? false,
             permission_inventory_prices: emp.permission_inventory_prices ?? false,
             inventory_price_fields: Array.isArray(emp.inventory_price_fields) ? emp.inventory_price_fields : [],
+            permissions: Array.isArray(emp.permissions) ? emp.permissions : [],
             max_discount_percent: emp.max_discount_percent == null ? "" : String(emp.max_discount_percent),
             // Accounts saved before per-tab permissions get their old effective set prefilled.
             allowed_pages: Array.isArray(emp.allowed_pages)
@@ -306,6 +311,7 @@ export default function SettingsPage() {
                 permission_employees: false,
                 permission_inventory_prices: false,
         inventory_price_fields: [...DEFAULT_PRICE_FIELDS] as string[],
+        permissions: [...(ROLE_TEMPLATES.Receptionist.permissions)] as string[],
                 max_discount_percent: "",
                 allowed_pages: [...DEFAULT_NEW_EMPLOYEE_PAGES]
             });
@@ -777,37 +783,10 @@ export default function SettingsPage() {
                             </div>
 
                             <div className="space-y-3 border-t border-border pt-4 mt-4">
-                                <h3 className="text-sm font-bold text-cyan-400">تحديد صلاحيات التبويبات والموديولات:</h3>
-                                <p className="text-xs text-muted-foreground">حدد التبويبات التي تظهر لهذا الموظف. المالك والمدير العام يشاهدون كل التبويبات دائماً، و«المخزن الموحد» يظهر لكل الحسابات (الأسعار حسب الاختيار تحت).</p>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                                    {APP_PAGES.filter(p => p.key !== 'inventory').map(p => (
-                                        <label key={p.key} className="flex items-center gap-2 cursor-pointer bg-card/40 p-2.5 rounded-xl border border-border/50 hover:border-cyan-500/20 transition-colors">
-                                            <input type="checkbox"
-                                                checked={formData.allowed_pages.includes(p.key)}
-                                                onChange={e => setFormData({
-                                                    ...formData,
-                                                    allowed_pages: e.target.checked
-                                                        ? [...formData.allowed_pages, p.key]
-                                                        : formData.allowed_pages.filter(k => k !== p.key)
-                                                })}
-                                                className="accent-cyan-500 w-4 h-4 rounded cursor-pointer" />
-                                            <span className="text-foreground font-medium">{p.label}</span>
-                                        </label>
-                                    ))}
-                                </div>
-                                {isAdmin && <div className="bg-amber-500/5 p-3 rounded-xl border border-amber-500/20 text-xs space-y-2.5">
-                                    <span className="block text-foreground font-bold">الأسعار الظاهرة لهذا الموظف بالمخزن</span>
-                                    <div className="grid grid-cols-2 gap-2">
-                                        {PRICE_GROUPS.map(g => <label key={g.key} className="flex items-start gap-2 cursor-pointer bg-card/40 p-2.5 rounded-lg border border-border/50">
-                                            <input type="checkbox" checked={g.fields.every(f => formData.inventory_price_fields.includes(f))} onChange={e => setFormData({ ...formData, inventory_price_fields: e.target.checked ? [...new Set([...formData.inventory_price_fields, ...g.fields])] : formData.inventory_price_fields.filter(k => !(g.fields as string[]).includes(k)) })} className="accent-amber-500 w-4 h-4 rounded cursor-pointer mt-0.5" />
-                                            <span><span className="block text-foreground font-bold">{g.label}</span><span className="text-muted-foreground">{g.hint}</span></span>
-                                        </label>)}
-                                    </div>
-                                    <label className="flex items-center gap-2 cursor-pointer pt-2 border-t border-amber-500/20">
-                                        <input type="checkbox" checked={formData.permission_inventory_prices} onChange={e => setFormData({ ...formData, permission_inventory_prices: e.target.checked })} className="accent-amber-500 w-4 h-4 rounded cursor-pointer" />
-                                        <span className="text-foreground font-medium">إظهار المبالغ والإيرادات بالتقارير (تقارير المبيعات وسجل الفني والرقابة)</span>
-                                    </label>
-                                </div>}
+                                <h3 className="text-sm font-bold text-cyan-400">الصلاحيات:</h3>
+                                <p className="text-xs text-muted-foreground">علّم التبويب حتى يظهر للموظف، وتحته الصلاحيات داخل التبويب. المالك والمدير العام عندهم كل شي دائماً.</p>
+                                <PermissionTree pages={formData.allowed_pages} permissions={formData.permissions} role={formData.role} canEditActions={isAdmin}
+                                    onChange={(allowed_pages, permissions) => setFormData({ ...formData, allowed_pages, permissions })} />
                                 {isAdmin && <label className="flex flex-wrap items-center gap-2 bg-rose-500/5 p-3 rounded-xl border border-rose-500/20 text-xs">
                                     <span className="text-foreground font-medium">أعلى نسبة خصم مسموحة لهذا الحساب (%)</span>
                                     <input type="text" inputMode="decimal" dir="ltr" value={formData.max_discount_percent} onChange={e => setFormData({ ...formData, max_discount_percent: e.target.value.replace(/[^\d.]/g, "") })} placeholder="بدون حد" className="input-field w-28 text-center text-sm" />
@@ -852,6 +831,7 @@ export default function SettingsPage() {
                                     permission_employees: false,
                                     permission_inventory_prices: false,
         inventory_price_fields: [...DEFAULT_PRICE_FIELDS] as string[],
+        permissions: [...(ROLE_TEMPLATES.Receptionist.permissions)] as string[],
                                     max_discount_percent: "",
                                     allowed_pages: [...DEFAULT_NEW_EMPLOYEE_PAGES]
                                 });
@@ -915,37 +895,10 @@ export default function SettingsPage() {
                             </div>
 
                             <div className="space-y-3 border-t border-border pt-4 mt-4">
-                                <h3 className="text-sm font-bold text-cyan-400">تحديد صلاحيات التبويبات والموديولات:</h3>
-                                <p className="text-xs text-muted-foreground">حدد التبويبات التي تظهر لهذا الموظف. المالك والمدير العام يشاهدون كل التبويبات دائماً، و«المخزن الموحد» يظهر لكل الحسابات (الأسعار حسب الاختيار تحت).</p>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                                    {APP_PAGES.filter(p => p.key !== 'inventory').map(p => (
-                                        <label key={p.key} className="flex items-center gap-2 cursor-pointer bg-card/40 p-2.5 rounded-xl border border-border/50 hover:border-cyan-500/20 transition-colors">
-                                            <input type="checkbox"
-                                                checked={formData.allowed_pages.includes(p.key)}
-                                                onChange={e => setFormData({
-                                                    ...formData,
-                                                    allowed_pages: e.target.checked
-                                                        ? [...formData.allowed_pages, p.key]
-                                                        : formData.allowed_pages.filter(k => k !== p.key)
-                                                })}
-                                                className="accent-cyan-500 w-4 h-4 rounded cursor-pointer" />
-                                            <span className="text-foreground font-medium">{p.label}</span>
-                                        </label>
-                                    ))}
-                                </div>
-                                {isAdmin && <div className="bg-amber-500/5 p-3 rounded-xl border border-amber-500/20 text-xs space-y-2.5">
-                                    <span className="block text-foreground font-bold">الأسعار الظاهرة لهذا الموظف بالمخزن</span>
-                                    <div className="grid grid-cols-2 gap-2">
-                                        {PRICE_GROUPS.map(g => <label key={g.key} className="flex items-start gap-2 cursor-pointer bg-card/40 p-2.5 rounded-lg border border-border/50">
-                                            <input type="checkbox" checked={g.fields.every(f => formData.inventory_price_fields.includes(f))} onChange={e => setFormData({ ...formData, inventory_price_fields: e.target.checked ? [...new Set([...formData.inventory_price_fields, ...g.fields])] : formData.inventory_price_fields.filter(k => !(g.fields as string[]).includes(k)) })} className="accent-amber-500 w-4 h-4 rounded cursor-pointer mt-0.5" />
-                                            <span><span className="block text-foreground font-bold">{g.label}</span><span className="text-muted-foreground">{g.hint}</span></span>
-                                        </label>)}
-                                    </div>
-                                    <label className="flex items-center gap-2 cursor-pointer pt-2 border-t border-amber-500/20">
-                                        <input type="checkbox" checked={formData.permission_inventory_prices} onChange={e => setFormData({ ...formData, permission_inventory_prices: e.target.checked })} className="accent-amber-500 w-4 h-4 rounded cursor-pointer" />
-                                        <span className="text-foreground font-medium">إظهار المبالغ والإيرادات بالتقارير (تقارير المبيعات وسجل الفني والرقابة)</span>
-                                    </label>
-                                </div>}
+                                <h3 className="text-sm font-bold text-cyan-400">الصلاحيات:</h3>
+                                <p className="text-xs text-muted-foreground">علّم التبويب حتى يظهر للموظف، وتحته الصلاحيات داخل التبويب. المالك والمدير العام عندهم كل شي دائماً.</p>
+                                <PermissionTree pages={formData.allowed_pages} permissions={formData.permissions} role={formData.role} canEditActions={isAdmin}
+                                    onChange={(allowed_pages, permissions) => setFormData({ ...formData, allowed_pages, permissions })} />
                                 {isAdmin && <label className="flex flex-wrap items-center gap-2 bg-rose-500/5 p-3 rounded-xl border border-rose-500/20 text-xs">
                                     <span className="text-foreground font-medium">أعلى نسبة خصم مسموحة لهذا الحساب (%)</span>
                                     <input type="text" inputMode="decimal" dir="ltr" value={formData.max_discount_percent} onChange={e => setFormData({ ...formData, max_discount_percent: e.target.value.replace(/[^\d.]/g, "") })} placeholder="بدون حد" className="input-field w-28 text-center text-sm" />
@@ -973,6 +926,7 @@ export default function SettingsPage() {
                                     permission_employees: false,
                                     permission_inventory_prices: false,
         inventory_price_fields: [...DEFAULT_PRICE_FIELDS] as string[],
+        permissions: [...(ROLE_TEMPLATES.Receptionist.permissions)] as string[],
                                     max_discount_percent: "",
                                     allowed_pages: [...DEFAULT_NEW_EMPLOYEE_PAGES]
                                 });

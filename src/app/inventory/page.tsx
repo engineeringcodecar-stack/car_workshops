@@ -4,7 +4,7 @@ import { useBranchFilter } from "@/lib/useBranchFilter";
 import { type ChangeEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 import { issueLabel, parseInventorySheet, type ImportIssue, type ImportMode, type ParsedRow } from "@/lib/inventoryImport";
-import { Download, FileUp, Loader2, Package, Pencil, RefreshCw, Search, ShieldAlert, Upload } from "lucide-react";
+import { Download, FileUp, Loader2, Package, Pencil, Plus, RefreshCw, Search, ShieldAlert, Upload } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
@@ -16,6 +16,8 @@ import {
 import { StatTile } from "@/components/shared/StatTile";
 import { ItemEditor } from "./ItemEditor";
 import { ALL_PRICE_FIELDS, type InventoryPriceField } from "@/lib/inventoryPrices";
+import { priceColumnsFor } from "@/lib/permissions";
+import { useCan } from "@/lib/useCan";
 
 type Branch = { id: string; name: string };
 type InventoryRow = {
@@ -157,16 +159,23 @@ const defaultVisibleColumnKeys = (prices: Set<string>) => INVENTORY_COLUMNS
 const BASE_FIELDS = "id,branch_id,item_code,murabba_id,name,category,quantity,min_quantity,base_unit,unit1,unit2,unit3,unit1_to_unit2,unit2_to_unit3,supplier,store,location,notes,created_at";
 
 export default function InventoryPage() {
-    const { employeeRole, employeeBranchId, employeeId, inventoryPriceFields, loading: authLoading } = useAuth();
+    const { employeeRole, employeeBranchId, employeeId, permissions, allowedPages, loading: authLoading } = useAuth();
+    const can = useCan();
     const isAdmin = employeeRole === "Owner" || employeeRole === "Admin";
     // Each price is allowed on its own (الإعدادات → أسعار المخزن); Owner/Admin see all.
-    const priceKey = isAdmin ? "all" : [...inventoryPriceFields].sort().join(",");
+    // Prices, editing, adding, deleting, importing and other branches each follow a permission
+    // (الإعدادات → الصلاحيات → المخزن); the database checks the same keys.
+    const priceKey = isAdmin ? "all" : priceColumnsFor(permissions).sort().join(",");
     const priceFields = useMemo(() => new Set<string>(priceKey === "all" ? ALL_PRICE_FIELDS : priceKey.split(",").filter(Boolean)), [priceKey]);
     const canSee = useCallback((field: InventoryPriceField) => priceFields.has(field), [priceFields]);
     // Abbas: the stock shows for every account (its own branch; Owner/Admin every branch). Technicians keep their own pages.
-    const isAuthorized = !!employeeRole && employeeRole !== "Technician";
+    const isAuthorized = isAdmin || (!!employeeRole && employeeRole !== "Technician" && (Array.isArray(allowedPages) ? allowedPages.includes("inventory") : true));
+    const allBranches = can("inventory.all_branches");
+    const canAdd = can("inventory.add"), canDelete = can("inventory.delete");
+    const canImport = can("inventory.import") && can("inventory.price_sell") && can("inventory.price_purchase");
+    const [adding, setAdding] = useState(false);
     // Abbas: the material itself is edited (name, details, packaging). Checked again in update_inventory_item.
-    const canEdit = isAdmin || employeeRole === "BranchManager";
+    const canEdit = can("inventory.edit");
     const [editing, setEditing] = useState<InventoryRow | null>(null);
     const [branches, setBranches] = useState<Branch[]>([]);
     const [items, setItems] = useState<InventoryRow[]>([]);
@@ -225,8 +234,8 @@ export default function InventoryPage() {
                 let query = supabase.from("inventory")
                     .select(fields)
                     .order("name").range(from, from + pageSize - 1);
-                const branchFilter = isAdmin ? selectedBranch : employeeBranchId;
-                if (!isAdmin && !branchFilter) break; // an account with no branch sees no stock
+                const branchFilter = allBranches ? selectedBranch : employeeBranchId;
+                if (!allBranches && !branchFilter) break; // an account with no branch sees no stock
                 if (branchFilter) query = query.eq("branch_id", branchFilter);
                 const { data, error } = await query;
                 if (error) throw error;
@@ -244,7 +253,7 @@ export default function InventoryPage() {
         } finally {
             setLoading(false);
         }
-    }, [selectedBranch, priceFields, isAdmin, employeeBranchId]);
+    }, [selectedBranch, priceFields, allBranches, employeeBranchId]);
 
     useEffect(() => {
         if (!isAuthorized) return;
@@ -402,12 +411,15 @@ export default function InventoryPage() {
                 </div>
                 <div className="flex flex-wrap gap-2">
                     <button onClick={() => setActiveTab("list")} className={`px-4 py-2 rounded-xl border font-bold ${activeTab === "list" ? "bg-rose-600 text-white border-rose-500" : "bg-card border-border"}`}>المواد</button>
-                    {isAdmin && <button onClick={() => setActiveTab("import")} className={`px-4 py-2 rounded-xl border font-bold ${activeTab === "import" ? "bg-rose-600 text-white border-rose-500" : "bg-card border-border"}`}><FileUp size={16} className="inline ml-2" />استيراد وتحديث</button>}
+                    {canAdd && <button onClick={() => setAdding(true)} className="px-4 py-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-emerald-400 font-bold flex items-center gap-1.5"><Plus size={16} /> إضافة مادة</button>}
+                    {canImport && <button onClick={() => setActiveTab("import")} className={`px-4 py-2 rounded-xl border font-bold ${activeTab === "import" ? "bg-rose-600 text-white border-rose-500" : "bg-card border-border"}`}><FileUp size={16} className="inline ml-2" />استيراد وتحديث</button>}
                 </div>
             </div>
 
-            {activeTab === "list" ? <>
-                {editing && <ItemEditor item={editing} units={unitOptions} priceFields={priceFields} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); fetchInventory(); }} />}
+            {activeTab === "list" || !canImport ? <>
+                {(editing || adding) && <ItemEditor item={adding ? null : editing} units={unitOptions} priceFields={priceFields} branches={branches}
+                    branchId={(allBranches && selectedBranch) || employeeBranchId || ""} canPickBranch={allBranches} canDelete={canDelete}
+                    onClose={() => { setEditing(null); setAdding(false); }} onSaved={() => { setEditing(null); setAdding(false); fetchInventory(); }} />}
                 {!loading && counts.materials > 0 && counts.withStock === 0 && (
                     <div className="rounded-2xl border border-blue-500/30 bg-blue-500/10 p-4 text-sm text-blue-200">
                         كل المواد رصيدها صفر: الأرصدة لم تُدخل بعد. تُدخل مرة واحدة عند الجرد (ساعة الصفر) من «استيراد وتحديث ← تحديث الكميات»، وبعدها يظهر النافد والمنخفض الحقيقي.
@@ -425,7 +437,7 @@ export default function InventoryPage() {
                 </div>
                 <div className="glass-card rounded-2xl p-4 grid grid-cols-2 md:flex md:flex-row gap-3 relative z-20">
                     <div className="relative flex-1 col-span-2"><Search size={17} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground" /><input value={search} onChange={e => setSearch(e.target.value)} className="input-field w-full pr-10" placeholder="بحث بالاسم أو رقم المادة أو الشركة..." /></div>
-                    {isAdmin && <select value={selectedBranch} onChange={e => setSelectedBranch(e.target.value)} className="input-field col-span-2 md:w-56"><option value="">كل الفروع</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select>}
+                    {allBranches && <select value={selectedBranch} onChange={e => setSelectedBranch(e.target.value)} className="input-field col-span-2 md:w-56"><option value="">كل الفروع</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select>}
                     <button onClick={() => setOnlyLow(v => !v)} className={`px-4 py-2 rounded-xl border font-bold ${onlyLow ? "border-amber-500/40 bg-amber-500/10 text-amber-300" : "border-border"}`}>المنخفض والنافد</button>
                     <button onClick={fetchInventory} className="p-2.5 rounded-xl border border-border flex items-center justify-center gap-2 font-bold" title="تحديث القائمة"><RefreshCw size={18} /><span className="md:hidden">تحديث</span></button>
                     <div className="relative">
@@ -473,7 +485,7 @@ export default function InventoryPage() {
                 <div className="glass-card rounded-2xl p-5 space-y-4">
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                         <label className="space-y-2"><span className="text-sm font-bold">نوع العملية</span><select value={mode} onChange={e => { setMode(e.target.value as ImportMode); setPreview(null); }} className="input-field w-full">{Object.entries(MODE_LABEL).map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-                        <label className="space-y-2"><span className="text-sm font-bold">فرع الاستيراد الافتراضي</span><select value={importBranch} onChange={e => { setImportBranch(e.target.value); setPreview(null); }} className="input-field w-full"><option value="">اختر الفرع إذا لم يكن في الملف</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>
+                        <label className="space-y-2"><span className="text-sm font-bold">فرع الاستيراد الافتراضي</span><select value={importBranch} onChange={e => { setImportBranch(e.target.value); setPreview(null); }} className="input-field w-full"><option value="">اختر الفرع إذا لم يكن في الملف</option>{branches.filter(b => allBranches || b.id === employeeBranchId).map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>
                         <label className="space-y-2"><span className="text-sm font-bold">ملف Excel</span><input type="file" accept=".xlsx,.xls" onChange={chooseFile} className="block w-full text-sm file:ml-3 file:rounded-lg file:border-0 file:bg-rose-600 file:px-3 file:py-2 file:text-white" /></label>
                     </div>
                     {workbook && <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

@@ -23,6 +23,8 @@ interface AuthContextType {
     permissionInventoryPrices: boolean | null;
     /** Inventory price columns this account may see (Owner/Admin see all regardless). */
     inventoryPriceFields: string[];
+    /** Action permissions (src/lib/permissions.ts); Owner/Admin hold every one regardless. */
+    permissions: string[];
     /** Per-tab permissions (sidebar keys). null = not configured → legacy flags apply. */
     allowedPages: string[] | null;
     loading: boolean;
@@ -68,6 +70,7 @@ const AuthContext = createContext<AuthContextType>({
     permissionEmployees: null,
     permissionInventoryPrices: null,
     inventoryPriceFields: [],
+    permissions: [],
     allowedPages: null,
     loading: true,
     signOut: async () => {},
@@ -89,6 +92,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const [permissionEmployees, setPermissionEmployees] = useState<boolean | null>(null);
     const [permissionInventoryPrices, setPermissionInventoryPrices] = useState<boolean | null>(null);
     const [inventoryPriceFields, setInventoryPriceFields] = useState<string[]>([]);
+    const [permissions, setPermissions] = useState<string[]>([]);
     const [allowedPages, setAllowedPages] = useState<string[] | null>(null);
     const [loading, setLoading] = useState(true);
     const [timedOut, setTimedOut] = useState(false);
@@ -192,12 +196,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             // Keep sign-in functional before the inventory permission migration is applied.
             // A missing column safely means that no price access has been granted.
             // Read in the background: the app does not wait for it to open.
-            Promise.resolve((supabase as any).from("employees").select("permission_inventory_prices,inventory_price_fields").eq("id", data[0].id).maybeSingle())
-                .then(({ data: pricePermission }: { data: { permission_inventory_prices?: boolean; inventory_price_fields?: string[] | null } | null }) => {
+            Promise.resolve((supabase as any).from("employees").select("permission_inventory_prices,inventory_price_fields,permissions").eq("id", data[0].id).maybeSingle())
+                .then(({ data: pricePermission }: { data: { permission_inventory_prices?: boolean; inventory_price_fields?: string[] | null; permissions?: string[] | null } | null }) => {
                     setPermissionInventoryPrices(!!pricePermission?.permission_inventory_prices);
                     setInventoryPriceFields(Array.isArray(pricePermission?.inventory_price_fields) ? pricePermission!.inventory_price_fields! : []);
+                    setPermissions(Array.isArray(pricePermission?.permissions) ? pricePermission!.permissions! : []);
                 })
-                .catch(() => { setPermissionInventoryPrices(false); setInventoryPriceFields([]); });
+                .catch(() => { setPermissionInventoryPrices(false); setInventoryPriceFields([]); setPermissions([]); });
             const rawPages = (data[0] as any).allowed_pages;
             setAllowedPages(Array.isArray(rawPages) ? rawPages.filter((k: any) => typeof k === "string") : null);
 
@@ -324,6 +329,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                     setPermissionEmployees(null);
                     setPermissionInventoryPrices(null);
                     setInventoryPriceFields([]);
+                    setPermissions([]);
                     setAllowedPages(null);
                     branchKeyRef.current = null;
                     setLoading(false);
@@ -476,7 +482,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     return (
         <AuthContext.Provider value={{
-            user, session, employeeRole, employeeName, employeeBranchId, employeeId, permissionInventoryPrices, inventoryPriceFields,
+            user, session, employeeRole, employeeName, employeeBranchId, employeeId, permissionInventoryPrices, inventoryPriceFields, permissions,
             permissionDashboard, permissionReception, permissionWorkOrders,
             permissionCustomers, permissionReports, permissionEmployees,
             allowedPages,
