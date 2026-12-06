@@ -14,6 +14,7 @@ import { formatInventoryStock, isServiceItem, priceForPackage, stockUnitsPerPack
 import { fetchAllPaged } from "@/lib/paged";
 import ContractBanner from "@/components/ContractBanner";
 import { ShoppingCart, ArrowRight, Plus, Minus, Trash2, Printer, Loader2, CheckCircle2, Search, Receipt, AlertTriangle } from "lucide-react";
+import { matchesWords, searchWords } from "@/lib/textMatch";
 
 // freeReason: why a line goes out at 0 (هدية / ضمان); a 0 line without one is not saved, and it is logged in الرقابة.
 type Product = { name: string; qty: string; price: string; inventory_id?: string; packageUnit?: string; freeReason?: string };
@@ -200,8 +201,9 @@ export default function SaleForm({
 
     // Items matching what was typed (name or code), in stock first; ones at 0 or below are sold too (balance goes negative).
     const stockMatches = (text: string) => {
-        const s = text.trim().toLowerCase();
-        const hit = inventoryProducts.filter(item => !isServiceItem(item) && (!s || item.name.toLowerCase().includes(s) || String(item.item_code || "").toLowerCase().includes(s)));
+        // Every word anywhere in the name or code, in any order («لكوي رصاصي»), one Arabic spelling.
+        const words = searchWords(text);
+        const hit = inventoryProducts.filter(item => !isServiceItem(item) && matchesWords(words, item.name, item.item_code, (item as { murabba_id?: string | null }).murabba_id));
         return [...hit.filter(item => Number(item.quantity) > 0), ...hit.filter(item => !(Number(item.quantity) > 0))].slice(0, 8);
     };
     const hits = stockMatches(search);

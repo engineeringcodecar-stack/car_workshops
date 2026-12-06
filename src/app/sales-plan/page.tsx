@@ -10,6 +10,7 @@ import { useAuth } from "@/lib/AuthProvider";
 import { useCan } from "@/lib/useCan";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
 import GeneralTasks from "./GeneralTasks";
+import { matchesWords, searchWords } from "@/lib/textMatch";
 
 type Plan = { id: string; branch_id: string; month: string; target_amount: number | null; notes: string | null };
 type Item = { id: string; kind: "service" | "product"; service_key: string | null; inventory_id: string | null; label: string; unit: string; target_qty: number };
@@ -137,7 +138,7 @@ export default function SalesPlanPage() {
         ...items.map(i => ({ id: i.id, label: i.label, unit: i.unit, target: Number(i.target_qty), removable: i })),
     ];
     const share = staff.length ? 1 / staff.length : 1;
-    const stockMatches = stockSearch.trim() ? stock.filter(s => s.name.includes(stockSearch.trim())).slice(0, 30) : stock.slice(0, 30);
+    const stockMatches = stockSearch.trim() ? stock.filter(s => matchesWords(searchWords(stockSearch), s.name)).slice(0, 30) : stock.slice(0, 30);
     const branchName = branches.find(b => b.id === branchId)?.name || "";
     const showAmount = history.some(h => h.amount != null);
     // .input-field sets width:100% outside Tailwind's layers, so a field is sized by the box around it.

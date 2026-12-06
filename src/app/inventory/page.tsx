@@ -18,6 +18,7 @@ import { ItemEditor } from "./ItemEditor";
 import { ALL_PRICE_FIELDS, type InventoryPriceField } from "@/lib/inventoryPrices";
 import { priceColumnsFor } from "@/lib/permissions";
 import { useCan } from "@/lib/useCan";
+import { matchesWords, searchWords } from "@/lib/textMatch";
 
 type Branch = { id: string; name: string };
 type InventoryRow = {
@@ -267,14 +268,14 @@ export default function InventoryPage() {
         if (isAuthorized) fetchInventory();
     }, [isAuthorized, fetchInventory]);
 
+    const words = useMemo(() => searchWords(search), [search]);
     const filteredItems = useMemo(() => items.filter(item => {
-        const q = search.trim().toLowerCase();
-        const matches = !q || [item.name, item.item_code, item.murabba_id, item.category, item.supplier, item.store, item.branches?.name]
-            .some(value => String(value || "").toLowerCase().includes(q));
+        // Every word anywhere in the item, in any order («لكوي رصاصي»), one Arabic spelling.
+        const matches = matchesWords(words, item.name, item.item_code, item.murabba_id, item.category, item.supplier, item.store, item.branches?.name);
         const state = stockState(item);
         const kindOk = kind === "all" || (kind === "services" ? state === "service" : state !== "service");
         return matches && kindOk && (!onlyLow || state === "low" || state === "out");
-    }), [items, search, onlyLow, kind]);
+    }), [items, words, onlyLow, kind]);
     const counts = useMemo(() => {
         const c = { materials: 0, services: 0, low: 0, out: 0, withStock: 0 };
         items.forEach(i => { const st = stockState(i); if (st === "service") c.services++; else { c.materials++; if (st === "low") c.low++; if (st === "out") c.out++; else c.withStock++; } });

@@ -25,6 +25,7 @@ import { syncOrderToGoogleSheets } from "@/lib/googleSheetsSync";
 import { useContracts } from "@/lib/contracts";
 import ContractBanner from "@/components/ContractBanner";
 import { hiddenMainServices, serviceInUse, usesMaterialForm, branchFormKind, matchSavedCar, defaultSavedCar, type SavedCar } from "@/lib/reception";
+import { matchesWords, searchWords } from "@/lib/textMatch";
 
 type Step = 1 | 2 | 3;
 
@@ -531,9 +532,8 @@ export default function StandardReception({
             return normalized.slice(0, 10);
         }
 
-        return normalized.filter(item => {
-            return item.name.toLowerCase().includes(query) || item.serial.toLowerCase().includes(query);
-        }).slice(0, 30);
+        const words = searchWords(query); // every word anywhere, any order, one Arabic spelling
+        return normalized.filter(item => matchesWords(words, item.name, item.serial)).slice(0, 30);
     };
 
     // ---------- Additional Fields ----------

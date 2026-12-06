@@ -16,6 +16,7 @@ import { supabase } from "@/lib/supabase";
 import { fetchBranchStock } from "./serviceStock";
 import PartsRequestModal, { type RequestDraft } from "@/components/PartsRequestModal";
 import { Package, Plus, Trash2, PackageSearch } from "lucide-react";
+import { matchesWords, searchWords } from "@/lib/textMatch";
 
 export type StockLine = {
     id: string; kind: "stock"; label: string; status: string; qty: string; price: string; notes?: string;
@@ -108,9 +109,9 @@ export default function StockMaterials({ branchId, lines, onChange, request, rep
     const usable = (item: Item) => baseAvailable(item) > 0;
     // Every item that matches, the ones in stock first.
     const matches = useMemo(() => {
-        const s = search.trim().toLowerCase();
+        const words = searchWords(search); // every word anywhere, any order, one Arabic spelling
         const has = (i: Item) => (Number(i.quantity) || 0) + (held.get(i.id) || 0) > 0;
-        const hit = [...byId.values()].filter(i => !s || i.name.toLowerCase().includes(s) || String(i.murabba_id || i.item_code || "").toLowerCase().includes(s));
+        const hit = [...byId.values()].filter(i => matchesWords(words, i.name, i.murabba_id, i.item_code));
         return [...hit.filter(has), ...hit.filter(i => !has(i))].slice(0, 60);
     }, [byId, search, held]);
     // The branch has items but no balances yet (zero hour): say so above the list.

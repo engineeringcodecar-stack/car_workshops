@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { fetchAllPaged } from "@/lib/paged";
 import { formatInventoryStock, getBaseUnit, isServiceItem, packagingOptions, type InventoryPackaging } from "@/lib/inventory";
+import { matchesWords, searchWords } from "@/lib/textMatch";
 
 export type StockItem = InventoryPackaging & { id: string; name: string; item_code: string | null; murabba_id: string | null; category?: string | null };
 export type StockLink = { inventory_id: string; name: string; packageUnit: string };
@@ -44,9 +45,9 @@ const inStock = (i: StockItem) => Number(i.quantity || 0) > 0;
 /** Branch items matching what was typed (name or code), in-stock ones first. Out-of-stock ones are
  *  listed too, marked «نافد», and can be picked: the balance then reads negative (20261215). */
 export function stockHits(items: StockItem[], text: string, limit = 6): StockItem[] {
-    const s = text.trim().toLowerCase();
+    const words = searchWords(text); // every word anywhere, any order, one Arabic spelling
     // Labour and services are not materials (byId still holds them, so an old link keeps its name).
-    const hit = items.filter(i => !isServiceItem(i) && (!s || i.name.toLowerCase().includes(s) || String(i.murabba_id || i.item_code || "").toLowerCase().includes(s)));
+    const hit = items.filter(i => !isServiceItem(i) && matchesWords(words, i.name, i.murabba_id, i.item_code));
     return [...hit.filter(inStock), ...hit.filter(i => !inStock(i))].slice(0, limit);
 }
 
