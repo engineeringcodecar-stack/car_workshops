@@ -7,6 +7,7 @@ import { Loader2, Plus, Target, Trash2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { fetchAllPaged } from "@/lib/paged";
 import { useAuth } from "@/lib/AuthProvider";
+import { useCan } from "@/lib/useCan";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
 
 type Plan = { id: string; branch_id: string; month: string; target_amount: number | null; notes: string | null };
@@ -26,6 +27,7 @@ const thisMonth = () => { const d = new Date(); return `${d.getFullYear()}-${Str
 export default function SalesPlanPage() {
     const { employeeRole, employeeBranchId, loading: authLoading } = useAuth();
     const isAdmin = employeeRole === "Owner" || employeeRole === "Admin";
+    const can = useCan();
     const canView = isAdmin || employeeRole === "Supervisor" || employeeRole === "BranchManager";
     const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
     const [branchId, setBranchId] = useState("");
@@ -41,7 +43,8 @@ export default function SalesPlanPage() {
     const [form, setForm] = useState({ kind: "service" as "service" | "product", service_key: "engineOil", inventory_id: "", target_qty: "", unit: "سيارة" });
     const [stockSearch, setStockSearch] = useState("");
     // Owner/Admin edit every branch's plan; a branch manager edits their own branch's plan.
-    const canEdit = isAdmin || (employeeRole === "BranchManager" && !!employeeBranchId && branchId === employeeBranchId);
+    // Own branch only, by permission (الصلاحيات ← خطة المبيعات); the database checks the same.
+    const canEdit = isAdmin || (can("sales_plan.edit") && !!employeeBranchId && branchId === employeeBranchId);
 
     useEffect(() => {
         if (authLoading || !canView) return;

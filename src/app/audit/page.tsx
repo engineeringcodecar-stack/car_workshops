@@ -4,6 +4,7 @@ import { useBranchFilter } from "@/lib/useBranchFilter";
 import { useEffect, useState, useMemo, useRef } from "react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
+import { useCan } from "@/lib/useCan";
 import { discountProblem, useDiscountCap } from "@/lib/discount";
 import { invoiceLines } from "@/lib/invoiceLines";
 import { showSuccess, showError, showConfirm } from "@/lib/alerts";
@@ -54,6 +55,7 @@ const getLocalDateString = (date = new Date()) => {
 
 export default function AuditPage() {
     const { employeeBranchId, employeeRole, loading: authLoading } = useAuth();
+    const can = useCan();
     const discountCap = useDiscountCap();
     const [selectedDate, setSelectedDate] = useState(getLocalDateString());
     const [pendingOrders, setPendingOrders] = useState<Order[]>([]);
@@ -605,7 +607,7 @@ export default function AuditPage() {
                                     <button onClick={() => setExpanded(open ? null : o.id)} className="px-3 py-2 rounded-xl bg-muted hover:bg-muted/70 text-sm font-bold flex items-center gap-1 border border-border">
                                         <Receipt size={15} /> تفاصيل الفاتورة {open ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
                                     </button>
-                                    {isAuditExcluded(o) ? (
+                                    {!can('audit.exclude') ? null : isAuditExcluded(o) ? (
                                         <button onClick={() => restoreToAudit(o)} disabled={savingId === o.id} title="استرجاع إلى المحاسبة" className="px-3 py-2 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500 hover:text-white transition-all disabled:opacity-60 text-sm font-bold flex items-center gap-1">
                                             <RotateCcw size={14} /> استرجاع
                                         </button>
@@ -681,9 +683,11 @@ export default function AuditPage() {
                                                         <span className="text-muted-foreground">الصافي بعد الخصم</span>
                                                         <span className={`font-bold ${net < 0 ? 'text-rose-400' : 'text-foreground'}`}>{discountError ? '—' : `${net.toLocaleString('en-US')} د.ع`}</span>
                                                     </div>
+                                                    {can('audit.close') ? (
                                                     <button disabled={savingId === o.id || !!discountError} onClick={() => closeAccounting(o)} className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center justify-center gap-2 disabled:opacity-60">
                                                         {savingId === o.id ? <Loader2 className="animate-spin" size={16} /> : <CheckCircle2 size={16} />} إغلاق ومحاسبة الفاتورة
                                                     </button>
+                                                    ) : <p className="text-xs text-muted-foreground text-center">إغلاق الفاتورة يحتاج صلاحية «يغلق ويحاسب الفاتورة».</p>}
                                                 </>
                                             )}
                                         </div>

@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { fetchAllPaged } from "@/lib/paged";
 import { useAuth } from "@/lib/AuthProvider";
+import { useCan } from "@/lib/useCan";
 import { showError, showSuccess } from "@/lib/alerts";
 import PartsRequestModal from "@/components/PartsRequestModal";
 import { StatusChip, PriorityBadge, StepBar } from "@/components/PartsRequestBits";
@@ -29,8 +30,8 @@ const fmtTime = (iso: string) => new Date(iso).toLocaleString("ar-IQ-u-nu-latn",
 const requestsTable = () => (supabase as any).from("parts_requests");
 
 export default function PartsRequestsPage() {
-    const { employeeRole, employeeBranchId, loading: authLoading } = useAuth();
-    const isManager = employeeRole === "Owner" || employeeRole === "Admin" || employeeRole === "BranchManager" || employeeRole === "Supervisor";
+    const { employeeBranchId, loading: authLoading } = useAuth();
+    const can = useCan();
 
     const [branches, setBranches] = useState<Branch[] | null>(null);
     useEffect(() => {
@@ -270,7 +271,7 @@ export default function PartsRequestsPage() {
         </div>
             {adding && addBranch && <PartsRequestModal branchId={addBranch} onClose={() => setAdding(false)} onSaved={reload} />}
             {notifyFor && <NotifyModal r={notifyFor} onClose={() => setNotifyFor(null)} onSaved={reload} />}
-            {editing && <EditModal r={editing} a={avail(editing)} order={editing.source_report_id ? orders[editing.source_report_id] ?? null : null} canArchive={isManager} onClose={() => setEditing(null)} onSaved={reload} />}
+            {editing && <EditModal r={editing} a={avail(editing)} order={editing.source_report_id ? orders[editing.source_report_id] ?? null : null} canArchive={can("parts.archive")} canCancel={can("parts.cancel")} onClose={() => setEditing(null)} onSaved={reload} />}
             {summaryOpen && <SummaryModal rows={open.filter(r => !branchFilter || r.branch_id === branchFilter)} stock={stock} branchNames={(branchFilter ? [branchFilter] : scope).map(branchName)} onClose={() => setSummaryOpen(false)} />}
         </>
     );
@@ -328,7 +329,7 @@ function NotifyModal({ r, onClose, onSaved }: { r: PartsRequest; onClose: () => 
     );
 }
 
-function EditModal({ r, a, order, canArchive, onClose, onSaved }: { r: PartsRequest; a: Availability; order: number | null; canArchive: boolean; onClose: () => void; onSaved: () => void }) {
+function EditModal({ r, a, order, canArchive, canCancel, onClose, onSaved }: { r: PartsRequest; a: Availability; order: number | null; canArchive: boolean; canCancel: boolean; onClose: () => void; onSaved: () => void }) {
     const [priority, setPriority] = useState<Priority>((PRIORITIES as readonly string[]).includes(r.priority) ? r.priority : "متوسط");
     const [status, setStatus] = useState<RequestStatus>(r.status);
     const [qty, setQty] = useState(String(r.quantity));
@@ -373,7 +374,7 @@ function EditModal({ r, a, order, canArchive, onClose, onSaved }: { r: PartsRequ
             <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                     <label className="text-sm font-medium text-muted-foreground">الحالة</label>
-                    <select value={status} onChange={e => setStatus(e.target.value as RequestStatus)} className="input-field">{STATUSES.map(s => <option key={s}>{s}</option>)}</select>
+                    <select value={status} onChange={e => setStatus(e.target.value as RequestStatus)} className="input-field">{STATUSES.filter(s => canCancel || s !== "ملغى" || r.status === "ملغى").map(s => <option key={s}>{s}</option>)}</select>
                 </div>
                 <div className="space-y-1.5">
                     <label className="text-sm font-medium text-muted-foreground">الأولوية</label>
@@ -395,7 +396,7 @@ function EditModal({ r, a, order, canArchive, onClose, onSaved }: { r: PartsRequ
                 {isOpenStatus(r.status) && r.status !== "مؤجل" && (
                     <button onClick={() => write({ status: "مؤجل" }, "تم تأجيل الطلب")} disabled={saving} className="flex-1 py-2.5 rounded-xl border border-border bg-card hover:border-zinc-400/60 font-bold flex items-center justify-center gap-2 text-sm"><CirclePause size={16} /> تأجيل</button>
                 )}
-                {r.status !== "ملغى" && r.status !== "مكتمل" && (
+                {canCancel && r.status !== "ملغى" && r.status !== "مكتمل" && (
                     <button onClick={() => write({ status: "ملغى" }, "تم إلغاء الطلب")} disabled={saving} className="flex-1 py-2.5 rounded-xl border border-border bg-card hover:border-rose-500/60 hover:text-rose-400 font-bold flex items-center justify-center gap-2 text-sm"><Ban size={16} /> إلغاء الطلب</button>
                 )}
                 {canArchive && (
