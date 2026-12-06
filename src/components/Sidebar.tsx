@@ -145,6 +145,8 @@ export function Sidebar() {
         {
             title: "الرئيسية",
             items: [
+                // First, as Abbas asked: what the employee has to do today.
+                { href: "/my/tasks", label: "مهامي", icon: <ListTodo size={20} /> },
                 { href: "/dashboard", label: "لوحة التحكم", icon: <LayoutDashboard size={20} /> },
                 // المساعد الذكي مخفي مؤقتاً من القائمة (الكود جاهز — يُعاد تفعيله بإزالة التعليق).
                 // { href: "/assistant", label: "المساعد الذكي", icon: <Sparkles size={20} />, roles: ["Owner", "Admin"] },
@@ -196,7 +198,6 @@ export function Sidebar() {
             // Every employee's own page, opened from the session (see src/app/my).
             title: "حسابي",
             items: [
-                { href: "/my/tasks", label: "مهامي", icon: <ListTodo size={20} /> },
                 { href: "/my/profile", label: "حسابي الشخصي", icon: <UserRound size={20} /> },
             ]
         },

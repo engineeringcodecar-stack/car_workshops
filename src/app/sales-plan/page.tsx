@@ -9,6 +9,7 @@ import { fetchAllPaged } from "@/lib/paged";
 import { useAuth } from "@/lib/AuthProvider";
 import { useCan } from "@/lib/useCan";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
+import GeneralTasks from "./GeneralTasks";
 
 type Plan = { id: string; branch_id: string; month: string; target_amount: number | null; notes: string | null };
 type Item = { id: string; kind: "service" | "product"; service_key: string | null; inventory_id: string | null; label: string; unit: string; target_qty: number };
@@ -25,7 +26,7 @@ const fmt = (n: number) => Number(n || 0).toLocaleString("en-US", { maximumFract
 const thisMonth = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
 
 export default function SalesPlanPage() {
-    const { employeeRole, employeeBranchId, loading: authLoading } = useAuth();
+    const { employeeRole, employeeBranchId, employeeId, loading: authLoading } = useAuth();
     const isAdmin = employeeRole === "Owner" || employeeRole === "Admin";
     const can = useCan();
     const canView = isAdmin || employeeRole === "Supervisor" || employeeRole === "BranchManager";
@@ -158,6 +159,8 @@ export default function SalesPlanPage() {
                 <div className="w-full sm:w-80"><span className={labelCls}>الشهر</span><MonthPicker value={month} onChange={setMonth} className={field} /></div>
             </div>
         </header>
+
+        {branchId && <GeneralTasks branchId={branchId} branchName={branchName} canEdit={canEdit} isAdmin={isAdmin} employeeId={employeeId} />}
 
         {loading ? <div className="flex justify-center py-16"><Loader2 className="animate-spin" /></div> : <>
             {canEdit && <section className="glass-card p-5 rounded-2xl">

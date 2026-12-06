@@ -1,6 +1,7 @@
 "use client";
 
 import { carsCount } from "@/lib/format";
+import MyTasksPanel from "@/components/MyTasksPanel";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { useAuth } from "@/lib/AuthProvider";
 import {
@@ -334,6 +335,9 @@ export default function Home() {
                         </Link>
                     </div>
                 </div>
+
+                {/* «مهامي» first (Abbas) */}
+                <MyTasksPanel />
 
                 {/* 3. KPI Cards */}
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-5">
