@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { ChevronDown, Copy, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
 import { formatInventoryStock, parseInventoryNumber, stockUnitsPerPackage } from "@/lib/inventory";
+import { foldText, matchesWords, searchWords } from "@/lib/textMatch";
 
 export type EditableItem = {
     id: string; name: string; murabba_id: string | null; item_code: string; category: string | null;
@@ -30,14 +31,33 @@ const NEW_ITEM: EditableItem = {
     unit1: "قطعة", unit2: null, unit3: null, unit1_to_unit2: null, unit2_to_unit3: null,
     supplier: null, store: null, location: null, notes: null,
 };
+/** An item's packaging and prices as the form holds them (used to start the form and to copy an item). */
+function formOf(item: EditableItem) {
+    const units = [item.unit1 || item.base_unit || "قطعة", item.unit2, item.unit3].filter((u): u is string => !!u?.trim());
+    const base = item.base_unit || units[0];
+    return {
+        units, base,
+        level: (item.unit3 ? 3 : item.unit2 ? 2 : units[0] !== "قطعة" ? 1 : 0) as Level,
+        names: [units[0] === "قطعة" && !item.unit2 ? "" : units[0], item.unit2 || "", item.unit3 || ""],
+        // Prices are kept by unit name, so «قطعة» keeps its price when a carton is added above it.
+        priceBy: Object.fromEntries(units.map((u, i) => {
+            const own = [item.price_unit1, item.price_unit2, item.price_unit3][i];
+            return [u, str(own ?? (u === base ? item.sell_price : null))];
+        })) as Record<string, string>,
+    };
+}
 const errorText = (e: unknown) => e && typeof e === "object" && "message" in e ? String((e as { message: unknown }).message) : "";
 
-export function ItemEditor({ item: given, units: unitOptions, priceFields, branches = [], branchId = "", canPickBranch = false, canDelete = false, onClose, onSaved }: {
+export function ItemEditor({ item: given, units: unitOptions, priceFields, branches = [], branchId = "", canPickBranch = false, canDelete = false, existing = [], onClose, onSaved, onRefresh }: {
     /** item: null adds a new material (add_inventory_item); otherwise it is edited (update_inventory_item).
      *  units: suggestions only (the usual ones plus every unit already in the stock); any name is accepted. */
     item: EditableItem | null; units: string[]; priceFields: Set<string>;
     branches?: { id: string; name: string }[]; branchId?: string; canPickBranch?: boolean; canDelete?: boolean;
+    /** The items on the page: adding a material suggests similar ones to copy from and warns about the same name. */
+    existing?: (EditableItem & { branch_id?: string | null })[];
     onClose: () => void; onSaved: () => void;
+    /** «إضافة وأخرى»: the list is reloaded and the window stays open for the next material. */
+    onRefresh?: () => void;
 }) {
     const isNew = !given;
     const item = given ?? NEW_ITEM;
@@ -47,17 +67,16 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
     // only by whoever sees all four; the other prices each on their own. The server drops the rest too.
     const packPrices = ["sell_price", "price_unit1", "price_unit2", "price_unit3"].every(f => priceFields.has(f));
     const seePurchase = priceFields.has("purchase_price"), seeSpecial = priceFields.has("special_price"), seeWholesale = priceFields.has("price_wholesale");
-    const oldUnits = [item.unit1 || item.base_unit || "قطعة", item.unit2, item.unit3].filter((u): u is string => !!u?.trim());
-    const oldBase = item.base_unit || oldUnits[0];
-    const [level, setLevel] = useState<Level>(item.unit3 ? 3 : item.unit2 ? 2 : oldUnits[0] !== "قطعة" ? 1 : 0);
-    const [units, setUnits] = useState<string[]>([oldUnits[0] === "قطعة" && !item.unit2 ? "" : oldUnits[0], item.unit2 || "", item.unit3 || ""]);
+    const start = formOf(item);
+    const oldUnits = start.units;
+    const oldBase = start.base;
+    const [level, setLevel] = useState<Level>(start.level);
+    const [units, setUnits] = useState<string[]>(start.names);
     const [f1, setF1] = useState(str(item.unit1_to_unit2));
     const [f2, setF2] = useState(str(item.unit2_to_unit3));
-    // Prices are kept by unit name, so «قطعة» keeps its price when a carton is added above it.
-    const [priceBy, setPriceBy] = useState<Record<string, string>>(() => Object.fromEntries(oldUnits.map((u, i) => {
-        const own = [item.price_unit1, item.price_unit2, item.price_unit3][i];
-        return [u, str(own ?? (u === oldBase ? item.sell_price : null))];
-    })));
+    const [priceBy, setPriceBy] = useState<Record<string, string>>(start.priceBy);
+    // The unit the balance is counted in: the item's own, or the copied item's when adding.
+    const [baseHint, setBaseHint] = useState(oldBase);
     const [purchase, setPurchase] = useState(str(item.purchase_price));
     const [special, setSpecial] = useState(str(item.special_price));
     const [wholesale, setWholesale] = useState(str(item.price_wholesale));
@@ -70,12 +89,17 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
     const [notes, setNotes] = useState(item.notes || "");
     const [min, setMin] = useState(str(item.min_quantity ?? 5));
     const [saving, setSaving] = useState(false);
+    // Adding: the packaging and the rarely used fields stay folded until asked for.
+    const [packOpen, setPackOpen] = useState(!isNew);
+    const [more, setMore] = useState(false);
+    const nameRef = useRef<HTMLInputElement>(null);
 
     // The units as they will be saved, and the unit the balance is counted in: the old one when it
     // is still there (adding a carton above «قطعة» keeps the count in pieces), otherwise the unit
     // in the same place (a renamed unit).
     const newUnits = level === 0 ? ["قطعة"] : units.slice(0, level).map(u => u.trim());
-    const base = newUnits.includes(oldBase) ? oldBase : newUnits[Math.min(Math.max(oldUnits.indexOf(oldBase), 0), newUnits.length - 1)];
+    const base = newUnits.includes(baseHint) ? baseHint
+        : newUnits.includes(oldBase) ? oldBase : newUnits[Math.min(Math.max(oldUnits.indexOf(oldBase), 0), newUnits.length - 1)];
     const prices = newUnits.map(u => priceBy[u] ?? "");
     const draft = {
         quantity: qty, base_unit: base, unit1: newUnits[0], unit2: newUnits[1] || null, unit3: newUnits[2] || null,
@@ -93,12 +117,28 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
         if (new Set(newUnits).size !== newUnits.length) return "أسماء التعبئات يجب أن تختلف.";
         if (newUnits[1] && !(Number(parseInventoryNumber(f1)) > 0)) return `اكتب كم ${newUnits[1]} في ${newUnits[0]}.`;
         if (newUnits[2] && !(Number(parseInventoryNumber(f2)) > 0)) return `اكتب كم ${newUnits[2]} في ${newUnits[1]}.`;
-        if (parseInventoryNumber(qty) === null) return "اكتب الرصيد (0 إذا لا يوجد).";
+        if (parseInventoryNumber(qty || (isNew ? "0" : "")) === null) return "اكتب الرصيد (0 إذا لا يوجد).";
         if (packPrices && newUnits.every((_, i) => parseInventoryNumber(prices[i]) === null)) return "اكتب سعر تعبئة واحدة على الأقل.";
         return null;
     };
 
-    const save = async () => {
+    // Adding: the branch's items like the name being typed (to copy from), and one with the same name.
+    const nameWords = searchWords(name);
+    const branchItems = useMemo(() => existing.filter(x => !x.branch_id || !branch || x.branch_id === branch), [existing, branch]);
+    const similar = isNew && name.trim().length >= 2 ? branchItems.filter(x => matchesWords(nameWords, x.name, x.murabba_id, x.item_code)).slice(0, 5) : [];
+    const sameName = isNew && !!name.trim() && branchItems.some(x => foldText(x.name) === foldText(name));
+    const categories = useMemo(() => [...new Set(existing.map(x => (x.category || "").trim()).filter(Boolean))].sort(), [existing]);
+    const copyFrom = (x: EditableItem) => {
+        const f = formOf(x);
+        setLevel(f.level); setUnits(f.names); setPriceBy(f.priceBy); setBaseHint(f.base);
+        setF1(str(x.unit1_to_unit2)); setF2(str(x.unit2_to_unit3));
+        setCategory(x.category || ""); setSupplier(x.supplier || ""); setStore(x.store || ""); setLocation(x.location || "");
+        setMin(str(x.min_quantity ?? 5)); setPurchase(str(x.purchase_price)); setSpecial(str(x.special_price)); setWholesale(str(x.price_wholesale));
+        if (f.level > 0) setPackOpen(true);
+        nameRef.current?.focus();
+    };
+
+    const save = async (again = false) => {
         const p = problem();
         if (p) { showError("لا يمكن الحفظ", p); return; }
         const num = (v: string) => { const n = parseInventoryNumber(v); return n === null ? "" : String(n); };
@@ -106,7 +146,7 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
             name: name.trim(), category, supplier, store, location, notes, min_quantity: num(min),
             unit1: newUnits[0], unit2: newUnits[1] || null, unit3: newUnits[2] || null,
             unit1_to_unit2: newUnits[1] ? num(f1) : null, unit2_to_unit3: newUnits[2] ? num(f2) : null,
-            base_unit: base, quantity: num(qty),
+            base_unit: base, quantity: num(qty || (isNew ? "0" : "")),
         };
         if (packPrices) {
             newUnits.forEach((_, i) => { data[`price_unit${i + 1}`] = num(prices[i]); });
@@ -131,6 +171,15 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
                 ? await db.rpc("add_inventory_item", { p_branch: branch, p_data: { ...data, murabba_id: code.trim() } })
                 : await db.rpc("update_inventory_item", { p_id: item.id, p_data: data });
             if (error) throw error;
+            if (again && onRefresh) {
+                // Next material: the branch, group, company, store and packaging stay; name, number,
+                // stock, prices and notes are cleared.
+                showSuccess("تمت الإضافة", `أُضيفت «${name.trim()}». اكتب المادة التالية.`);
+                onRefresh();
+                setName(""); setCode(""); setQty(""); setNotes(""); setPriceBy({}); setPurchase(""); setSpecial(""); setWholesale("");
+                setTimeout(() => nameRef.current?.focus(), 50);
+                return;
+            }
             showSuccess(isNew ? "تمت الإضافة" : "تم الحفظ", `${isNew ? "أُضيفت" : "حُفظت"} المادة «${name.trim()}».`);
             onSaved();
         } catch (e: unknown) {
@@ -158,6 +207,67 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
 
     const field = "input-field w-full text-sm";
     const label = "text-xs text-muted-foreground mb-1 block";
+    const onEnter = (e: React.KeyboardEvent) => { if (e.key === "Enter" && !saving) { e.preventDefault(); save(); } };
+
+    const packaging = (
+        <div className="space-y-3">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                {LEVELS.map(l => (
+                    <button key={l.level} type="button" onClick={() => setLevel(l.level)}
+                        className={`rounded-xl border p-2.5 text-right ${level === l.level ? "border-rose-500 bg-rose-500/10" : "border-border bg-card hover:bg-muted"}`}>
+                        <span className="block font-bold text-sm">{l.label}</span>
+                        <span className="block text-xs text-muted-foreground">{l.hint}</span>
+                    </button>
+                ))}
+            </div>
+            <datalist id="inventoryUnits">{unitOptions.map(u => <option key={u} value={u} />)}</datalist>
+            <div className="space-y-2">
+                {newUnits.map((u, i) => (
+                    <div key={i} className="grid grid-cols-2 md:grid-cols-3 gap-2 items-end rounded-xl border border-border p-3">
+                        <div>
+                            <label className={label}>{level === 0 ? "الوحدة" : `التعبئة ${i + 1}${i === 0 && level > 1 ? " (الأكبر)" : ""}`}</label>
+                            {level === 0 ? <div className="input-field text-sm bg-muted/40">قطعة</div>
+                                : <input list="inventoryUnits" value={units[i]} placeholder="دبة، كارتون، لتر…" onChange={e => setUnits(prev => prev.map((x, k) => (k === i ? e.target.value : x)))} className={field} />}
+                        </div>
+                        {i > 0 ? (
+                            <div>
+                                <label className={label}>كم {u || `التعبئة ${i + 1}`} في {newUnits[i - 1] || `التعبئة ${i}`}</label>
+                                <input inputMode="decimal" dir="ltr" value={i === 1 ? f1 : f2} onChange={e => (i === 1 ? setF1 : setF2)(e.target.value)} className={field} />
+                            </div>
+                        ) : <div className="hidden md:block" />}
+                        {packPrices && (
+                            <div className={i > 0 ? "col-span-2 md:col-span-1" : ""}>
+                                <label className={label}>سعر {u || "التعبئة"} (د.ع)</label>
+                                <input inputMode="decimal" dir="ltr" value={prices[i]} disabled={!u} onChange={e => setPriceBy(prev => ({ ...prev, [u]: e.target.value }))} className={field} />
+                            </div>
+                        )}
+                    </div>
+                ))}
+            </div>
+        </div>
+    );
+    const details = <>
+        <div><label className={label}>المجموعة</label><input list="inventoryCategories" value={category} onChange={e => setCategory(e.target.value)} className={field} />
+            <datalist id="inventoryCategories">{categories.map(c => <option key={c} value={c} />)}</datalist></div>
+        <div><label className={label}>الشركة</label><input value={supplier} onChange={e => setSupplier(e.target.value)} className={field} /></div>
+        <div><label className={label}>المخزن</label><input value={store} onChange={e => setStore(e.target.value)} className={field} /></div>
+        <div><label className={label}>الموقع</label><input value={location} onChange={e => setLocation(e.target.value)} className={field} /></div>
+    </>;
+    const minField = <div><label className={label}>الحد الأدنى (بـ{base || "الوحدة"})</label><input inputMode="decimal" dir="ltr" value={min} onChange={e => setMin(e.target.value)} className={field} /></div>;
+    const purchaseField = seePurchase && <div><label className={label}>سعر الشراء (لكل {base})</label><input inputMode="decimal" dir="ltr" value={purchase} onChange={e => setPurchase(e.target.value)} onKeyDown={isNew ? onEnter : undefined} className={field} /></div>;
+    const otherPrices = <>
+        {seeSpecial && <div><label className={label}>سعر الخاص (لكل {base})</label><input inputMode="decimal" dir="ltr" value={special} onChange={e => setSpecial(e.target.value)} className={field} /></div>}
+        {seeWholesale && <div><label className={label}>سعر الجملة (لكل {base})</label><input inputMode="decimal" dir="ltr" value={wholesale} onChange={e => setWholesale(e.target.value)} className={field} /></div>}
+    </>;
+    const notesField = <div className="md:col-span-2"><label className={label}>ملاحظات</label><textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2} className={field} /></div>;
+    const qtyField = (
+        <div>
+            <label className={label}>الرصيد بـ{base || "الوحدة"}</label>
+            <input inputMode="decimal" dir="ltr" value={qty} placeholder={isNew ? "0" : undefined} onChange={e => setQty(e.target.value)} onKeyDown={isNew ? onEnter : undefined} className={field} />
+            {preview && <p className="text-xs text-muted-foreground mt-1">يعني: <b className="text-foreground">{preview}</b></p>}
+        </div>
+    );
+
     return (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3" dir="rtl" onClick={onClose}>
             <div className="bg-background border border-border rounded-3xl w-full max-w-2xl max-h-[92vh] overflow-y-auto p-5 md:p-6 space-y-5" onClick={e => e.stopPropagation()}>
@@ -166,73 +276,68 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
                     <button onClick={onClose} className="p-2 rounded-xl bg-muted hover:bg-rose-500 hover:text-white border border-border" aria-label="إغلاق"><X size={18} /></button>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {isNew && <>
-                        <div><label className={label}>الفرع</label>
-                            <select value={branch} onChange={e => setBranch(e.target.value)} disabled={!canPickBranch} className={field}>{branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></div>
-                        <div><label className={label}>ت (رقم المادة)</label><input value={code} onChange={e => setCode(e.target.value)} dir="ltr" placeholder="تلقائي" className={field} /></div>
-                    </>}
-                    <div className="md:col-span-2"><label className={label}>اسم المادة</label><input value={name} onChange={e => setName(e.target.value)} className={field} /></div>
-                    <div><label className={label}>المجموعة</label><input value={category} onChange={e => setCategory(e.target.value)} className={field} /></div>
-                    <div><label className={label}>الشركة</label><input value={supplier} onChange={e => setSupplier(e.target.value)} className={field} /></div>
-                    <div><label className={label}>المخزن</label><input value={store} onChange={e => setStore(e.target.value)} className={field} /></div>
-                    <div><label className={label}>الموقع</label><input value={location} onChange={e => setLocation(e.target.value)} className={field} /></div>
-                </div>
-
-                <div className="space-y-3">
-                    <h3 className="font-bold text-sm">التعبئة</h3>
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-                        {LEVELS.map(l => (
-                            <button key={l.level} type="button" onClick={() => setLevel(l.level)}
-                                className={`rounded-xl border p-2.5 text-right ${level === l.level ? "border-rose-500 bg-rose-500/10" : "border-border bg-card hover:bg-muted"}`}>
-                                <span className="block font-bold text-sm">{l.label}</span>
-                                <span className="block text-xs text-muted-foreground">{l.hint}</span>
-                            </button>
-                        ))}
-                    </div>
-                    <datalist id="inventoryUnits">{unitOptions.map(u => <option key={u} value={u} />)}</datalist>
+                {isNew ? <>
+                    {/* Adding (Abbas, 2026-12-06: «سهّل إضافة المادة»): the name, a price and the stock;
+                        copy a similar item for the rest; packaging and details only when asked for. */}
                     <div className="space-y-2">
-                        {newUnits.map((u, i) => (
-                            <div key={i} className="grid grid-cols-2 md:grid-cols-3 gap-2 items-end rounded-xl border border-border p-3">
-                                <div>
-                                    <label className={label}>{level === 0 ? "الوحدة" : `التعبئة ${i + 1}${i === 0 && level > 1 ? " (الأكبر)" : ""}`}</label>
-                                    {level === 0 ? <div className="input-field text-sm bg-muted/40">قطعة</div>
-                                        : <input list="inventoryUnits" value={units[i]} placeholder="دبة، كارتون، لتر…" onChange={e => setUnits(prev => prev.map((x, k) => (k === i ? e.target.value : x)))} className={field} />}
-                                </div>
-                                {i > 0 ? (
-                                    <div>
-                                        <label className={label}>كم {u || `التعبئة ${i + 1}`} في {newUnits[i - 1] || `التعبئة ${i}`}</label>
-                                        <input inputMode="decimal" dir="ltr" value={i === 1 ? f1 : f2} onChange={e => (i === 1 ? setF1 : setF2)(e.target.value)} className={field} />
-                                    </div>
-                                ) : <div className="hidden md:block" />}
-                                {packPrices && (
-                                    <div className={i > 0 ? "col-span-2 md:col-span-1" : ""}>
-                                        <label className={label}>سعر {u || "التعبئة"} (د.ع)</label>
-                                        <input inputMode="decimal" dir="ltr" value={prices[i]} disabled={!u} onChange={e => setPriceBy(prev => ({ ...prev, [u]: e.target.value }))} className={field} />
-                                    </div>
-                                )}
-                            </div>
-                        ))}
+                        <div className="flex items-end gap-2">
+                            <div className="flex-1"><label className={label}>اسم المادة</label>
+                                <input ref={nameRef} autoFocus value={name} onChange={e => setName(e.target.value)} onKeyDown={onEnter} placeholder="مثلاً: لكوي مولي 5w30 رصاصي" className="input-field w-full text-base py-3" /></div>
+                            {canPickBranch && branches.length > 1
+                                ? <div className="w-36"><label className={label}>الفرع</label><select value={branch} onChange={e => setBranch(e.target.value)} className={field}>{branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></div>
+                                : <span className="text-xs text-muted-foreground pb-3 whitespace-nowrap">فرع {branches.find(b => b.id === branch)?.name || ""}</span>}
+                        </div>
+                        {sameName && <p className="text-xs text-amber-400 font-bold">موجودة مادة بنفس الاسم بهذا الفرع. تأكد إنها مو نفسها قبل ما تضيف.</p>}
+                        {similar.length > 0 && <div className="rounded-xl border border-border divide-y divide-border">
+                            <p className="px-3 py-1.5 text-xs text-muted-foreground">مواد مشابهة: «انسخ» ياخذ منها التعبئة والأسعار والمجموعة، وتغيّر الاسم بس.</p>
+                            {similar.map(x => <div key={x.id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
+                                <span className="min-w-0 truncate">{x.name} <span className="text-xs text-muted-foreground">• {x.base_unit || x.unit1 || "قطعة"}{x.sell_price != null ? ` • ${Number(x.sell_price).toLocaleString("en-US")} د.ع` : ""}</span></span>
+                                <button type="button" onClick={() => copyFrom(x)} className="shrink-0 px-2.5 py-1 rounded-lg border border-border text-xs font-bold flex items-center gap-1 hover:bg-muted"><Copy size={13} /> انسخ</button>
+                            </div>)}
+                        </div>}
                     </div>
-                </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <div>
-                        <label className={label}>الرصيد بـ{base || "الوحدة"}</label>
-                        <input inputMode="decimal" dir="ltr" value={qty} onChange={e => setQty(e.target.value)} className={field} />
-                        {preview && <p className="text-xs text-muted-foreground mt-1">يعني: <b className="text-foreground">{preview}</b></p>}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        {packPrices && !packOpen && level === 0 && <div><label className={label}>السعر (د.ع)</label>
+                            <input inputMode="decimal" dir="ltr" value={prices[0]} onChange={e => setPriceBy(prev => ({ ...prev, [newUnits[0]]: e.target.value }))} onKeyDown={onEnter} className={field} /></div>}
+                        {qtyField}
+                        {purchaseField}
                     </div>
-                    <div><label className={label}>الحد الأدنى (بـ{base || "الوحدة"})</label><input inputMode="decimal" dir="ltr" value={min} onChange={e => setMin(e.target.value)} className={field} /></div>
-                    {seePurchase && <div><label className={label}>سعر الشراء (لكل {base})</label><input inputMode="decimal" dir="ltr" value={purchase} onChange={e => setPurchase(e.target.value)} className={field} /></div>}
-                    {seeSpecial && <div><label className={label}>سعر الخاص (لكل {base})</label><input inputMode="decimal" dir="ltr" value={special} onChange={e => setSpecial(e.target.value)} className={field} /></div>}
-                    {seeWholesale && <div><label className={label}>سعر الجملة (لكل {base})</label><input inputMode="decimal" dir="ltr" value={wholesale} onChange={e => setWholesale(e.target.value)} className={field} /></div>}
-                    <div className="md:col-span-2"><label className={label}>ملاحظات</label><textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2} className={field} /></div>
-                </div>
+
+                    <div className="rounded-xl border border-border">
+                        <button type="button" onClick={() => setPackOpen(o => !o)} className="w-full flex items-center justify-between px-3 py-2.5 text-sm">
+                            <span>التعبئة: <b>{newUnits.filter(Boolean).join(" ← ") || "قطعة"}</b></span>
+                            <span className="text-xs text-rose-400 flex items-center gap-1">{packOpen ? "إخفاء" : "تغيير التعبئة"} <ChevronDown size={14} className={packOpen ? "rotate-180" : ""} /></span>
+                        </button>
+                        {packOpen && <div className="p-3 pt-0">{packaging}</div>}
+                    </div>
+
+                    <div className="rounded-xl border border-border">
+                        <button type="button" onClick={() => setMore(o => !o)} className="w-full flex items-center justify-between px-3 py-2.5 text-sm">
+                            <span>تفاصيل أكثر <span className="text-xs text-muted-foreground">(الرقم، المجموعة، الشركة، المخزن، الحد الأدنى…)</span></span>
+                            <ChevronDown size={14} className={more ? "rotate-180" : ""} />
+                        </button>
+                        {more && <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3 pt-0">
+                            <div><label className={label}>ت (رقم المادة)</label><input value={code} onChange={e => setCode(e.target.value)} dir="ltr" placeholder="تلقائي" className={field} /></div>
+                            {details}{minField}{otherPrices}{notesField}
+                        </div>}
+                    </div>
+                </> : <>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div className="md:col-span-2"><label className={label}>اسم المادة</label><input value={name} onChange={e => setName(e.target.value)} className={field} /></div>
+                        {details}
+                    </div>
+                    <div className="space-y-3"><h3 className="font-bold text-sm">التعبئة</h3>{packaging}</div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {qtyField}{minField}{purchaseField}{otherPrices}{notesField}
+                    </div>
+                </>}
 
                 <div className="flex flex-wrap gap-2 justify-end">
                     {!isNew && canDelete && <button onClick={remove} disabled={saving} className="ml-auto px-4 py-2.5 rounded-xl border border-rose-500/40 text-rose-400 hover:bg-rose-500/10 font-bold flex items-center gap-2"><Trash2 size={16} /> حذف المادة</button>}
                     <button onClick={onClose} className="px-4 py-2.5 rounded-xl border border-border font-bold">إلغاء</button>
-                    <button onClick={save} disabled={saving} className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold disabled:opacity-60 flex items-center gap-2">
+                    {isNew && onRefresh && <button onClick={() => save(true)} disabled={saving} className="px-4 py-2.5 rounded-xl border border-rose-500/50 text-rose-400 hover:bg-rose-500/10 font-bold disabled:opacity-60">إضافة وأخرى</button>}
+                    <button onClick={() => save()} disabled={saving} className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold disabled:opacity-60 flex items-center gap-2">
                         {saving && <Loader2 size={16} className="animate-spin" />} {isNew ? "إضافة" : "حفظ"}
                     </button>
                 </div>
