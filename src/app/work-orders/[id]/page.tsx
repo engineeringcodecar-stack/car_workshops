@@ -19,6 +19,10 @@ import { showSuccess, showError } from "@/lib/alerts";
 import { syncOrderToGoogleSheets } from "@/lib/googleSheetsSync";
 import { digitsOnly, decimalsOnly, withCommas } from "@/lib/format";
 import { hiddenMainServices } from "@/lib/reception";
+import StageBadge from "@/components/StageBadge";
+import WorkOrderHistory from "@/components/WorkOrderHistory";
+import { HandoverButton, ReceiveButton } from "@/components/WorkOrderStageButtons";
+import { stageOf, transitionOrder } from "@/lib/workflow";
 
 // Line total for the floor's add-service form: unit price × qty, rounded like reception.
 // Inputs may hold "15,000" or Arabic-Indic digits, so normalise before parsing.
@@ -62,6 +66,7 @@ type WorkOrder = {
     contract_id?: string | null;
     contract?: { name: string } | null;
     status: string;
+    workflow_stage?: string | null;
     order_type?: string;
     estimated_duration: number;
     elapsed_time: number;
@@ -140,7 +145,7 @@ export default function WorkOrderDetailPage() {
     const params = useParams();
     const router = useRouter();
     const id = params.id as string;
-    const { employeeRole, employeeBranchId, permissionWorkOrders, loading: authLoading } = useAuth();
+    const { employeeRole, employeeBranchId, employeeName, permissionWorkOrders, loading: authLoading } = useAuth();
     const can = useCan();
 
     const [order, setOrder] = useState<WorkOrder | null>(null);
@@ -312,7 +317,7 @@ export default function WorkOrderDetailPage() {
     const fetchOrder = async () => {
         const { data } = await supabase
             .from('inspection_reports')
-            .select(`id, report_number, status, order_type, estimated_duration, elapsed_time, start_time, completed_at, is_delayed, odometer_reading, odometer_unit, technician_rating, technician_rating_notes, total_price, bay_number, notes, selected_services, branch_id, vehicle_id, contract_id, contract:contracts(name), branches(id, name), vehicles (make, model, plate_number, engine_size, booklet_serial, clients (name, phone)), receptionist:receptionist_id(name)`)
+            .select(`id, report_number, status, workflow_stage, order_type, estimated_duration, elapsed_time, start_time, completed_at, is_delayed, odometer_reading, odometer_unit, technician_rating, technician_rating_notes, total_price, bay_number, notes, selected_services, branch_id, vehicle_id, contract_id, contract:contracts(name), branches(id, name), vehicles (make, model, plate_number, engine_size, booklet_serial, clients (name, phone)), receptionist:receptionist_id(name)`)
             .eq('id', id)
             .single();
 
@@ -461,6 +466,29 @@ export default function WorkOrderDetailPage() {
         try {
             const updatedServices = withTechnicians(await freshSelectedServices());
 
+            // Staged order: wo_transition starts it (preparing → in_progress) under a row lock, so a
+            // second device with a stale button is refused; then the form's details are saved.
+            if (stageOf(order)) {
+                const { error: tErr } = await transitionOrder(id, 'in_progress', { estimated_duration: totalMinutes, bay_number: bayNum || null });
+                if (tErr) {
+                    setShowStartModal(false);
+                    showError("تعذّر بدء العمل", tErr);
+                    fetchOrder();
+                    return;
+                }
+                const { error: dErr } = await supabase.from('inspection_reports').update({
+                    notes: maintNotes || null,
+                    odometer_reading: odometer ? parseInt(odometer) : 0,
+                    odometer_unit: odometerUnit,
+                    selected_services: updatedServices
+                }).eq('id', id);
+                setShowStartModal(false);
+                if (dErr) showError("بدأ العمل", "بدأ العداد، لكن تعذّر حفظ التفاصيل. احفظها من «حفظ التفاصيل فقط».");
+                else showSuccess("تم البدء", "تم بدء الخدمة والعداد يعمل الآن!");
+                fetchOrder();
+                return;
+            }
+
             // Conditional on the current status so a second device with a stale
             // "بدء الخدمة" button can't reset start_time and wipe the elapsed timer.
             const { data: started, error } = await supabase
@@ -539,6 +567,36 @@ export default function WorkOrderDetailPage() {
             ? withTechnicians(freshBase)
             : [...freshBase];
 
+        // Staged order: save the form's details, then wo_transition finishes it (in_progress →
+        // awaiting_accounting): it stamps the time, lateness and completed_at as below, the stock is
+        // taken by the same trigger, and the branch reception is notified.
+        if (stageOf(order)) {
+            const { error: detailsError } = await supabase.from('inspection_reports')
+                .update({
+                    bay_number: bayNum || null,
+                    notes: maintNotes || null,
+                    odometer_reading: odometer ? parseInt(odometer) : (order?.odometer_reading || 0),
+                    odometer_unit: odometerUnit,
+                    technician_rating: validTechs[0]?.rating || null,
+                    technician_rating_notes: validTechs[0]?.notes || null,
+                    selected_services: updatedServices
+                })
+                .eq('id', id);
+            if (detailsError) {
+                showError("تعذّر إنهاء الخدمة", detailsError.message || "حدث خطأ أثناء حفظ التفاصيل.");
+                return;
+            }
+            const { error: tErr } = await transitionOrder(id, 'awaiting_accounting');
+            if (tErr) {
+                showError("تعذّر إنهاء الخدمة", tErr);
+                fetchOrder();
+                return;
+            }
+            showSuccess("تم إنهاء الخدمة", "المركبة جاهزة للتدقيق والمحاسبة.");
+            router.push('/work-orders');
+            return;
+        }
+
         const { error: finishError } = await supabase.from('inspection_reports')
             .update({
                 status: 'تم الانتهاء',
@@ -567,6 +625,26 @@ export default function WorkOrderDetailPage() {
         // After finishing, hand the order over to the accountant (تدقيق والمحاسب).
         showSuccess("تم إنهاء الخدمة", "المركبة جاهزة للتدقيق والمحاسبة.");
         router.push('/work-orders');
+    };
+
+    // After «استلام وتجهيز المواد»: the picked technician joins the order's technician list and the
+    // receiving supervisor becomes its shift supervisor (when none was set), like the floor form.
+    const afterReceive = async ({ technicianName, bay }: { technicianName: string | null; bay: string | null }) => {
+        if (bay) setBayNum(bay);
+        const names = validTechs.map(t => t.name.trim());
+        const nextTechs = technicianName && !names.includes(technicianName)
+            ? [...validTechs, { name: technicianName, rating: "", notes: "" }]
+            : (validTechs.length ? validTechs : technicians);
+        const nextSupervisor = supervisorName.trim() || employeeName || "";
+        setTechnicians(nextTechs.length ? nextTechs : [{ name: "", rating: "", notes: "" }]);
+        setSupervisorName(nextSupervisor);
+        const arr = [...(await freshSelectedServices())];
+        const techArr = nextTechs.filter(t => t.name.trim()).map(t => ({ name: t.name.trim(), rating: t.rating || "", notes: t.notes || "" }));
+        const merged = { technicianName: techArr.map(t => t.name).join(' + '), shiftSupervisor: nextSupervisor, technicians: techArr };
+        if (arr.length > 0) arr[0] = { ...arr[0], ...merged };
+        else arr.push({ is_paper_v2_format: true, ...merged, services: {} });
+        await supabase.from('inspection_reports').update({ selected_services: arr }).eq('id', id);
+        fetchOrder();
     };
 
     const handleAddDynamicService = async (svcKey: string, customSvc?: any) => {
@@ -810,6 +888,13 @@ export default function WorkOrderDetailPage() {
     const isOverdue = hasEstimate && order.status !== 'تم الانتهاء' && liveSeconds > totalEstimatedSeconds;
 
     const liveTimeString = fmtHMS(liveSeconds);
+
+    // Stage buttons. An order without a stage yet keeps the old status buttons.
+    const stage = stageOf(order);
+    const showStart = stage ? stage === 'preparing' && can('orders.start') : order.status === 'تم الاستلام';
+    const showFinish = stage ? stage === 'in_progress' && can('orders.finish') : order.status === 'قيد العمل';
+    const showHandover = stage === 'opened' && can('orders.handover');
+    const showReceive = (stage === 'awaiting_supervisor' || stage === 'opened') && can('orders.receive');
     const remainingSeconds = totalEstimatedSeconds - liveSeconds; // negative => overtime
     const progressPct = totalEstimatedSeconds > 0 ? Math.min(100, (liveSeconds / totalEstimatedSeconds) * 100) : 0;
 
@@ -823,6 +908,7 @@ export default function WorkOrderDetailPage() {
                         <h1 className="text-2xl md:text-3xl font-display font-bold text-foreground flex items-center gap-3 whitespace-nowrap">
                             تفاصيل أمر العمل <span className="bg-rose-500/10 text-rose-500 border border-rose-500/20 px-3 py-1 rounded-xl text-lg flex items-center font-mono font-black">#{order.report_number}</span>
                         </h1>
+                        <StageBadge stage={order.workflow_stage} status={order.status} className="text-sm" />
                     </div>
                     <p className="text-muted-foreground font-bold text-sm bg-muted inline-block px-3 py-1 rounded-lg border border-border">{order.vehicles?.clients?.name} - {order.vehicles?.make} {order.vehicles?.model}</p>
                     {order.contract_id && (
@@ -866,14 +952,21 @@ export default function WorkOrderDetailPage() {
                             🏷️ ملصق الدفتر (Sticker)
                         </button>
                     )}
-                    {order.status === 'تم الاستلام' && (
+                    {showHandover && <HandoverButton reportId={order.id} branchId={order.branch_id} onDone={fetchOrder} />}
+                    {showReceive && (
+                        <ReceiveButton reportId={order.id} branchId={order.branch_id} initialBay={order.bay_number}
+                            bayOptions={suggLists.bayNumbers.map(listName).filter(Boolean)}
+                            technicianNames={[...staffNames.technicians, ...suggLists.technicianNames.map(listName)]}
+                            onDone={afterReceive} />
+                    )}
+                    {showStart && (
                         <button onClick={handleStart} className="px-6 py-2.5 rounded-xl bg-blue-600 text-white font-bold hover:bg-blue-500 transition-colors flex items-center gap-2 shadow-lg shadow-blue-500/20">
-                            <Play size={18} /> بدء الخدمة
+                            <Play size={18} /> {stage ? "بدء العمل" : "بدء الخدمة"}
                         </button>
                     )}
-                    {order.status === 'قيد العمل' && (
+                    {showFinish && (
                         <button onClick={handleComplete} className="px-6 py-2.5 rounded-xl bg-emerald-600 text-white font-bold hover:bg-emerald-500 transition-all flex items-center gap-2 shadow-lg shadow-emerald-500/30">
-                            <StopCircle size={18} /> إنهاء الصيانة
+                            <StopCircle size={18} /> {stage ? "إنهاء الخدمة" : "إنهاء الصيانة"}
                         </button>
                     )}
                     {order.status === 'تم الانتهاء' && (
@@ -1073,16 +1166,16 @@ export default function WorkOrderDetailPage() {
 
                         </div>
                         
-                        {order.status === 'تم الاستلام' && (
+                        {showStart && (
                             <button
                                 onClick={handleStart}
                                 className="w-full py-3 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold rounded-xl transition-all shadow-lg hover:shadow-blue-500/20 flex items-center justify-center gap-2 font-ibm"
                             >
-                                <Play size={16} /> بدء الخدمة
+                                <Play size={16} /> {stage ? "بدء العمل" : "بدء الخدمة"}
                             </button>
                         )}
                         
-                        {order.status !== 'تم الاستلام' && (
+                        {!showStart && (
                             <button
                                 onClick={handleSaveDetailsOnly}
                                 disabled={isSavingDetails}
@@ -1098,6 +1191,8 @@ export default function WorkOrderDetailPage() {
                             </button>
                         )}
                     </div>
+
+                    <WorkOrderHistory reportId={order.id} refreshKey={`${order.workflow_stage}|${order.status}`} />
                 </div>
 
                 {/* Left: Services List & Inspected items */}

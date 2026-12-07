@@ -1,5 +1,6 @@
 "use client";
 
+import StageBadge from "@/components/StageBadge";
 import { useBranchFilter } from "@/lib/useBranchFilter";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
@@ -11,6 +12,7 @@ type WorkOrderList = {
     id: string;
     report_number: number;
     status: string;
+    workflow_stage?: string | null;
     bay_number: string | null;
     start_time: string | null;
     elapsed_time: number | null;
@@ -105,7 +107,7 @@ export default function WorkOrdersListPage() {
     const fetchOrders = async () => {
         let query = supabase
             .from('inspection_reports')
-            .select(`id, report_number, status, created_at, estimated_duration, is_delayed, odometer_reading, odometer_unit, bay_number, start_time, elapsed_time, contract_id, contract:contracts(name), vehicles (make, model, plate_number, clients (name)), selected_services`)
+            .select(`id, report_number, status, workflow_stage, created_at, estimated_duration, is_delayed, odometer_reading, odometer_unit, bay_number, start_time, elapsed_time, contract_id, contract:contracts(name), vehicles (make, model, plate_number, clients (name)), selected_services`)
             .neq('status', 'تم الانتهاء')
             .neq('status', 'ملغى')
             // NULL-safe: `<>` is false for NULL, so a plain .neq dropped legacy rows with no order_type.
@@ -235,6 +237,7 @@ export default function WorkOrdersListPage() {
                                 <div>
                                     <div className="flex justify-between items-start mb-4">
                                         <div className="flex flex-col gap-2">
+                                            {order.workflow_stage ? <StageBadge stage={order.workflow_stage} className="w-max" /> : (
                                             <span className={`text-xs font-bold px-3 py-1.5 rounded-lg inline-flex items-center gap-1 w-max ${
                                                 order.status === 'تم الانتهاء' ? 'bg-emerald-500/10 text-emerald-500' :
                                                 order.status === 'قيد العمل' ? 'bg-blue-500/10 text-blue-500' :
@@ -242,6 +245,7 @@ export default function WorkOrdersListPage() {
                                             }`}>
                                                 {order.status}
                                             </span>
+                                            )}
                                             {order.contract_id && (
                                                 <span className="text-xs font-bold px-2 py-1 rounded-lg w-max bg-amber-500/15 text-amber-400 border border-amber-500/30">
                                                     عقد {order.contract?.name || ""}

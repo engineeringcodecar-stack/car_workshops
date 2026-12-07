@@ -19,8 +19,10 @@ import SaleForm from "./components/SaleForm";
 import PartsSaleForm from "./components/PartsSaleForm";
 import { isPartsBranchName } from "@/lib/partsRequests";
 import InspectionForm from "./components/InspectionForm";
+import StageBadge from "@/components/StageBadge";
+import { HandoverButton } from "@/components/WorkOrderStageButtons";
 
-const ORDER_SELECT = `id, report_number, status, order_type, branch_id, created_at, total_price, selected_services, vehicles (make, model, plate_number, clients (name, phone))`;
+const ORDER_SELECT = `id, report_number, status, workflow_stage, order_type, branch_id, created_at, total_price, selected_services, vehicles (make, model, plate_number, clients (name, phone))`;
 
 const isAccounted = (o: any) => {
     if (o.order_type === 'sale') return true;
@@ -526,6 +528,9 @@ function ReceptionContainer() {
                 >
                     <Edit2 size={16} /><span className="md:hidden">تعديل</span>
                 </button>
+                {o.workflow_stage === 'opened' && can('orders.handover') && (
+                    <HandoverButton reportId={o.id} branchId={o.branch_id} compact className={btn} onDone={() => refreshLoadedOrders()} />
+                )}
                 {o.status === 'تم الانتهاء' && can('orders.reopen') && (
                     <button
                         onClick={() => handleReopenOrder(o.id, o.report_number)}
@@ -774,9 +779,11 @@ function ReceptionContainer() {
                                                     {!v.isSale && v.plate && <p className="font-mono text-xs text-muted-foreground mt-0.5">{v.plate}</p>}
                                                 </td>
                                                 <td className="p-3 xl:p-4">
+                                                    {o.workflow_stage ? <StageBadge stage={o.workflow_stage} /> : (
                                                     <span className={`px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap ${v.statusClass}`}>
                                                         {v.statusLabel}
                                                     </span>
+                                                    )}
                                                 </td>
                                                 <td className="p-3 xl:p-4 text-muted-foreground text-xs font-mono whitespace-nowrap">{v.date}</td>
                                                 <td className="p-3 xl:p-4 text-center" onClick={e => e.stopPropagation()}>
@@ -807,9 +814,11 @@ function ReceptionContainer() {
                                                 <p className="font-bold text-foreground mt-1 truncate">{v.name}</p>
                                                 <p className="text-muted-foreground text-xs font-mono mt-0.5" dir="ltr">{v.phone}</p>
                                             </div>
+                                            {o.workflow_stage ? <StageBadge stage={o.workflow_stage} className="shrink-0" /> : (
                                             <span className={`px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap shrink-0 ${v.statusClass}`}>
                                                 {v.statusLabel}
                                             </span>
+                                            )}
                                         </div>
 
                                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">

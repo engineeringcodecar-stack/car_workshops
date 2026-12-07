@@ -1,6 +1,8 @@
 "use client";
 
 import { billedLines } from "@/lib/closedInvoice";
+import { HandoverButton } from "@/components/WorkOrderStageButtons";
+import { transitionOrder } from "@/lib/workflow";
 import { ROUTE_CITIES, ROUTE_SEP, routeCities, normalizeRoute } from "@/lib/driverRoutes";
 import { useUnsavedGuard, useScrollTopOn } from "@/lib/useUnsavedGuard";
 import { useState, useEffect, useMemo, useRef } from "react";
@@ -631,6 +633,9 @@ export default function StandardReception({
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [createdWorkOrderId, setCreatedWorkOrderId] = useState<string | null>(null);
+    // A new order opened by reception waits for «تسليم للمشرف» (a supervisor's own order is received at once).
+    const [createdNeedsHandover, setCreatedNeedsHandover] = useState(false);
+    const [createdBranchId, setCreatedBranchId] = useState<string | null>(null);
     // Leaving with typed data asks first; each step opens at the top of the page.
     const formDirty = !createdWorkOrderId && (!!editReportId || step > 1 || !!(name.trim() || phone.trim() || make.trim() || plateNumber.trim()));
     const mayLeave = useUnsavedGuard(formDirty);
@@ -1204,10 +1209,10 @@ export default function StandardReception({
             if (!engineSize.trim()) throw new Error('حجم المحرك مطلوب. ارجع إلى بيانات السيارة وأدخله.');
             const discountIssue = discountProblem(parseFloat(discount) || 0, grossOfLines(services, customServices), discountCap);
             if (discountIssue) throw new Error(discountIssue);
-            let branchId = null, employeeId = null;
+            let branchId = null, employeeId = null, employeeRoleNow: string | null = null;
             if (user?.id) {
-                const { data: emp } = await supabase.from('employees').select('id, branch_id').eq('auth_id', user.id).maybeSingle();
-                if (emp) { employeeId = emp.id; branchId = emp.branch_id; }
+                const { data: emp } = await supabase.from('employees').select('id, branch_id, role').eq('auth_id', user.id).maybeSingle();
+                if (emp) { employeeId = emp.id; branchId = emp.branch_id; employeeRoleNow = emp.role; }
             }
 
             // A closed invoice is checked BEFORE anything is written, so a refused edit leaves the
@@ -1451,6 +1456,9 @@ export default function StandardReception({
                     order_type: isSale ? 'sale' : 'maintenance',
                     contract_id: contractId || null,
                     status, total_price: parseFloat(totalPrice || "0"),
+                    // Stage «مفتوح»: still reception's to edit, until it is handed to a supervisor.
+                    // opened_by is stamped by the database (wo_stage_sync).
+                    workflow_stage: 'opened',
                     notes, bay_number: bayNumber, start_time: startTime,
                     selected_services: [paperPayload],
                     estimated_duration: calculatedDuration,
@@ -1459,6 +1467,16 @@ export default function StandardReception({
 
             if (re) throw re;
             if (rd) syncOrderToGoogleSheets(rd.id); // fire-and-forget Google Sheets sync
+
+            // A supervisor who opens the order receives it himself (opened → preparing, he is its supervisor).
+            let needsHandover = true;
+            if (rd && employeeRoleNow === 'Supervisor') {
+                const { error: tErr } = await transitionOrder(rd.id, 'preparing');
+                if (tErr) showError("تم إنشاء الأمر", `لكن تعذّر استلامه: ${tErr}`);
+                else needsHandover = false;
+            }
+            setCreatedNeedsHandover(needsHandover);
+            setCreatedBranchId(finalBranchId);
 
             if (skipStep3) {
                 showSuccess("تم الحفظ", "تم إنشاء أمر العمل بنجاح.");
@@ -1489,7 +1507,7 @@ export default function StandardReception({
         setSelectedBranchId(newBranchId || "");
         setReceptionistName(employees.find(e => e.id === employeeId)?.name || ""); setSelectedTechnicianId(""); setAssignedTechnician("");
         setTotalPrice(""); setDiscount(""); setAmountReceived(""); setClosedInvoice(false);
-        setCreatedWorkOrderId(null); setReportNumber(null); setSelectedClientId(null); setEditReportId(null);
+        setCreatedWorkOrderId(null); setCreatedNeedsHandover(false); setCreatedBranchId(null); setReportNumber(null); setSelectedClientId(null); setEditReportId(null);
         setEditVehicleId(null); setExtrasTotal(0); setLoadedEstimate(null);
         setStep(1);
         // Clear the edit param but stay in the contract, like SaleForm's "new sale".
@@ -2532,6 +2550,12 @@ export default function StandardReception({
                             متابعة المركبة أونلاين <ArrowLeft size={20} />
                         </a>
                     </div>
+                    {createdNeedsHandover && !editReportId && (
+                        <div className="mt-6 flex flex-col items-center gap-2">
+                            <p className="text-sm text-muted-foreground">الأمر «مفتوح» وتكدر تعدّله. لمن يجهز، سلّمه لمشرف الفرع:</p>
+                            <HandoverButton reportId={createdWorkOrderId} branchId={createdBranchId} onDone={() => setCreatedNeedsHandover(false)} />
+                        </div>
+                    )}
                     <div className="mt-8 pt-8 border-t border-border">
                         <button onClick={() => resetWizard()} className="text-muted-foreground hover:text-foreground transition-colors text-sm font-bold">
                             + إنشاء أمر عمل جديد

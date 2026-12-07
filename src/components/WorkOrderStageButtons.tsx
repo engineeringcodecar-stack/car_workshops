@@ -1,0 +1,177 @@
+"use client";
+
+// Stage buttons that need a choice before they move the order: «تسليم للمشرف» (pick the branch's
+// supervisor) and «استلام وتجهيز المواد» (pick the technician and the bay). Both go through
+// wo_transition, which checks the permission and the branch again.
+import { useEffect, useState } from "react";
+import { Loader2, Send, PackageCheck } from "lucide-react";
+import { supabase } from "@/lib/supabase";
+import { Modal } from "@/components/shared/Modal";
+import { showError, showSuccess } from "@/lib/alerts";
+import { transitionOrder } from "@/lib/workflow";
+
+type Person = { id: string; name: string };
+
+/** Active accounts of a branch with one of these roles, by name. */
+function useBranchStaff(open: boolean, branchId: string | null | undefined, roles: string[]) {
+    const [people, setPeople] = useState<Person[]>([]);
+    const [loading, setLoading] = useState(false);
+    const rolesKey = roles.join(",");
+    useEffect(() => {
+        if (!open) return;
+        let alive = true;
+        setLoading(true);
+        let q = supabase.from("employees").select("id, name, role").is("archived_at", null).in("role", rolesKey.split(",") as any);
+        if (branchId) q = q.eq("branch_id", branchId);
+        q.then(({ data }) => {
+            if (!alive) return;
+            const rows = ((data || []) as { id: string; name: string | null }[])
+                .filter(r => r.name?.trim())
+                .map(r => ({ id: r.id, name: r.name!.trim() }))
+                .sort((a, b) => a.name.localeCompare(b.name, "ar"));
+            setPeople(rows);
+            setLoading(false);
+        });
+        return () => { alive = false; };
+    }, [open, branchId, rolesKey]);
+    return { people, loading };
+}
+
+const selectCls = "w-full bg-card border border-border rounded-xl p-2.5 text-sm text-foreground focus:border-emerald-500 focus:outline-none";
+const primaryCls = "w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition-colors flex items-center justify-center gap-2 disabled:opacity-50";
+
+/** «تسليم للمشرف»: opened → awaiting_supervisor, with the supervisor who will receive it. */
+export function HandoverButton({ reportId, branchId, onDone, className, compact = false }: {
+    reportId: string;
+    branchId: string | null | undefined;
+    onDone?: () => void;
+    className?: string;
+    compact?: boolean;
+}) {
+    const [open, setOpen] = useState(false);
+    const [supervisorId, setSupervisorId] = useState("");
+    const [note, setNote] = useState("");
+    const [saving, setSaving] = useState(false);
+    const { people, loading } = useBranchStaff(open, branchId, ["Supervisor"]);
+
+    const submit = async () => {
+        if (!supervisorId) { showError("اختر المشرف", "اختر المشرف اللي يستلم الأمر."); return; }
+        setSaving(true);
+        const { error } = await transitionOrder(reportId, "awaiting_supervisor", { supervisor_id: supervisorId }, note);
+        setSaving(false);
+        if (error) { showError("تعذّر التسليم", error); return; }
+        setOpen(false);
+        showSuccess("تم التسليم", "الأمر وصل للمشرف وراحله إشعار.");
+        onDone?.();
+    };
+
+    return (
+        <>
+            <button
+                type="button"
+                onClick={() => { setSupervisorId(""); setNote(""); setOpen(true); }}
+                className={className ?? "px-5 py-2.5 rounded-xl bg-amber-600 text-white font-bold hover:bg-amber-500 transition-colors flex items-center gap-2"}
+                title="تسليم الأمر لمشرف الفرع"
+            >
+                <Send size={compact ? 16 : 18} />{compact ? <span className="md:hidden">تسليم</span> : " تسليم للمشرف"}
+            </button>
+            <Modal isOpen={open} onClose={() => !saving && setOpen(false)} title="تسليم للمشرف" size="sm">
+                <div className="space-y-4" dir="rtl">
+                    <label className="block text-sm font-bold text-muted-foreground">المشرف
+                        {loading ? (
+                            <div className="mt-2 flex items-center gap-2 text-xs"><Loader2 size={14} className="animate-spin" /> جاري التحميل…</div>
+                        ) : people.length === 0 ? (
+                            <p className="mt-2 text-xs text-amber-400">ماكو مشرف بحساب فعّال بهذا الفرع. أضفه من الإعدادات.</p>
+                        ) : (
+                            <select value={supervisorId} onChange={e => setSupervisorId(e.target.value)} className={`${selectCls} mt-2`}>
+                                <option value="">— اختر —</option>
+                                {people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                            </select>
+                        )}
+                    </label>
+                    <label className="block text-sm font-bold text-muted-foreground">ملاحظة (اختياري)
+                        <input value={note} onChange={e => setNote(e.target.value)} className={`${selectCls} mt-2`} placeholder="مثلاً: الزبون مستعجل" />
+                    </label>
+                    <button type="button" onClick={submit} disabled={saving || !supervisorId} className={primaryCls}>
+                        {saving ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />} تسليم
+                    </button>
+                </div>
+            </Modal>
+        </>
+    );
+}
+
+/** «استلام وتجهيز المواد»: awaiting_supervisor (or opened) → preparing, with technician and bay.
+ *  The technician list is the branch's technician accounts plus the names kept in the branch's
+ *  suggestion list (many technicians have no account): an account also fills technician_id. */
+export function ReceiveButton({ reportId, branchId, initialBay, bayOptions = [], technicianNames = [], onDone, className }: {
+    reportId: string;
+    branchId: string | null | undefined;
+    initialBay?: string | null;
+    bayOptions?: string[];
+    technicianNames?: string[];
+    onDone?: (picked: { technicianName: string | null; bay: string | null }) => void;
+    className?: string;
+}) {
+    const [open, setOpen] = useState(false);
+    const [technician, setTechnician] = useState("");   // "id:<uuid>" (account) or "name:<text>" (list)
+    const [bay, setBay] = useState("");
+    const [saving, setSaving] = useState(false);
+    const { people, loading } = useBranchStaff(open, branchId, ["Technician"]);
+    const accountNames = new Set(people.map(p => p.name));
+    const listOnly = Array.from(new Set(technicianNames.map(n => n.trim()).filter(n => n && !accountNames.has(n))))
+        .sort((a, b) => a.localeCompare(b, "ar"));
+
+    const submit = async () => {
+        if (!technician) { showError("اختر الفني", "اختر الفني اللي يشتغل على السيارة."); return; }
+        if (!bay.trim()) { showError("اختر الخانة", "اكتب أو اختر رقم الخانة."); return; }
+        const isAccount = technician.startsWith("id:");
+        const value = technician.slice(technician.indexOf(":") + 1);
+        setSaving(true);
+        const { error } = await transitionOrder(reportId, "preparing", {
+            ...(isAccount ? { technician_id: value } : {}),
+            bay_number: bay.trim(),
+        });
+        setSaving(false);
+        if (error) { showError("تعذّر الاستلام", error); return; }
+        setOpen(false);
+        showSuccess("تم الاستلام", "جهّز المواد، وبعدها اضغط «بدء العمل».");
+        onDone?.({ technicianName: isAccount ? (people.find(p => p.id === value)?.name ?? null) : value, bay: bay.trim() });
+    };
+
+    return (
+        <>
+            <button
+                type="button"
+                onClick={() => { setTechnician(""); setBay(initialBay || ""); setOpen(true); }}
+                className={className ?? "px-6 py-2.5 rounded-xl bg-cyan-600 text-white font-bold hover:bg-cyan-500 transition-colors flex items-center gap-2 shadow-lg shadow-cyan-500/20"}
+            >
+                <PackageCheck size={18} /> استلام وتجهيز المواد
+            </button>
+            <Modal isOpen={open} onClose={() => !saving && setOpen(false)} title="استلام وتجهيز المواد" size="sm">
+                <div className="space-y-4" dir="rtl">
+                    <label className="block text-sm font-bold text-muted-foreground">الفني
+                        {loading ? (
+                            <div className="mt-2 flex items-center gap-2 text-xs"><Loader2 size={14} className="animate-spin" /> جاري التحميل…</div>
+                        ) : people.length === 0 && listOnly.length === 0 ? (
+                            <p className="mt-2 text-xs text-amber-400">ماكو فني بهذا الفرع. أضفه من الإعدادات أو من قوائم الموظفين.</p>
+                        ) : (
+                            <select value={technician} onChange={e => setTechnician(e.target.value)} className={`${selectCls} mt-2`}>
+                                <option value="">— اختر —</option>
+                                {people.map(p => <option key={p.id} value={`id:${p.id}`}>{p.name}</option>)}
+                                {listOnly.map(n => <option key={n} value={`name:${n}`}>{n}</option>)}
+                            </select>
+                        )}
+                    </label>
+                    <label className="block text-sm font-bold text-muted-foreground">الخانة
+                        <input value={bay} onChange={e => setBay(e.target.value)} list={`bays-${reportId}`} className={`${selectCls} mt-2`} placeholder="رقم الخانة" />
+                        <datalist id={`bays-${reportId}`}>{bayOptions.map(b => <option key={b} value={b} />)}</datalist>
+                    </label>
+                    <button type="button" onClick={submit} disabled={saving || !technician || !bay.trim()} className={primaryCls}>
+                        {saving ? <Loader2 size={18} className="animate-spin" /> : <PackageCheck size={18} />} استلام
+                    </button>
+                </div>
+            </Modal>
+        </>
+    );
+}

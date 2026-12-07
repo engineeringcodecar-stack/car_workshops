@@ -17,6 +17,8 @@ export const PERMISSION_TREE: PermissionSection[] = [
     {
         title: "العمل اليومي", pages: [
             tab("reception", [
+                { key: "orders.create", label: "يفتح أمر عمل جديد" },
+                { key: "orders.handover", label: "يسلّم الأمر للمشرف", hint: "يختار مشرف الفرع ويوصله إشعار" },
                 { key: "orders.reopen", label: "يرجّع الأمر المنتهي للعمل", hint: "وإذا فاتورته مغلقة تنفتح من جديد (تنسجل بالرقابة)" },
                 { key: "orders.delete", label: "يحذف أمر عمل أو فاتورة", hint: "من الاستقبال وسجل العملاء" },
                 { key: "orders.move_branch", label: "ينقل الأمر لفرع ثاني" },
@@ -25,7 +27,11 @@ export const PERMISSION_TREE: PermissionSection[] = [
                 { key: "parts.cancel", label: "يلغي طلب القطعة أو يرجّعه" },
                 { key: "parts.archive", label: "يأرشف الطلب", hint: "يختفي من القائمة" },
             ]),
-            tab("work-orders"),
+            tab("work-orders", [
+                { key: "orders.receive", label: "يستلم الأمر ويجهز المواد", hint: "يختار الفني والخانة" },
+                { key: "orders.start", label: "يبدأ العمل" },
+                { key: "orders.finish", label: "ينهي الخدمة", hint: "الأمر يروح للتدقيق والمحاسبة" },
+            ]),
             tab("audit", [
                 { key: "audit.close", label: "يغلق ويحاسب الفاتورة", hint: "الخصم ضمن حد الخصم مالته" },
                 { key: "audit.exclude", label: "يحذف فاتورة من المحاسبة ويرجّعها", hint: "أمر العمل يبقى" },
@@ -107,15 +113,15 @@ export function priceColumnsFor(permissions: string[]): string[] {
 export const ROLE_TEMPLATES: Record<string, { pages: string[]; permissions: string[] }> = {
     Receptionist: {
         pages: ["dashboard", "reception", "parts-requests", "suggestions", "work-orders", "audit", "customers", "reports", "inventory"],
-        permissions: ["inventory.price_sell", "orders.reopen", "orders.delete", "audit.close", "audit.exclude", "parts.cancel"],
+        permissions: ["inventory.price_sell", "orders.create", "orders.handover", "orders.reopen", "orders.delete", "audit.close", "audit.exclude", "parts.cancel"],
     },
     Supervisor: {
         pages: ["dashboard", "reception", "parts-requests", "suggestions", "work-orders", "audit", "customers", "reports", "inventory", "sales-reports", "sales-plan"],
-        permissions: ["inventory.price_sell", "orders.reopen", "orders.delete", "audit.close", "audit.exclude", "parts.cancel", "parts.archive"],
+        permissions: ["inventory.price_sell", "orders.create", "orders.receive", "orders.start", "orders.finish", "orders.reopen", "orders.delete", "audit.close", "audit.exclude", "parts.cancel", "parts.archive"],
     },
     BranchManager: {
         pages: ["dashboard", "reception", "parts-requests", "suggestions", "work-orders", "audit", "customers", "contracts", "reports", "inventory", "sales-reports", "sales-plan", "settings"],
-        permissions: ["inventory.price_sell", "inventory.price_purchase", "inventory.add", "inventory.edit", "inventory.delete", "reports.amounts", "orders.reopen", "orders.delete", "orders.move_branch", "contracts.payment_add", "audit.close", "audit.exclude", "parts.cancel", "parts.archive", "sales_plan.edit", "settings.users_add", "settings.users_edit", "settings.users_delete"],
+        permissions: ["inventory.price_sell", "inventory.price_purchase", "inventory.add", "inventory.edit", "inventory.delete", "reports.amounts", "orders.create", "orders.handover", "orders.receive", "orders.start", "orders.finish", "orders.reopen", "orders.delete", "orders.move_branch", "contracts.payment_add", "audit.close", "audit.exclude", "parts.cancel", "parts.archive", "sales_plan.edit", "settings.users_add", "settings.users_edit", "settings.users_delete"],
     },
     Technician: { pages: [], permissions: [] },
 };

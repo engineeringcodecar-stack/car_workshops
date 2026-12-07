@@ -262,6 +262,10 @@ export interface Database {
           technician_rating_notes: string | null
           contract_id: string | null
           selected_services: any[]
+          workflow_stage: string | null
+          opened_by: string | null
+          handed_over_at: string | null
+          received_at: string | null
         }
         Insert: {
           id?: string
@@ -289,6 +293,10 @@ export interface Database {
           technician_rating_notes?: string | null
           contract_id?: string | null
           selected_services?: any[]
+          workflow_stage?: string | null
+          opened_by?: string | null
+          handed_over_at?: string | null
+          received_at?: string | null
         }
         Update: {
           id?: string
@@ -316,6 +324,10 @@ export interface Database {
           technician_rating_notes?: string | null
           contract_id?: string | null
           selected_services?: any[]
+          workflow_stage?: string | null
+          opened_by?: string | null
+          handed_over_at?: string | null
+          received_at?: string | null
         }
         Relationships: [
           {
