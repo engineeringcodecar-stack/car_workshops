@@ -12,6 +12,15 @@ import { supabase } from "@/lib/supabase";
 import { dmy, monthLabel, pctText, recentMonths, serviceName, thisMonth, type OverviewRow } from "@/lib/goals";
 
 type Edit = { target: string; bonus: string; visible: boolean };
+// «موظف جديد» (goal from colleagues' average) and «جزء من الشهر» (joined inside the month).
+function StaffMarks({ g }: { g: OverviewRow["goals"][number] }) {
+    const share = g.month_share == null ? 1 : Number(g.month_share);
+    if (!g.new_staff && share >= 1) return null;
+    return <span className="inline-flex flex-wrap gap-1 ms-2 align-middle">
+        {g.new_staff && <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/10 text-sky-500 border border-sky-500/30" title="الهدف من معدل زملائه، بدون زيادة">موظف جديد</span>}
+        {share < 1 && <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-violet-500/10 text-violet-500 border border-violet-500/30" title={`الهدف مصغّر لـ ${arNum(Math.round(share * 100))}٪ من الشهر`}>جزء من الشهر</span>}
+    </span>;
+}
 const ROLE_AR: Record<string, string> = { Receptionist: "استقبال", Supervisor: "مشرف" };
 const inputCls = "w-24 px-2 py-1.5 rounded-lg bg-background border border-border text-foreground text-sm text-center tabular-nums focus:outline-none focus:border-rose-500";
 const nextMonth = () => { const m = recentMonths(1)[0]; const [y, mo] = m.split("-").map(Number); const d = new Date(Date.UTC(y, mo, 1)); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-01`; };
@@ -42,6 +51,7 @@ export default function GoalsAdminPage() {
     const goals = useMemo(() => rows.flatMap(r => r.goals.map(g => ({ row: r, g }))), [rows]);
     const drafts = goals.filter(x => x.g.status === "draft").length;
     const dirty = Object.keys(edits).length;
+    const published = goals.some(x => x.g.status === "published");
     const editOf = (id: string, g: OverviewRow["goals"][number]): Edit =>
         edits[id] || { target: String(g.target), bonus: g.bonus_amount == null ? "" : String(g.bonus_amount), visible: !!g.bonus_visible };
     const setEdit = (id: string, g: OverviewRow["goals"][number], patch: Partial<Edit>) => setEdits(prev => ({ ...prev, [id]: { ...editOf(id, g), ...patch } }));
@@ -66,7 +76,7 @@ export default function GoalsAdminPage() {
         const { data, error } = await rpc("goals_generate", { p_month: month });
         setBusy("");
         if (error) { showError("ما تولدت الأهداف", dbMessage(error)); return; }
-        showSuccess("تولدت الأهداف", `جديدة ${arNum(data?.created || 0)}، محدّثة ${arNum(data?.updated || 0)}، منشورة بقت ${arNum(data?.published_kept || 0)}، محذوفة ${arNum(data?.removed_drafts || 0)}`);
+        showSuccess("تولدت الأهداف", `جديدة ${arNum(data?.created || 0)}، محدّثة ${arNum(data?.updated || 0)}، منشورة بقت ${arNum(data?.published_kept || 0)}، محذوفة ${arNum(data?.removed_drafts || 0)}${data?.new_staff ? `، موظفين جدد ${arNum(data.new_staff)}` : ""}`);
         load();
     };
     const save = async () => { if (await saveAll()) { showSuccess("انحفظ", "انحفظت التعديلات."); load(); } };
@@ -119,6 +129,13 @@ export default function GoalsAdminPage() {
                     <button type="button" onClick={publish} disabled={busy !== "" || !drafts} className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold flex items-center gap-2 disabled:opacity-50">
                         {busy === "publish" ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />} نشر {drafts ? `(${arNum(drafts)})` : ""}</button>
                 </div>
+                {published && drafts > 0 && (
+                    <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/40 flex flex-wrap items-center justify-between gap-3">
+                        <p className="flex items-center gap-2 text-sm font-bold text-amber-500"><AlertTriangle size={18} /> اكو أهداف جديدة ما منشورة ({arNum(drafts)})</p>
+                        <button type="button" onClick={publish} disabled={busy !== ""} className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold flex items-center gap-2 disabled:opacity-50">
+                            {busy === "publish" ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />} نشر</button>
+                    </div>
+                )}
                 <section className="glass-card rounded-2xl overflow-x-auto">
                     {goals.length === 0 ? <p className="p-6 text-sm text-muted-foreground">ماكو أهداف لهذا الشهر. اضغط «توليد الأهداف».</p> : (
                         <table className="w-full text-sm">
@@ -131,7 +148,7 @@ export default function GoalsAdminPage() {
                                 return (
                                     <tr key={g.id} className={`border-b border-border/50 ${edits[g.id] ? "bg-blue-500/5" : ""}`}>
                                         <td className="p-3"><p className="font-bold">{row.name}</p><p className="text-[11px] text-muted-foreground">{ROLE_AR[row.role] || row.role}{row.branch ? ` · ${row.branch}` : ""}</p></td>
-                                        <td className="p-3">{serviceName(g.service_key, g.title)}</td>
+                                        <td className="p-3">{serviceName(g.service_key, g.title)}<StaffMarks g={g} /></td>
                                         <td className="p-3 tabular-nums">{g.base_avg == null ? "—" : Number(g.base_avg).toFixed(2)}</td>
                                         <td className="p-3"><input inputMode="numeric" value={e.target} onChange={ev => setEdit(g.id, g, { target: ev.target.value.replace(/[^\d]/g, "") })} className={inputCls} /></td>
                                         <td className="p-3"><input inputMode="numeric" value={e.bonus} placeholder="—" onChange={ev => setEdit(g.id, g, { bonus: ev.target.value.replace(/[^\d]/g, "") })} className={`${inputCls} w-28`} /></td>
@@ -145,7 +162,7 @@ export default function GoalsAdminPage() {
                         </table>
                     )}
                 </section>
-                <p className="text-xs text-muted-foreground">الهدف = معدل آخر 3 أشهر كاملة × 1.3 مقرّب للأعلى (أقل شي 1). الخدمة اللي معدلها صفر ما إلها هدف. المكافأة ما توصل للموظف إلا إذا علّمت «إظهار المكافأة».</p>
+                <p className="text-xs text-muted-foreground">الهدف = معدل آخر 3 أشهر كاملة × 1.3 مقرّب للأعلى (أقل شي 1). الخدمة اللي معدلها صفر ما إلها هدف. الموظف اللي عمره أقل من 3 أشهر ينقسم معدله على أشهره الكاملة. «موظف جديد»: ما عنده مبيعات بأشهر كاملة، فهدفه معدل زملائه (نفس الفرع والدور) بدون زيادة. «جزء من الشهر»: انضم بنص الشهر، فهدفه مصغّر على الأيام الباقية. المكافأة ما توصل للموظف إلا إذا علّمت «إظهار المكافأة».</p>
             </> : (
                 <section className="space-y-3">
                     {rows.length === 0 && <p className="glass-card p-6 rounded-2xl text-sm text-muted-foreground">ماكو موظفين بهذا الشهر.</p>}
@@ -167,7 +184,7 @@ export default function GoalsAdminPage() {
                                         {r.goals.map(g => (
                                             <div key={g.id} className={`p-3 rounded-xl border ${g.reached ? "border-emerald-500/40 bg-emerald-500/5" : "border-border bg-background/40"}`}>
                                                 <div className="flex items-center justify-between gap-2 text-sm">
-                                                    <span className="font-bold">{serviceName(g.service_key, g.title)}</span>
+                                                    <span className="font-bold">{serviceName(g.service_key, g.title)}<StaffMarks g={g} /></span>
                                                     {g.status === "draft" ? <span className="text-[10px] text-amber-500">مسودة</span> : g.reached ? <CheckCircle2 size={14} className="text-emerald-500" /> : null}
                                                 </div>
                                                 <p className="text-sm mt-1">{arNum(g.achieved)} / {arNum(g.target)} <span className="text-xs text-muted-foreground">({arNum(Math.round(g.pct))}٪)</span></p>

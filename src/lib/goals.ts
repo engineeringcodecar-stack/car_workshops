@@ -23,6 +23,8 @@ export type AdminGoal = {
     id: string; service_key: string; title: string; status: "draft" | "published";
     base_avg: number | null; growth_pct: number | null; target: number; achieved: number; pct: number; reached: boolean;
     bonus_amount: number | null; bonus_visible: boolean; bonus_earned: number;
+    /** 20261238: the colleagues' average with no growth (growth_pct 0), and the share of the month for a mid-month joiner. */
+    new_staff?: boolean; month_share?: number | null;
 };
 export type OverviewRow = {
     employee_id: string; name: string; role: string; branch_id: string | null; branch: string | null;
