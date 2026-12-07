@@ -14,7 +14,7 @@ import Link from "next/link";
 import { AlertTriangle, Building2, Clock, Loader2, LogOut, Play, Square } from "lucide-react";
 import { useAuth } from "@/lib/AuthProvider";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
-import { AUTO_END_FLAG, AUTO_END_MESSAGE, arClock, arNum, attendanceMissing, dbMessage, fmtClock12, rpc, type ShiftStatus } from "@/lib/attendance";
+import { AUTO_END_FLAG, AUTO_END_MESSAGE, attendanceMissing, dbMessage, enClock, enNum, rpc, type ShiftStatus } from "@/lib/attendance";
 
 type State =
     | { kind: "loading" }
@@ -145,7 +145,7 @@ export default function ShiftGate({ children, disabled = false }: { children: Re
     );
 }
 
-/** «دوامي ٣:٤٢ · ١١٬١٠٠ د.ع» and «إنهاء الدوام», at the top of every page while a shift is open. */
+/** «دوامي 3:42:15 | 11,100 د.ع» and «إنهاء الدوام», at the top of every page while a shift is open. */
 export function ShiftStrip() {
     const { state, endShift } = useShift();
     const [now, setNow] = useState(() => Date.now());
@@ -159,13 +159,13 @@ export function ShiftStrip() {
     const ms = now - new Date(open.started_at).getTime();
     const type = open.wage_type || state.status.wage_type;
     const rate = Number(open.wage_rate ?? state.status.wage_rate ?? 0);
-    const pay = !(rate > 0) ? "الأجر غير محدد" : type === "daily" ? "يومية ✓" : `${arNum((ms / 3600000) * rate)} د.ع`;
+    const pay = !(rate > 0) ? "الأجر غير محدد" : type === "daily" ? "يومية ✓" : `${enNum((ms / 3600000) * rate)} د.ع`;
     return (
         <div className="print:hidden sticky top-16 lg:top-0 z-30 flex items-center justify-between gap-2 px-4 py-2 bg-emerald-500/10 border-b border-emerald-500/30 backdrop-blur-md" dir="rtl">
             <Link href="/my/shift" className="flex items-center gap-2 text-sm font-bold text-emerald-500 min-w-0">
                 <Clock size={16} className="shrink-0" />
-                <span className="truncate">دوامي <bdi dir="ltr">{arClock(ms)}</bdi> <span className="opacity-50">|</span> <bdi>{pay}</bdi>
-                    {open.planned_end_at && <> <span className="opacity-50">|</span> <bdi>ينتهي {fmtClock12(open.planned_end_at)}</bdi></>}</span>
+                {/* The planned end is not shown to the employee (owner's request); it is only used to sign out. */}
+                <span className="truncate">دوامي <bdi dir="ltr" className="tabular-nums">{enClock(ms)}</bdi> <span className="opacity-50">|</span> <bdi>{pay}</bdi></span>
             </Link>
             <button type="button" onClick={endShift}
                 className="shrink-0 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1.5">

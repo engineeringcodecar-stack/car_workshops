@@ -125,7 +125,7 @@ export default function AttendancePage() {
                     {present.length === 0 ? <p className="p-6 text-sm text-muted-foreground flex items-center gap-2"><Users size={16} /> ماكو أحد بالدوام هسه.</p> : (
                         <table className="w-full text-sm">
                             <thead><tr className="text-muted-foreground text-xs border-b border-border">
-                                <th className="p-3 text-right">الموظف</th><th className="p-3 text-right">الفرع</th><th className="p-3 text-right">من</th><th className="p-3 text-right">المدة</th><th className="p-3 text-right">آخر نشاط</th>
+                                <th className="p-3 text-right">الموظف</th><th className="p-3 text-right">الفرع</th><th className="p-3 text-right">من</th><th className="p-3 text-right">المدة</th><th className="p-3 text-right">النهاية المقررة</th><th className="p-3 text-right">آخر نشاط</th>
                             </tr></thead>
                             <tbody>{present.map(p => (
                                 <tr key={p.id} className="border-b border-border/50">
@@ -133,6 +133,7 @@ export default function AttendancePage() {
                                     <td className="p-3">{p.branch?.name || "—"}</td>
                                     <td className="p-3 whitespace-nowrap">{fmtBaghdad(p.started_at)}</td>
                                     <td className="p-3 whitespace-nowrap">{arHours(durationHours(p))}</td>
+                                    <td className="p-3 whitespace-nowrap">{p.planned_end_at ? fmtBaghdad(p.planned_end_at) : <span className="text-muted-foreground">بدون</span>}</td>
                                     <td className="p-3 whitespace-nowrap text-muted-foreground">{ago(p.last_activity_at)}</td>
                                 </tr>
                             ))}</tbody>
@@ -180,7 +181,8 @@ export default function AttendancePage() {
                                             <td className="p-3 font-bold">{r.employee?.name || empName(r.employee_id)}</td>
                                             <td className="p-3">{r.branch?.name || "—"}</td>
                                             <td className={`p-3 whitespace-nowrap ${voided ? "line-through" : ""}`}>{fmtBaghdad(r.started_at)}</td>
-                                            <td className={`p-3 whitespace-nowrap ${voided ? "line-through" : ""}`}>{r.ended_at ? fmtBaghdad(r.ended_at) : <span className="text-emerald-500 font-bold">مفتوح</span>}</td>
+                                            <td className={`p-3 whitespace-nowrap ${voided ? "line-through" : ""}`}>{r.ended_at ? fmtBaghdad(r.ended_at) : <span className="text-emerald-500 font-bold">مفتوح</span>}
+                                                {!r.ended_at && r.planned_end_at && <span className="block text-[11px] text-muted-foreground">مقرر: {fmtBaghdad(r.planned_end_at)}</span>}</td>
                                             <td className="p-3 whitespace-nowrap">{arHours(durationHours(r))}</td>
                                             <td className="p-3 text-xs space-y-1 min-w-48">
                                                 {voided ? <p className="font-bold text-rose-500">ملغى: {r.void_reason}</p>

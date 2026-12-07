@@ -53,6 +53,22 @@ export function arClock(ms: number) {
     const h = Math.floor(mins / 60), m = mins % 60;
     return `${AR.format(h)}:${new Intl.NumberFormat("ar-IQ", { minimumIntegerDigits: 2 }).format(m)}`;
 }
+// The employee's own screens (the strip and «دوامي») use English digits, as the owner asked.
+const EN = new Intl.NumberFormat("en-US");
+const pad2 = (n: number) => String(n).padStart(2, "0");
+/** 11100 → «11,100». */
+export const enNum = (n: number) => EN.format(Math.round(n));
+/** Elapsed milliseconds as «3:42:15» (hours:minutes:seconds). */
+export function enClock(ms: number) {
+    const secs = Math.max(0, Math.floor(ms / 1000));
+    return `${Math.floor(secs / 3600)}:${pad2(Math.floor(secs / 60) % 60)}:${pad2(secs % 60)}`;
+}
+/** Hours as «3 س 42 د». */
+export function enHours(hours: number) {
+    const mins = Math.max(0, Math.round(hours * 60));
+    const h = Math.floor(mins / 60), m = mins % 60;
+    return h > 0 ? `${h} س ${m} د` : `${m} د`;
+}
 /** Hours as «٣ س ٤٢ د». */
 export function arHours(hours: number) {
     const mins = Math.max(0, Math.round(hours * 60));
