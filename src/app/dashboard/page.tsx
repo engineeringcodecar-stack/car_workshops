@@ -2,6 +2,7 @@
 
 import { carsCount } from "@/lib/format";
 import MyTasksPanel from "@/components/MyTasksPanel";
+import DashboardGoalCards from "@/components/goals/DashboardGoalCards";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { useAuth } from "@/lib/AuthProvider";
 import {
@@ -314,6 +315,9 @@ export default function Home() {
         <div className="min-h-screen pb-24 font-ibm bg-gradient-to-br from-[var(--color-background)] to-[var(--color-background)]" dir="rtl">
 
             <div className="p-6 md:p-8 space-y-8 max-w-[1600px] mx-auto animate-fade-in">
+
+                {/* «أهدافي» / «مهامي» for reception and supervisors, «متابعة الأهداف» for the owner and admin */}
+                <DashboardGoalCards />
 
                 {/* 2. Page Title & Actions */}
                 <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">

@@ -147,6 +147,7 @@ export function Sidebar() {
             title: "الرئيسية",
             items: [
                 // First, as Abbas asked: what the employee has to do today.
+                { href: "/my/goals", label: "أهدافي", icon: <Target size={20} /> },
                 { href: "/my/tasks", label: "مهامي", icon: <ListTodo size={20} /> },
                 { href: "/dashboard", label: "لوحة التحكم", icon: <LayoutDashboard size={20} /> },
                 // المساعد الذكي مخفي مؤقتاً من القائمة (الكود جاهز — يُعاد تفعيله بإزالة التعليق).
@@ -191,7 +192,7 @@ export function Sidebar() {
             items: [
                 { href: "/hr/employees", label: "الموظفون", icon: <UserCircle size={20} />, roles: ["Owner", "Admin"] },
                 { href: "/attendance", label: "الدوام", icon: <Clock size={20} />, roles: ["Owner", "Admin"] },
-                { href: "/goals", label: "الأهداف", icon: <Target size={20} />, roles: ["Owner", "Admin"] },
+                { href: "/goals", label: "المهام الشهرية", icon: <Target size={20} />, roles: ["Owner", "Admin"] },
                 { href: "/oversight", label: "الرقابة الإدارية", icon: <ShieldAlert size={20} />, roles: ["Owner", "Admin", "BranchManager"] },
                 // { href: "/whatsapp", label: "ربط الواتساب والجدوى", icon: <MessageSquare size={20} /> },
                 { href: "/settings", label: "الإعدادات", icon: <Settings size={20} /> },
@@ -202,8 +203,6 @@ export function Sidebar() {
             title: "حسابي",
             items: [
                 { href: "/my/profile", label: "حسابي الشخصي", icon: <UserRound size={20} /> },
-                { href: "/my/shift", label: "دوامي", icon: <Clock size={20} /> },
-                { href: "/my/goals", label: "أهدافي", icon: <Target size={20} /> },
             ]
         },
         /* -- مخفية مؤقتاً لتبسيط النظام بناءً على طلب العميل --
