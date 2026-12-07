@@ -6,7 +6,9 @@
 -- What counts
 --   A «sold service» is a key of selected_services[0].services on an order whose status is
 --   «تم الانتهاء», with price > 0 (price with everything but digits removed; Arabic digits read as 0-9).
---   Its month is the Baghdad month of completed_at (orders without completed_at are not counted).
+--   An order's date is COALESCE(completed_at, created_at): direct sales (order_type 'sale') are finished
+--   without completed_at, so they fall back to created_at. Its month is the Baghdad month of that date.
+--   Direct sales carry no services, so they count only in the discount share, order count and sales.
 --   It is credited to whoever added it from «إضافة خدمة» (service_credits), otherwise to whoever
 --   opened the order (opened_by, or receptionist_id for older orders).
 -- Goals
@@ -77,8 +79,10 @@ CREATE INDEX IF NOT EXISTS service_credits_employee ON public.service_credits (e
 ALTER TABLE public.service_credits ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.service_credits FROM PUBLIC, anon, authenticated;   -- written and read by the functions only
 
--- The month queries read finished orders by completed_at.
+-- The month queries read finished orders by completed_at, or by created_at when completed_at is empty.
 CREATE INDEX IF NOT EXISTS inspection_reports_completed_at ON public.inspection_reports (completed_at);
+-- Only the rows without completed_at (direct sales) are read by created_at, so the index holds those alone.
+CREATE INDEX IF NOT EXISTS inspection_reports_created_at_open ON public.inspection_reports (created_at) WHERE completed_at IS NULL;
 
 -- ── Helpers ────────────────────────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION public.goal_num(p TEXT)
@@ -118,19 +122,19 @@ BEGIN
     RETURN me;
 END $$;
 
--- Baghdad month bounds as timestamptz, so the completed_at index is used.
+-- Baghdad month bounds as timestamptz, so the completed_at / created_at indexes are used.
 CREATE OR REPLACE FUNCTION public.goal_month_from(p_month DATE)
 RETURNS TIMESTAMPTZ LANGUAGE sql IMMUTABLE AS $$
     SELECT (date_trunc('month', p_month)::date)::timestamp AT TIME ZONE 'Asia/Baghdad'
 $$;
 
--- Every sold service of the finished orders completed in [p_from, p_to) (Baghdad months), with who it
+-- Every sold service of the finished orders dated (COALESCE(completed_at, created_at)) in [p_from, p_to) (Baghdad months), with who it
 -- counts for and its month.
 CREATE OR REPLACE FUNCTION public.goal_sales(p_from DATE, p_to DATE)
 RETURNS TABLE (report_id UUID, month DATE, service_key TEXT, employee_id UUID)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
     SELECT r.id,
-           date_trunc('month', r.completed_at AT TIME ZONE 'Asia/Baghdad')::date,
+           date_trunc('month', COALESCE(r.completed_at, r.created_at) AT TIME ZONE 'Asia/Baghdad')::date,
            s.key,
            COALESCE(c.employee_id, r.opened_by, r.receptionist_id)
     FROM public.inspection_reports r
@@ -140,19 +144,20 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
              THEN r.selected_services::jsonb -> 0 -> 'services' ELSE '{}'::jsonb END) AS s(key, val)
     LEFT JOIN public.service_credits c ON c.report_id = r.id AND c.service_key = s.key
     WHERE r.status::text = 'تم الانتهاء'
-      AND r.completed_at >= public.goal_month_from(p_from)
-      AND r.completed_at <  public.goal_month_from(p_to)
+      AND ((r.completed_at >= public.goal_month_from(p_from) AND r.completed_at < public.goal_month_from(p_to))
+        OR (r.completed_at IS NULL AND r.created_at >= public.goal_month_from(p_from) AND r.created_at < public.goal_month_from(p_to)))
       AND jsonb_typeof(s.val) = 'object'
       AND public.goal_num(s.val ->> 'price') > 0
 $$;
 
--- Discount share per employee for the finished orders they opened in [p_from, p_to).
+-- Discount share, order count and sales per employee for the finished orders they opened, direct sales
+-- included, dated (COALESCE(completed_at, created_at)) in [p_from, p_to).
 CREATE OR REPLACE FUNCTION public.goal_discounts(p_from DATE, p_to DATE)
 RETURNS TABLE (employee_id UUID, month DATE, orders INTEGER, discount NUMERIC, grand_total NUMERIC, net_total NUMERIC, pct NUMERIC)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
     WITH o AS (
         SELECT COALESCE(r.opened_by, r.receptionist_id) AS emp,
-               date_trunc('month', r.completed_at AT TIME ZONE 'Asia/Baghdad')::date AS m,
+               date_trunc('month', COALESCE(r.completed_at, r.created_at) AT TIME ZONE 'Asia/Baghdad')::date AS m,
                public.goal_num(CASE WHEN jsonb_typeof(r.selected_services::jsonb) = 'array'
                                     THEN r.selected_services::jsonb -> 0 -> 'pricing' ->> 'discount' END) AS disc,
                public.goal_num(CASE WHEN jsonb_typeof(r.selected_services::jsonb) = 'array'
@@ -160,8 +165,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
                COALESCE(r.total_price, 0)::numeric AS net
         FROM public.inspection_reports r
         WHERE r.status::text = 'تم الانتهاء'
-          AND r.completed_at >= public.goal_month_from(p_from)
-          AND r.completed_at <  public.goal_month_from(p_to)
+          AND ((r.completed_at >= public.goal_month_from(p_from) AND r.completed_at < public.goal_month_from(p_to))
+            OR (r.completed_at IS NULL AND r.created_at >= public.goal_month_from(p_from) AND r.created_at < public.goal_month_from(p_to)))
     )
     SELECT emp, m, count(*)::int, sum(disc), sum(grand), sum(net),
            CASE WHEN sum(grand) > 0 THEN round(sum(disc) * 100 / sum(grand), 2) ELSE 0 END
