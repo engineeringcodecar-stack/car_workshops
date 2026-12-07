@@ -1,7 +1,7 @@
 "use client";
 
 import { billedLines } from "@/lib/closedInvoice";
-import { HandoverButton } from "@/components/WorkOrderStageButtons";
+import { HandoverDialog } from "@/components/WorkOrderStageButtons";
 import { transitionOrder } from "@/lib/workflow";
 import { ROUTE_CITIES, ROUTE_SEP, routeCities, normalizeRoute } from "@/lib/driverRoutes";
 import { useUnsavedGuard, useScrollTopOn } from "@/lib/useUnsavedGuard";
@@ -633,9 +633,8 @@ export default function StandardReception({
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [createdWorkOrderId, setCreatedWorkOrderId] = useState<string | null>(null);
-    // A new order opened by reception waits for «تسليم للمشرف» (a supervisor's own order is received at once).
-    const [createdNeedsHandover, setCreatedNeedsHandover] = useState(false);
-    const [createdBranchId, setCreatedBranchId] = useState<string | null>(null);
+    // «تسليم للورشة» opens the supervisor window right after saving (a supervisor's own order is received at once).
+    const [handoverTarget, setHandoverTarget] = useState<{ id: string; branchId: string | null } | null>(null);
     // Leaving with typed data asks first; each step opens at the top of the page.
     const formDirty = !createdWorkOrderId && (!!editReportId || step > 1 || !!(name.trim() || phone.trim() || make.trim() || plateNumber.trim()));
     const mayLeave = useUnsavedGuard(formDirty);
@@ -1140,11 +1139,13 @@ export default function StandardReception({
         setStep(3); 
     };
 
+    // «حفظ فقط» and «حفظ وطباعة / مسودة» keep the order «مفتوح» (reception may still edit it).
     const handleSaveDraft = async () => saveWorkOrder('تم الاستلام', null, false);
     const handleSaveOnly = async () => saveWorkOrder('تم الاستلام', null, true);
     // Hand the car over to the workshop floor as "received" — the timer does NOT start here.
     // The supervisor starts the service (and sets its estimated time) from ساحة الورشة.
-    const handleStartWorkOrder = async () => saveWorkOrder('تم الاستلام', null, false);
+    // «تسليم للورشة»: save, then hand it over (opened → awaiting_supervisor) in the same go.
+    const handleStartWorkOrder = async () => saveWorkOrder('تم الاستلام', null, false, true);
 
     /**
      * The client row for this card, creating one only when the number is genuinely new.
@@ -1202,7 +1203,20 @@ export default function StandardReception({
         return billedLines(ex.services, ex.customServices) !== billedLines(services, customServices) ? CLOSED_LINES_MSG : null;
     };
 
-    const saveWorkOrder = async (status: 'تم الاستلام' | 'قيد العمل', startTime: string | null, skipStep3 = false) => {
+    // After saving with «تسليم للورشة»: a supervisor receives the order himself; anyone else picks
+    // the supervisor. Only an order still «مفتوح» is handed over.
+    const handOverAfterSave = async (reportId: string, orderBranchId: string | null, roleNow: string | null) => {
+        const { data: row } = await supabase.from('inspection_reports').select('workflow_stage').eq('id', reportId).maybeSingle();
+        if (row?.workflow_stage !== 'opened') return;
+        if (roleNow === 'Supervisor') {
+            const { error: tErr } = await transitionOrder(reportId, 'preparing');
+            if (tErr) showError("تم الحفظ", `لكن تعذّر استلامه: ${tErr}`);
+            return;
+        }
+        setHandoverTarget({ id: reportId, branchId: orderBranchId });
+    };
+
+    const saveWorkOrder = async (status: 'تم الاستلام' | 'قيد العمل', startTime: string | null, skipStep3 = false, handover = false) => {
         setLoading(true); setError(null);
         try {
             // Engine size is mandatory. Step 1 already asks for it; this covers any other way in.
@@ -1441,6 +1455,7 @@ export default function StandardReception({
                     return;
                 }
 
+                if (handover) await handOverAfterSave(editReportId, finalBranchId, employeeRoleNow);
                 const { data: rd } = await supabase.from('inspection_reports').select('report_number').eq('id', editReportId).single();
                 setCreatedWorkOrderId(editReportId);
                 if (rd) setReportNumber(rd.report_number);
@@ -1469,14 +1484,12 @@ export default function StandardReception({
             if (rd) syncOrderToGoogleSheets(rd.id); // fire-and-forget Google Sheets sync
 
             // A supervisor who opens the order receives it himself (opened → preparing, he is its supervisor).
-            let needsHandover = true;
             if (rd && employeeRoleNow === 'Supervisor') {
                 const { error: tErr } = await transitionOrder(rd.id, 'preparing');
                 if (tErr) showError("تم إنشاء الأمر", `لكن تعذّر استلامه: ${tErr}`);
-                else needsHandover = false;
+            } else if (rd && handover) {
+                setHandoverTarget({ id: rd.id, branchId: finalBranchId });
             }
-            setCreatedNeedsHandover(needsHandover);
-            setCreatedBranchId(finalBranchId);
 
             if (skipStep3) {
                 showSuccess("تم الحفظ", "تم إنشاء أمر العمل بنجاح.");
@@ -1507,7 +1520,7 @@ export default function StandardReception({
         setSelectedBranchId(newBranchId || "");
         setReceptionistName(employees.find(e => e.id === employeeId)?.name || ""); setSelectedTechnicianId(""); setAssignedTechnician("");
         setTotalPrice(""); setDiscount(""); setAmountReceived(""); setClosedInvoice(false);
-        setCreatedWorkOrderId(null); setCreatedNeedsHandover(false); setCreatedBranchId(null); setReportNumber(null); setSelectedClientId(null); setEditReportId(null);
+        setCreatedWorkOrderId(null); setHandoverTarget(null); setReportNumber(null); setSelectedClientId(null); setEditReportId(null);
         setEditVehicleId(null); setExtrasTotal(0); setLoadedEstimate(null);
         setStep(1);
         // Clear the edit param but stay in the contract, like SaleForm's "new sale".
@@ -2529,6 +2542,10 @@ export default function StandardReception({
             )}
 
             {/* ===== SUCCESS SCREEN ===== */}
+            {handoverTarget && (
+                <HandoverDialog open reportId={handoverTarget.id} branchId={handoverTarget.branchId}
+                    onClose={() => setHandoverTarget(null)} />
+            )}
             {step === 3 && createdWorkOrderId && (
                 <div className="glass-card p-10 rounded-3xl border border-emerald-500/30 text-center animate-scale-in">
                     <div className="w-24 h-24 bg-emerald-500/10 rounded-full mx-auto flex items-center justify-center mb-6">
@@ -2550,12 +2567,6 @@ export default function StandardReception({
                             متابعة المركبة أونلاين <ArrowLeft size={20} />
                         </a>
                     </div>
-                    {createdNeedsHandover && !editReportId && (
-                        <div className="mt-6 flex flex-col items-center gap-2">
-                            <p className="text-sm text-muted-foreground">الأمر «مفتوح» وتكدر تعدّله. لمن يجهز، سلّمه لمشرف الفرع:</p>
-                            <HandoverButton reportId={createdWorkOrderId} branchId={createdBranchId} onDone={() => setCreatedNeedsHandover(false)} />
-                        </div>
-                    )}
                     <div className="mt-8 pt-8 border-t border-border">
                         <button onClick={() => resetWizard()} className="text-muted-foreground hover:text-foreground transition-colors text-sm font-bold">
                             + إنشاء أمر عمل جديد

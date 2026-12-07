@@ -196,7 +196,8 @@ REVOKE ALL ON FUNCTION public.wo_car_text(public.inspection_reports) FROM PUBLIC
 -- ----------------------------------------------------------------------------
 -- 5. wo_transition: move an order to the next stage
 -- ----------------------------------------------------------------------------
---  opened              → awaiting_supervisor  orders.handover  payload.supervisor_id (required); notifies the supervisor
+--  opened              → awaiting_supervisor  orders.handover  payload.supervisor_id, required while the branch has an
+--                                                              active supervisor account; notifies the supervisor
 --  opened              → preparing            orders.receive   a supervisor who opens the order receives it himself
 --  awaiting_supervisor → preparing            orders.receive   payload.technician_id, payload.bay_number; stamps received_at
 --  preparing           → in_progress          orders.start     stamps start_time; payload.estimated_duration, payload.bay_number
@@ -268,17 +269,27 @@ BEGIN
 
     -- What each step writes.
     IF p_to = 'awaiting_supervisor' THEN
-        v_text := v_payload ->> 'supervisor_id';
-        IF v_text IS NULL OR v_text !~ v_uuid_re THEN
-            RAISE EXCEPTION 'اختر المشرف اللي يستلم الأمر.' USING ERRCODE = 'check_violation';
+        v_text := NULLIF(btrim(COALESCE(v_payload ->> 'supervisor_id', '')), '');
+        IF v_text IS NULL THEN
+            -- «تسليم بدون مشرف»: allowed only while the order's branch has no active supervisor account.
+            IF EXISTS (SELECT 1 FROM public.employees e
+                       WHERE e.role::text = 'Supervisor' AND e.archived_at IS NULL
+                         AND r.branch_id IS NOT NULL AND e.branch_id = r.branch_id) THEN
+                RAISE EXCEPTION 'اختر المشرف اللي يستلم الأمر.' USING ERRCODE = 'check_violation';
+            END IF;
+            r.supervisor_id := NULL;
+        ELSE
+            IF v_text !~ v_uuid_re THEN
+                RAISE EXCEPTION 'اختر المشرف اللي يستلم الأمر.' USING ERRCODE = 'check_violation';
+            END IF;
+            SELECT * INTO target FROM public.employees e WHERE e.id = v_text::uuid AND e.archived_at IS NULL;
+            IF NOT FOUND
+               OR NOT (target.role::text IN ('Supervisor', 'BranchManager', 'Owner', 'Admin') OR 'orders.receive' = ANY (target.permissions))
+               OR (target.branch_id IS NOT NULL AND r.branch_id IS NOT NULL AND target.branch_id <> r.branch_id) THEN
+                RAISE EXCEPTION 'المشرف المختار غير موجود أو لا يتبع فرع الأمر.' USING ERRCODE = 'check_violation';
+            END IF;
+            r.supervisor_id := target.id;
         END IF;
-        SELECT * INTO target FROM public.employees e WHERE e.id = v_text::uuid AND e.archived_at IS NULL;
-        IF NOT FOUND
-           OR NOT (target.role::text IN ('Supervisor', 'BranchManager', 'Owner', 'Admin') OR 'orders.receive' = ANY (target.permissions))
-           OR (target.branch_id IS NOT NULL AND r.branch_id IS NOT NULL AND target.branch_id <> r.branch_id) THEN
-            RAISE EXCEPTION 'المشرف المختار غير موجود أو لا يتبع فرع الأمر.' USING ERRCODE = 'check_violation';
-        END IF;
-        r.supervisor_id := target.id;
         r.handed_over_at := v_now;
 
     ELSIF p_to = 'preparing' THEN
@@ -467,8 +478,10 @@ END $$;
 -- ----------------------------------------------------------------------------
 -- 8. Permissions: the new action keys go to the matching jobs (only where missing)
 -- ----------------------------------------------------------------------------
-UPDATE public.employees SET permissions = ARRAY(SELECT DISTINCT k FROM unnest(COALESCE(permissions, '{}') || ARRAY['orders.create', 'orders.handover']) k ORDER BY k)
-WHERE role::text = 'Receptionist' AND NOT (COALESCE(permissions, '{}') @> ARRAY['orders.create', 'orders.handover']);
+-- Receptionists start and finish orders themselves today, so for now they also receive, start and
+-- finish. The owner removes these in الإعدادات ← الصلاحيات once the supervisors have accounts.
+UPDATE public.employees SET permissions = ARRAY(SELECT DISTINCT k FROM unnest(COALESCE(permissions, '{}') || ARRAY['orders.create', 'orders.handover', 'orders.receive', 'orders.start', 'orders.finish']) k ORDER BY k)
+WHERE role::text = 'Receptionist' AND NOT (COALESCE(permissions, '{}') @> ARRAY['orders.create', 'orders.handover', 'orders.receive', 'orders.start', 'orders.finish']);
 UPDATE public.employees SET permissions = ARRAY(SELECT DISTINCT k FROM unnest(COALESCE(permissions, '{}') || ARRAY['orders.create', 'orders.receive', 'orders.start', 'orders.finish']) k ORDER BY k)
 WHERE role::text = 'Supervisor' AND NOT (COALESCE(permissions, '{}') @> ARRAY['orders.create', 'orders.receive', 'orders.start', 'orders.finish']);
 -- A branch manager could start and finish orders before; he keeps that, and can hand over too.

@@ -113,7 +113,8 @@ export function priceColumnsFor(permissions: string[]): string[] {
 export const ROLE_TEMPLATES: Record<string, { pages: string[]; permissions: string[] }> = {
     Receptionist: {
         pages: ["dashboard", "reception", "parts-requests", "suggestions", "work-orders", "audit", "customers", "reports", "inventory"],
-        permissions: ["inventory.price_sell", "orders.create", "orders.handover", "orders.reopen", "orders.delete", "audit.close", "audit.exclude", "parts.cancel"],
+        // receive/start/finish for now: receptionists run the floor until the supervisors have accounts.
+        permissions: ["inventory.price_sell", "orders.create", "orders.handover", "orders.receive", "orders.start", "orders.finish", "orders.reopen", "orders.delete", "audit.close", "audit.exclude", "parts.cancel"],
     },
     Supervisor: {
         pages: ["dashboard", "reception", "parts-requests", "suggestions", "work-orders", "audit", "customers", "reports", "inventory", "sales-reports", "sales-plan"],

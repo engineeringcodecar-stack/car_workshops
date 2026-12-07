@@ -118,6 +118,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!allowed) router.replace("/my/tasks");
     }, [employeeRole, employeeId, pathname, router]);
 
+    // Hidden pages: only the Owner and the Admin open them; anyone else goes back to the
+    // dashboard. /employees is the old list page only (an employee file /employees/[id] stays open).
+    useEffect(() => {
+        if (!employeeRole || !pathname) return;   // role not loaded yet
+        if (employeeRole === "Owner" || employeeRole === "Admin" || employeeRole === "Technician") return;
+        const hidden = ["/warranty", "/payroll", "/accounting", "/analytics", "/alerts", "/documents", "/whatsapp"];
+        const isHidden = pathname === "/employees" || pathname === "/employees/"
+            || hidden.some(h => pathname === h || pathname.startsWith(h + "/"));
+        if (isHidden) router.replace("/dashboard");
+    }, [employeeRole, pathname, router]);
+
     // A slow connection (or a session renewal holding the auth lock) is temporary: retry
     // it a few times before telling the user anything. Giving up on the first try left
     // staff with no role at all, i.e. "غير مصرح بالوصول" on every page.

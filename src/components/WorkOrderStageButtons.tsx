@@ -40,7 +40,71 @@ function useBranchStaff(open: boolean, branchId: string | null | undefined, role
 const selectCls = "w-full bg-card border border-border rounded-xl p-2.5 text-sm text-foreground focus:border-emerald-500 focus:outline-none";
 const primaryCls = "w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition-colors flex items-center justify-center gap-2 disabled:opacity-50";
 
-/** «تسليم للمشرف»: opened → awaiting_supervisor, with the supervisor who will receive it. */
+/**
+ * «تسليم للمشرف» window: opened → awaiting_supervisor, with the supervisor who will receive it.
+ * When the branch has no active supervisor account, it says so and offers «تسليم بدون مشرف»
+ * (the database accepts that only while the branch has none).
+ */
+export function HandoverDialog({ open, reportId, branchId, onClose, onDone }: {
+    open: boolean;
+    reportId: string;
+    branchId: string | null | undefined;
+    onClose: () => void;
+    onDone?: () => void;
+}) {
+    const [supervisorId, setSupervisorId] = useState("");
+    const [note, setNote] = useState("");
+    const [saving, setSaving] = useState(false);
+    const { people, loading } = useBranchStaff(open, branchId, ["Supervisor"]);
+
+    useEffect(() => { if (open) { setSupervisorId(""); setNote(""); } }, [open, reportId]);
+
+    const submit = async (withoutSupervisor = false) => {
+        if (!withoutSupervisor && !supervisorId) { showError("اختر المشرف", "اختر المشرف اللي يستلم الأمر."); return; }
+        setSaving(true);
+        const { error } = await transitionOrder(reportId, "awaiting_supervisor", withoutSupervisor ? {} : { supervisor_id: supervisorId }, note);
+        setSaving(false);
+        if (error) { showError("تعذّر التسليم", error); return; }
+        onClose();
+        showSuccess("تم التسليم", withoutSupervisor ? "الأمر صار بانتظار المشرف." : "الأمر وصل للمشرف وراحله إشعار.");
+        onDone?.();
+    };
+
+    return (
+        <Modal isOpen={open} onClose={() => !saving && onClose()} title="تسليم للمشرف" size="sm">
+            <div className="space-y-4" dir="rtl">
+                {loading ? (
+                    <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 size={14} className="animate-spin" /> جاري التحميل…</div>
+                ) : people.length === 0 ? (
+                    <>
+                        <p className="text-sm text-amber-400 font-bold">ماكو مشرف بهذا الفرع.</p>
+                        <p className="text-xs text-muted-foreground">تكدر تسلّمه بدون مشرف، ويبقى «بانتظار المشرف» لحد ما أحد يستلمه.</p>
+                        <button type="button" onClick={() => submit(true)} disabled={saving} className={primaryCls}>
+                            {saving ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />} تسليم بدون مشرف
+                        </button>
+                    </>
+                ) : (
+                    <>
+                        <label className="block text-sm font-bold text-muted-foreground">المشرف
+                            <select value={supervisorId} onChange={e => setSupervisorId(e.target.value)} className={`${selectCls} mt-2`}>
+                                <option value="">— اختر —</option>
+                                {people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                            </select>
+                        </label>
+                        <label className="block text-sm font-bold text-muted-foreground">ملاحظة (اختياري)
+                            <input value={note} onChange={e => setNote(e.target.value)} className={`${selectCls} mt-2`} placeholder="مثلاً: الزبون مستعجل" />
+                        </label>
+                        <button type="button" onClick={() => submit(false)} disabled={saving || !supervisorId} className={primaryCls}>
+                            {saving ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />} تسليم
+                        </button>
+                    </>
+                )}
+            </div>
+        </Modal>
+    );
+}
+
+/** A button that opens the «تسليم للمشرف» window. */
 export function HandoverButton({ reportId, branchId, onDone, className, compact = false }: {
     reportId: string;
     branchId: string | null | undefined;
@@ -49,54 +113,17 @@ export function HandoverButton({ reportId, branchId, onDone, className, compact 
     compact?: boolean;
 }) {
     const [open, setOpen] = useState(false);
-    const [supervisorId, setSupervisorId] = useState("");
-    const [note, setNote] = useState("");
-    const [saving, setSaving] = useState(false);
-    const { people, loading } = useBranchStaff(open, branchId, ["Supervisor"]);
-
-    const submit = async () => {
-        if (!supervisorId) { showError("اختر المشرف", "اختر المشرف اللي يستلم الأمر."); return; }
-        setSaving(true);
-        const { error } = await transitionOrder(reportId, "awaiting_supervisor", { supervisor_id: supervisorId }, note);
-        setSaving(false);
-        if (error) { showError("تعذّر التسليم", error); return; }
-        setOpen(false);
-        showSuccess("تم التسليم", "الأمر وصل للمشرف وراحله إشعار.");
-        onDone?.();
-    };
-
     return (
         <>
             <button
                 type="button"
-                onClick={() => { setSupervisorId(""); setNote(""); setOpen(true); }}
+                onClick={() => setOpen(true)}
                 className={className ?? "px-5 py-2.5 rounded-xl bg-amber-600 text-white font-bold hover:bg-amber-500 transition-colors flex items-center gap-2"}
                 title="تسليم الأمر لمشرف الفرع"
             >
                 <Send size={compact ? 16 : 18} />{compact ? <span className="md:hidden">تسليم</span> : " تسليم للمشرف"}
             </button>
-            <Modal isOpen={open} onClose={() => !saving && setOpen(false)} title="تسليم للمشرف" size="sm">
-                <div className="space-y-4" dir="rtl">
-                    <label className="block text-sm font-bold text-muted-foreground">المشرف
-                        {loading ? (
-                            <div className="mt-2 flex items-center gap-2 text-xs"><Loader2 size={14} className="animate-spin" /> جاري التحميل…</div>
-                        ) : people.length === 0 ? (
-                            <p className="mt-2 text-xs text-amber-400">ماكو مشرف بحساب فعّال بهذا الفرع. أضفه من الإعدادات.</p>
-                        ) : (
-                            <select value={supervisorId} onChange={e => setSupervisorId(e.target.value)} className={`${selectCls} mt-2`}>
-                                <option value="">— اختر —</option>
-                                {people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                            </select>
-                        )}
-                    </label>
-                    <label className="block text-sm font-bold text-muted-foreground">ملاحظة (اختياري)
-                        <input value={note} onChange={e => setNote(e.target.value)} className={`${selectCls} mt-2`} placeholder="مثلاً: الزبون مستعجل" />
-                    </label>
-                    <button type="button" onClick={submit} disabled={saving || !supervisorId} className={primaryCls}>
-                        {saving ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />} تسليم
-                    </button>
-                </div>
-            </Modal>
+            <HandoverDialog open={open} reportId={reportId} branchId={branchId} onClose={() => setOpen(false)} onDone={onDone} />
         </>
     );
 }
