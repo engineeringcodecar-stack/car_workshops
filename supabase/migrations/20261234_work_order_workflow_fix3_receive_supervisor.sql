@@ -2,11 +2,14 @@
 --  Work-order journey, phase 1 fix 3 (2026-12-07): the supervisor picked when receiving.
 --
 --  Follows 20261234_work_order_workflow_fix1.sql. Only public.wo_transition changes, and only the
---  step to «تجهيز المواد» (preparing): it now accepts payload.supervisor_id, the supervisor picked in
---  «استلام وتجهيز المواد». It must be an active Supervisor or BranchManager account of the order's
---  branch, otherwise the step is refused. When given, it is the order's supervisor_id; when not
---  given (a supervisor name without an account, or an older screen), the step works exactly as
---  before. Everything else in the function is the same as fix1. Safe to run more than once.
+--  step to «تجهيز المواد» (preparing), where the order's supervisor_id is now set as follows:
+--    1. payload.supervisor_id (the supervisor picked in «استلام وتجهيز المواد»), when given: it must
+--       be an active Supervisor or BranchManager account of the order's branch, else the step is refused;
+--    2. otherwise the receiving account, if it is a Supervisor or BranchManager;
+--    3. otherwise (owner, admin, receptionist) the order keeps the value it has, or none.
+--  This includes opened → preparing done directly by the owner or the admin, which before this
+--  wrote the receiving account (the owner) as the supervisor. handed_over_at on that direct step
+--  is still stamped. Everything else in the function is the same as fix1. Safe to run more than once.
 -- ============================================================================
 
 CREATE OR REPLACE FUNCTION public.wo_transition(p_report_id UUID, p_to TEXT, p_note TEXT DEFAULT NULL, p_payload JSONB DEFAULT '{}'::jsonb)
@@ -104,15 +107,15 @@ BEGIN
 
     ELSIF p_to = 'preparing' THEN
         IF v_from = 'opened' THEN
-            -- Opened and received by the same supervisor: no hand-over step.
-            r.supervisor_id := me.id;
+            -- Opened and received in one step: no hand-over step.
             r.handed_over_at := v_now;
-        ELSIF me.role::text = 'Supervisor' THEN
-            -- Whoever receives the order supervises it.
-            r.supervisor_id := me.id;
         END IF;
-        -- fix3: the supervisor picked in the receive window («المشرف»), when it is an account:
-        -- an active Supervisor or BranchManager of the order's branch. It replaces the default above.
+        -- fix3: who supervises the order, in this order:
+        --   1. payload.supervisor_id, the supervisor picked in «استلام وتجهيز المواد»: an active
+        --      Supervisor or BranchManager account of the order's branch (anything else is refused);
+        --   2. else the receiving account, if it is a Supervisor or BranchManager;
+        --   3. else (owner, admin, receptionist) the value already on the order, or none.
+        -- Also for opened → preparing done directly by the owner or the admin.
         v_text := NULLIF(btrim(COALESCE(v_payload ->> 'supervisor_id', '')), '');
         IF v_text IS NOT NULL THEN
             IF v_text !~ v_uuid_re THEN
@@ -125,6 +128,8 @@ BEGIN
                 RAISE EXCEPTION 'المشرف المختار غير موجود أو لا يتبع فرع الأمر.' USING ERRCODE = 'check_violation';
             END IF;
             r.supervisor_id := target.id;
+        ELSIF me.role::text IN ('Supervisor', 'BranchManager') THEN
+            r.supervisor_id := me.id;
         END IF;
         r.received_at := v_now;
         IF v_payload ? 'technician_id' THEN
