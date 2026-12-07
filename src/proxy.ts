@@ -13,7 +13,7 @@ const PUBLIC_PREFIXES = ["/login", "/b/", "/share/", "/api/"];
 // list only loses the redirect: it still shows nothing without a session.
 const APP_SECTIONS = new Set([
     "accounting", "alerts", "attendance", "analytics", "assistant", "audit", "contracts", "customers",
-    "dashboard", "documents", "employees", "my", "inventory", "sales-reports", "sales-plan", "financial-reports", "hr", "inspection",
+    "dashboard", "documents", "employees", "my", "inventory", "sales-reports", "sales-plan", "financial-reports", "goals", "hr", "inspection",
     "oversight", "parts-requests", "payroll", "print", "reception", "reports",
     "settings", "sticker", "suggestions", "technician-report", "warranty",
     "whatsapp", "work-orders",
