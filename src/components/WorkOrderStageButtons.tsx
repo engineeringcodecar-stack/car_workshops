@@ -11,7 +11,7 @@ import { Modal } from "@/components/shared/Modal";
 import { showError, showSuccess } from "@/lib/alerts";
 import { transitionOrder } from "@/lib/workflow";
 import { useAuth } from "@/lib/AuthProvider";
-import MaterialsToPrepare, { prepList, prepIsEmpty } from "@/components/services/MaterialsToPrepare";
+import MaterialsToPrepare, { prepList } from "@/components/services/MaterialsToPrepare";
 
 type Person = { id: string; name: string };
 
@@ -231,7 +231,6 @@ export function ReceiveButton({ reportId, branchId, initialBay, onDone, classNam
         // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per opening
     }, [open, reportId]);
     const prep = useMemo(() => prepList(order?.selected_services), [order]);
-    const nothingWritten = !!order && prepIsEmpty(prep);
     const goToDetails = () => {
         setOpen(false);
         if (onAddService) onAddService();
@@ -290,7 +289,7 @@ export function ReceiveButton({ reportId, branchId, initialBay, onDone, classNam
             </button>
             <Modal isOpen={open} onClose={() => !saving && setOpen(false)} title="استلام وتجهيز المواد" size="md"
                 footer={
-                    <button type="button" onClick={submit} disabled={saving || !order || nothingWritten || (supervisorRequired && !supervisor) || !technician || !bay.trim()} className={primaryCls}>
+                    <button type="button" onClick={submit} disabled={saving || !order || (supervisorRequired && !supervisor) || !technician || !bay.trim()} className={primaryCls}>
                         {saving ? <Loader2 size={18} className="animate-spin" /> : <PackageCheck size={18} />} استلام
                     </button>
                 }>
