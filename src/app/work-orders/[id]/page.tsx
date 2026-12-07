@@ -520,7 +520,7 @@ export default function WorkOrderDetailPage() {
                             تفاصيل أمر العمل <span className="bg-rose-500/10 text-rose-500 border border-rose-500/20 px-3 py-1 rounded-xl text-lg flex items-center font-mono font-black">#{order.report_number}</span>
                         </h1>
                         <StageBadge stage={order.workflow_stage} status={order.status} orderType={order.order_type} services={order.selected_services} className="text-sm" />
-                        <NextStepButton order={order} onDone={afterStep}
+                        <NextStepButton order={order} onDone={afterStep} onAddService={() => setIsAddingSvc(true)}
                             initial={{ technicians: validTechs, supervisor: supervisorName, bay: bayNum }}
                             extra={stage === 'in_progress' ? stepExtra(true) : stepExtra(false)} />
                     </div>

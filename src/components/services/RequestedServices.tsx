@@ -31,7 +31,7 @@ export type ServiceLine = {
     name: string;
     added: boolean;
     addedAt?: string;
-    materials: { name: string; linked: boolean; pack: string; qty: string }[];
+    materials: Material[];
     price: number;
     minutes: number | null;
     note?: string;
@@ -40,6 +40,29 @@ export type ServiceLine = {
 
 const str = (v: unknown) => String(v ?? "").trim();
 const num = (v: unknown) => { const n = Number(String(v ?? "").replace(/,/g, "")); return isFinite(n) ? n : 0; };
+
+/** A material of a line: its name, the stock item it is linked to (if any), packaging and count. */
+export type Material = { name: string; linked: boolean; inventoryId?: string; pack: string; qty: string };
+
+/** The materials of one reception service (selected_services[0].services[key]), from its fields:
+ *  one per product row (prod_N) for المضافات/المساحات/الإطارات, otherwise the brand/type field. */
+export function materialsOf(value: any): Material[] {
+    const d: Record<string, string> = value?.details || {};
+    const stock = value?.stock || {};
+    const prods = Object.keys(d).filter(k => k.startsWith("prod_") && str(d[k]));
+    if (prods.length > 0) {
+        return prods.map(k => {
+            const suf = k.slice(5);
+            return { name: str(d[k]), linked: !!stock[k], inventoryId: stock[k]?.inventory_id, pack: str(d[`pack_${suf}`]) || str(stock[k]?.packageUnit), qty: str(d[`qty_${suf}`]) || "1" };
+        });
+    }
+    const field = str(d.brand) ? "brand" : str(d.type) ? "type" : "";
+    const name = [field ? str(d[field]) : "", str(d.viscosity), str(d.filterNum) && `#${str(d.filterNum)}`, str(d.num) && `#${str(d.num)}`, str(d.size)]
+        .filter(Boolean).join(" · ");
+    const qty = str(d.qty) || str(d.liters);
+    const pack = str(d.pack) || (field ? str(stock[field]?.packageUnit) : "") || (str(d.liters) && !str(d.qty) ? "لتر" : "");
+    return name || qty ? [{ name, linked: !!(field && stock[field]), inventoryId: field ? stock[field]?.inventory_id : undefined, pack, qty }] : [];
+}
 
 /** The order's lines, from the fields of selected_services. */
 export function serviceLines(selected: unknown): ServiceLine[] {
@@ -54,21 +77,7 @@ export function serviceLines(selected: unknown): ServiceLine[] {
                 const d: Record<string, string> = value.details || {};
                 const hasDetails = Object.values(d).some(v => str(v) !== "");
                 if (!value.status && str(value.price) === "" && !hasDetails) return;
-                const stock = value.stock || {};
-                const prods = Object.keys(d).filter(k => k.startsWith("prod_") && str(d[k]));
-                const materials = prods.length > 0
-                    ? prods.map(k => {
-                        const suf = k.slice(5);
-                        return { name: str(d[k]), linked: !!stock[k], pack: str(d[`pack_${suf}`]) || str(stock[k]?.packageUnit), qty: str(d[`qty_${suf}`]) || "1" };
-                    })
-                    : (() => {
-                        const field = str(d.brand) ? "brand" : str(d.type) ? "type" : "";
-                        const name = [field ? str(d[field]) : "", str(d.viscosity), str(d.filterNum) && `#${str(d.filterNum)}`, str(d.num) && `#${str(d.num)}`, str(d.size)]
-                            .filter(Boolean).join(" · ");
-                        const qty = str(d.qty) || str(d.liters);
-                        const pack = str(d.pack) || (field ? str(stock[field]?.packageUnit) : "") || (str(d.liters) && !str(d.qty) ? "لتر" : "");
-                        return name || qty ? [{ name, linked: !!(field && stock[field]), pack, qty }] : [];
-                    })();
+                const materials = materialsOf(value);
                 out.push({
                     name: SERVICE_NAMES[key], added: value.addedDuringWork === true, addedAt: value.addedAt,
                     materials, price: num(value.price), minutes: SERVICE_ESTIMATED_MINUTES[key] || 30,
@@ -84,7 +93,7 @@ export function serviceLines(selected: unknown): ServiceLine[] {
                 out.push({
                     name: str(cs.label) || (isStock ? str(cs.stock?.name) : "") || "خدمة",
                     added: cs.addedDuringWork === true, addedAt: cs.addedAt,
-                    materials: isStock ? [{ name: str(cs.stock.name), linked: true, pack: str(cs.stock.packageUnit), qty: str(cs.stock.qty) || "1" }]
+                    materials: isStock ? [{ name: str(cs.stock.name), linked: true, inventoryId: cs.stock.inventory_id, pack: str(cs.stock.packageUnit), qty: str(cs.stock.qty) || "1" }]
                         : cs.kind === "carWash" && str(cs.washType) ? [{ name: str(cs.washType), linked: false, pack: "", qty: "" }]
                         : str(cs.qty) ? [{ name: "", linked: false, pack: "", qty: str(cs.qty) }] : [],
                     price: num(cs.price), minutes: isStock ? null : 30, note: str(cs.notes) || undefined, seq: seq++,

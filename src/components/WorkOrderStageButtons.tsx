@@ -3,13 +3,15 @@
 // Stage buttons that need a choice before they move the order: «تسليم للمشرف» (pick the branch's
 // supervisor) and «استلام وتجهيز المواد» (pick the technician and the bay). Both go through
 // wo_transition, which checks the permission and the branch again.
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Loader2, Send, PackageCheck } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { Modal } from "@/components/shared/Modal";
 import { showError, showSuccess } from "@/lib/alerts";
 import { transitionOrder } from "@/lib/workflow";
 import { useAuth } from "@/lib/AuthProvider";
+import MaterialsToPrepare, { prepList, prepIsEmpty } from "@/components/services/MaterialsToPrepare";
 
 type Person = { id: string; name: string };
 
@@ -173,16 +175,46 @@ async function recordReceiveCrew(reportId: string, technicianName: string | null
  *  and bay. The technician list is the branch's technician accounts plus the names kept in the branch's
  *  suggestion list (many technicians have no account): an account also fills technician_id. The picked
  *  technician and the receiving supervisor are written onto the order. */
-export function ReceiveButton({ reportId, branchId, initialBay, onDone, className, label = "استلام وتجهيز المواد" }: {
+export function ReceiveButton({ reportId, branchId, initialBay, onDone, className, label = "استلام وتجهيز المواد", onAddService }: {
     reportId: string;
     branchId: string | null | undefined;
     initialBay?: string | null;
     onDone?: (picked: { technicianName: string | null; bay: string | null }) => void;
     className?: string;
     label?: string;
+    /** On the order's own page: «تفاصيل الصيانة» closes this window and opens «إضافة خدمة» there.
+     *  Elsewhere (the floor card) it goes to /work-orders/[id]. */
+    onAddService?: () => void;
 }) {
     const { employeeName } = useAuth();
+    const router = useRouter();
     const [open, setOpen] = useState(false);
+    // The order as the database has it now (not the page's copy): its services and branch.
+    const [order, setOrder] = useState<{ selected_services: unknown; branch_id: string | null } | null>(null);
+    const [orderErr, setOrderErr] = useState("");
+    useEffect(() => {
+        if (!open) { setOrder(null); setOrderErr(""); return; }
+        let alive = true;
+        supabase.from("inspection_reports").select("selected_services, branch_id").eq("id", reportId).maybeSingle()
+            .then(({ data, error, status }) => {
+                if (!alive) return;
+                if (error || !data) {
+                    const why = error ? `${error.message}${error.code ? ` [${error.code}]` : ""} — HTTP ${status}` : `الأمر غير موجود أو مو ظاهر لحسابك (HTTP ${status})`;
+                    console.error("ReceiveButton: reading the order failed", { reportId, status, error });
+                    setOrderErr(why);
+                    return;
+                }
+                setOrder(data as any);
+            });
+        return () => { alive = false; };
+    }, [open, reportId]);
+    const prep = useMemo(() => prepList(order?.selected_services), [order]);
+    const nothingWritten = !!order && prepIsEmpty(prep);
+    const goToDetails = () => {
+        setOpen(false);
+        if (onAddService) onAddService();
+        else router.push(`/work-orders/${reportId}`);
+    };
     const [technician, setTechnician] = useState("");   // "id:<uuid>" (account) or "name:<text>" (list)
     const [bay, setBay] = useState("");
     const [saving, setSaving] = useState(false);
@@ -221,13 +253,21 @@ export function ReceiveButton({ reportId, branchId, initialBay, onDone, classNam
             >
                 <PackageCheck size={18} /> {label}
             </button>
-            <Modal isOpen={open} onClose={() => !saving && setOpen(false)} title="استلام وتجهيز المواد" size="sm"
+            <Modal isOpen={open} onClose={() => !saving && setOpen(false)} title="استلام وتجهيز المواد" size="md"
                 footer={
-                    <button type="button" onClick={submit} disabled={saving || !technician || !bay.trim()} className={primaryCls}>
+                    <button type="button" onClick={submit} disabled={saving || !order || nothingWritten || !technician || !bay.trim()} className={primaryCls}>
                         {saving ? <Loader2 size={18} className="animate-spin" /> : <PackageCheck size={18} />} استلام
                     </button>
                 }>
                 <div className="space-y-4" dir="rtl">
+                    {orderErr ? (
+                        <p className="text-sm font-bold text-rose-500">تعذّر قراءة الأمر: {orderErr}</p>
+                    ) : !order ? (
+                        <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 size={14} className="animate-spin" /> جاري تحميل المواد…</div>
+                    ) : (
+                        <MaterialsToPrepare prep={prep} branchId={order.branch_id ?? branchId} onDetails={goToDetails} />
+                    )}
+                    <div className="border-t border-border" />
                     <label className="block text-sm font-bold text-muted-foreground">الفني
                         {loading ? (
                             <div className="mt-2 flex items-center gap-2 text-xs"><Loader2 size={14} className="animate-spin" /> جاري التحميل…</div>

@@ -306,9 +306,11 @@ type StepOrder = { id: string; branch_id: string | null; bay_number?: string | n
  * supervisor; a supervisor also receives an order still «مفتوح» directly), «بدء العمل» (preparing),
  * «إنهاء الخدمة» (in progress). Nothing shows without the permission for that step.
  */
-export function NextStepButton({ order, onDone, className = "", initial, extra }: {
+export function NextStepButton({ order, onDone, className = "", initial, extra, onAddService }: {
     order: StepOrder;
     onDone?: () => void;
+    /** Given on the order's page: «تفاصيل الصيانة» in the receive window opens «إضافة خدمة» there. */
+    onAddService?: () => void;
     className?: string;
     initial?: { technicians?: TechEntry[]; supervisor?: string; bay?: string };
     extra?: StepExtra;
@@ -324,7 +326,7 @@ export function NextStepButton({ order, onDone, className = "", initial, extra }
         return <HandoverButton reportId={order.id} branchId={order.branch_id} onDone={onDone} className={`${base} bg-amber-600 hover:bg-amber-500`} />;
     }
     if ((stage === "awaiting_supervisor" || (stage === "opened" && receivesDirectly)) && can("orders.receive")) {
-        return <ReceiveButton reportId={order.id} branchId={order.branch_id} initialBay={order.bay_number} onDone={() => onDone?.()} className={`${base} bg-cyan-600 hover:bg-cyan-500`} label="استلام وتجهيز" />;
+        return <ReceiveButton reportId={order.id} branchId={order.branch_id} initialBay={order.bay_number} onDone={() => onDone?.()} className={`${base} bg-cyan-600 hover:bg-cyan-500`} label="استلام وتجهيز" onAddService={onAddService} />;
     }
     if (stage === "preparing" && can("orders.start")) {
         return <>
