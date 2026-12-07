@@ -449,7 +449,8 @@ export default function SettingsPage() {
                                     <div className="min-w-0">
                                         <h4 className="text-foreground font-bold truncate">{branch.name}</h4>
                                         <p className="text-xs text-muted-foreground truncate">{branch.address || 'عنوان غير مسجل'}</p>
-                                        {isAdmin && <BranchGeo branch={branch} onSaved={fetchAllData} />}
+                                        {/* «موقع الدوام» hidden: the owner dropped the location check (BranchGeo kept for later). */}
+                                        {false && isAdmin && <BranchGeo branch={branch} onSaved={fetchAllData} />}
                                     </div>
                                 </div>
                                 {/* Delete sits apart from «تعديل», behind a divider, and asks for the branch's name. */}

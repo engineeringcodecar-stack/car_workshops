@@ -1,17 +1,17 @@
 "use client";
 
 // The attendance gate and the shift strip.
-//  - After signing in, an employee without an open shift sees only this gate: it asks for the
-//    location and starts the shift (shift_start checks it against the branch, on the server).
-//    Refused (no permission, outside the branch, weak GPS, not linked to HR): the reason, how far
-//    away, «حاول مرة ثانية» and «تسجيل خروج». No page is reachable until a shift is open.
+//  - After signing in, an employee without an open shift sees only this gate: «بدء الدوام» calls
+//    shift_start(null, null, null) (no location: the owner dropped the location check, branches have
+//    none). If the database refuses (e.g. not linked to HR), its message is shown, with
+//    «تسجيل خروج». No page is reachable until a shift is open.
 //  - Owner, Admin and accounts marked attendance_exempt pass without the gate.
 //  - With an open shift, ShiftStrip (top of every page) shows «دوامي ٣:٤٢ · ١١٬١٠٠ د.ع», ticking
 //    locally each second, and «إنهاء الدوام» (asks first; then the gate comes back).
 //  - Until the migration is on the database (my_shift_status missing), nobody is gated.
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import Link from "next/link";
-import { Building2, Clock, Loader2, LogOut, MapPin, MapPinOff, Play, RefreshCw, Square } from "lucide-react";
+import { AlertTriangle, Building2, Clock, Loader2, LogOut, Play, Square } from "lucide-react";
 import { useAuth } from "@/lib/AuthProvider";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
 import { arClock, arNum, attendanceMissing, dbMessage, rpc, type ShiftStatus } from "@/lib/attendance";
@@ -26,27 +26,10 @@ type Ctx = { state: State; refresh: () => Promise<void>; endShift: () => Promise
 const ShiftContext = createContext<Ctx>({ state: { kind: "loading" }, refresh: async () => {}, endShift: async () => {} });
 export const useShift = () => useContext(ShiftContext);
 
-const GEO_ERRORS: Record<number, string> = {
-    1: "ما سمحت للسستم يشوف موقعك. اسمح بالموقع من إعدادات المتصفح (رمز القفل جنب العنوان) وبعدين اضغط «حاول مرة ثانية».",
-    2: "ما كدرنا نحدد موقعك. شغّل الـ GPS (الموقع) بالموبايل وحاول مرة ثانية.",
-    3: "تحديد الموقع طوّل. اطلع لمكان مفتوح وحاول مرة ثانية.",
-};
-
-function getPosition(): Promise<GeolocationPosition> {
-    return new Promise((resolve, reject) => {
-        if (typeof navigator === "undefined" || !navigator.geolocation) {
-            reject({ code: 0, message: "هذا المتصفح ما يدعم تحديد الموقع. افتح السستم من متصفح الموبايل (Chrome أو Safari)." });
-            return;
-        }
-        navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
-    });
-}
-
 export default function ShiftGate({ children, disabled = false }: { children: React.ReactNode; disabled?: boolean }) {
     const { employeeId, employeeRole, employeeName, signOut } = useAuth();
     const [state, setState] = useState<State>({ kind: "loading" });
-    const [busy, setBusy] = useState<"" | "locating" | "starting">("");
-    const autoTried = useRef(false);
+    const [busy, setBusy] = useState(false);
     const exemptByRole = employeeRole === "Owner" || employeeRole === "Admin";
 
     const refresh = useCallback(async () => {
@@ -74,34 +57,21 @@ export default function ShiftGate({ children, disabled = false }: { children: Re
     }, [refresh]);
 
     const start = useCallback(async () => {
-        setBusy("locating");
-        let pos: GeolocationPosition | null = null, geoError = "";
-        try { pos = await getPosition(); }
-        catch (e: any) { geoError = GEO_ERRORS[e?.code] || e?.message || "تعذّر تحديد الموقع."; }
-        setBusy("starting");
-        // Without a position the server still lets a branch with no saved location in; otherwise it refuses.
-        const { error } = await rpc("shift_start", {
-            p_lat: pos?.coords.latitude ?? null, p_lng: pos?.coords.longitude ?? null, p_accuracy: pos?.coords.accuracy ?? null,
-        });
-        setBusy("");
+        setBusy(true);
+        const { error } = await rpc("shift_start", { p_lat: null, p_lng: null, p_accuracy: null });
+        setBusy(false);
         if (error) {
-            setState(prev => ({ kind: "closed", status: prev.kind === "closed" || prev.kind === "open" ? prev.status : null, error: geoError || dbMessage(error) }));
+            setState(prev => ({ kind: "closed", status: prev.kind === "closed" || prev.kind === "open" ? prev.status : null, error: dbMessage(error) }));
             return;
         }
         await refresh();
     }, [refresh]);
-
-    // Right after signing in, the gate asks for the location by itself once.
-    useEffect(() => {
-        if (state.kind === "closed" && !state.error && !autoTried.current) { autoTried.current = true; start(); } // eslint-disable-line react-hooks/set-state-in-effect -- one automatic try after sign-in
-    }, [state, start]);
 
     const endShift = useCallback(async () => {
         const ok = await showConfirm("إنهاء الدوام", "متأكد تريد تنهي دوامك هسه؟ بعدها ما تكدر تستخدم السستم لحد ما تبدأ دوام جديد.", "إنهاء الدوام", true);
         if (!ok) return;
         const { error } = await rpc("shift_end");
         if (error) { showError("تعذّر إنهاء الدوام", dbMessage(error)); return; }
-        autoTried.current = true;   // back to the gate, without starting again by itself
         showSuccess("انتهى الدوام", "يعطيك العافية.");
         await refresh();
     }, [refresh]);
@@ -111,7 +81,7 @@ export default function ShiftGate({ children, disabled = false }: { children: Re
     }
 
     const err = state.kind === "closed" ? state.error : undefined;
-    const working = busy !== "" || state.kind === "loading";
+    const working = busy || state.kind === "loading";
     return (
         <div className="min-h-screen bg-background flex items-center justify-center p-4 font-ibm" dir="rtl">
             <div className="w-full max-w-md bg-card border border-border rounded-3xl p-6 space-y-5 shadow-2xl">
@@ -125,26 +95,21 @@ export default function ShiftGate({ children, disabled = false }: { children: Re
                 {working ? (
                     <div className="flex items-center gap-3 p-4 rounded-2xl bg-muted/50 border border-border text-sm text-foreground">
                         <Loader2 className="animate-spin text-rose-500 shrink-0" size={20} />
-                        {busy === "locating" ? "جاري تحديد موقعك… إذا طلع طلب إذن الموقع اضغط «سماح»." : busy === "starting" ? "جاري بدء الدوام…" : "جاري التحقق من دوامك…"}
+                        {busy ? "جاري بدء الدوام…" : "جاري التحقق من دوامك…"}
                     </div>
                 ) : err ? (
                     <div className="flex items-start gap-3 p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-sm font-bold text-rose-500">
-                        <MapPinOff className="shrink-0 mt-0.5" size={20} />
+                        <AlertTriangle className="shrink-0 mt-0.5" size={20} />
                         <p>{err}</p>
                     </div>
-                ) : (
-                    <div className="flex items-start gap-3 p-4 rounded-2xl bg-muted/50 border border-border text-sm text-foreground">
-                        <MapPin className="shrink-0 mt-0.5 text-rose-500" size={20} />
-                        <p>دوامك مو مفتوح. لازم تكون داخل الفرع حتى تبدأ، والسستم يشوف موقعك هسه بس، وما يتتبعك بعدها.</p>
-                    </div>
-                )}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                ) : null}
+                <div className="space-y-2">
                     <button type="button" onClick={start} disabled={working}
-                        className="py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center justify-center gap-2 disabled:opacity-50">
-                        {err ? <><RefreshCw size={18} /> حاول مرة ثانية</> : <><Play size={18} /> بدء الدوام</>}
+                        className="w-full py-5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-xl font-bold flex items-center justify-center gap-3 disabled:opacity-50">
+                        <Play size={24} /> بدء الدوام
                     </button>
                     <button type="button" onClick={() => signOut()}
-                        className="py-3 rounded-xl bg-muted hover:bg-muted/80 border border-border text-foreground font-bold flex items-center justify-center gap-2">
+                        className="w-full py-3 rounded-xl bg-muted hover:bg-muted/80 border border-border text-foreground font-bold flex items-center justify-center gap-2">
                         <LogOut size={18} /> تسجيل خروج
                     </button>
                 </div>
