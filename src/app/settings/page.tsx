@@ -14,6 +14,7 @@ import { legacyAllowedPages, DEFAULT_NEW_EMPLOYEE_PAGES } from "@/lib/pages";
 import { DEFAULT_PRICE_FIELDS } from "@/lib/inventoryPrices";
 import { ROLE_TEMPLATES } from "@/lib/permissions";
 import PermissionTree from "./PermissionTree";
+import BranchGeo from "@/components/attendance/BranchGeo";
 import { useCan } from "@/lib/useCan";
 
 export default function SettingsPage() {
@@ -448,6 +449,7 @@ export default function SettingsPage() {
                                     <div className="min-w-0">
                                         <h4 className="text-foreground font-bold truncate">{branch.name}</h4>
                                         <p className="text-xs text-muted-foreground truncate">{branch.address || 'عنوان غير مسجل'}</p>
+                                        {isAdmin && <BranchGeo branch={branch} onSaved={fetchAllData} />}
                                     </div>
                                 </div>
                                 {/* Delete sits apart from «تعديل», behind a divider, and asks for the branch's name. */}

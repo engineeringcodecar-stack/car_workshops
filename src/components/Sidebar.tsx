@@ -31,6 +31,7 @@ import {
     ShieldAlert,
     PackageSearch,
     Search,
+    Clock,
 } from "lucide-react";
 import GlobalSearch from "./GlobalSearch";
 import ThemeToggle from "./ThemeToggle";
@@ -189,6 +190,7 @@ export function Sidebar() {
             title: "الإدارة",
             items: [
                 { href: "/hr/employees", label: "الموظفون", icon: <UserCircle size={20} />, roles: ["Owner", "Admin"] },
+                { href: "/attendance", label: "الدوام", icon: <Clock size={20} />, roles: ["Owner", "Admin"] },
                 { href: "/oversight", label: "الرقابة الإدارية", icon: <ShieldAlert size={20} />, roles: ["Owner", "Admin", "BranchManager"] },
                 // { href: "/whatsapp", label: "ربط الواتساب والجدوى", icon: <MessageSquare size={20} /> },
                 { href: "/settings", label: "الإعدادات", icon: <Settings size={20} /> },
@@ -199,6 +201,7 @@ export function Sidebar() {
             title: "حسابي",
             items: [
                 { href: "/my/profile", label: "حسابي الشخصي", icon: <UserRound size={20} /> },
+                { href: "/my/shift", label: "دوامي", icon: <Clock size={20} /> },
             ]
         },
         /* -- مخفية مؤقتاً لتبسيط النظام بناءً على طلب العميل --
@@ -248,6 +251,8 @@ export function Sidebar() {
 
             // Owner and Admin always see every tab.
             if (employeeRole === 'Owner' || employeeRole === 'Admin') return true;
+            // «الدوام» (everyone's shifts, edits): Owner and Admin only, whatever tabs are ticked.
+            if (item.href === '/attendance') return false;
             // A branch manager always has the accounts, plan and sales pages of their branch.
             if (employeeRole === 'BranchManager' && ['/settings', '/sales-plan', '/sales-reports', '/oversight'].includes(item.href)) return true;
             // الرقابة الإدارية: branch managers always; anyone else only when the tab is ticked
