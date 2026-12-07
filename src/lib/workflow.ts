@@ -29,9 +29,41 @@ export const isStage = (v: unknown): v is Stage => typeof v === "string" && (STA
 
 export const stageLabel = (v: unknown) => (isStage(v) ? STAGE_INFO[v].label : "");
 
-/** The order's stage; null when the row has none yet (callers then show the old status). */
-export function stageOf(order: { workflow_stage?: string | null } | null | undefined): Stage | null {
-    return isStage(order?.workflow_stage) ? order!.workflow_stage as Stage : null;
+type StagedOrder = {
+    workflow_stage?: string | null;
+    status?: string | null;
+    order_type?: string | null;
+    selected_services?: unknown;
+};
+
+/** Is the invoice accounted (selected_services[0].pricing.accounted = true)? Same as public.wo_accounted. */
+export function isAccountedPayload(services: unknown): boolean {
+    const first = Array.isArray(services) ? services[0] : services;
+    const pricing = first && typeof first === "object" ? (first as { pricing?: { accounted?: unknown } }).pricing : undefined;
+    return String(pricing?.accounted ?? "") === "true";
+}
+
+/**
+ * The order's stage. Closed orders keep workflow_stage = NULL (the backfill leaves them), so a
+ * missing stage is read from status exactly like public.wo_stage_of_status in the database:
+ * تم الاستلام → awaiting_supervisor; قيد العمل / متأخر → in_progress; تم الانتهاء → closed when
+ * accounted or a direct sale, else awaiting_accounting; ملغى → cancelled. Null only for an
+ * unknown status (callers then show the status as it is).
+ */
+export function effectiveStage(order: StagedOrder | null | undefined): Stage | null {
+    if (!order) return null;
+    if (isStage(order.workflow_stage)) return order.workflow_stage;
+    switch (order.status) {
+        case "تم الاستلام": return "awaiting_supervisor";
+        case "قيد العمل":
+        case "متأخر": return "in_progress";
+        case "تم الانتهاء":
+            return isAccountedPayload(order.selected_services) || order.order_type === "sale" ? "closed" : "awaiting_accounting";
+        case "ملغى":
+        case "ملغي":
+        case "cancelled": return "cancelled";
+        default: return null;
+    }
 }
 
 export type TransitionPayload = {

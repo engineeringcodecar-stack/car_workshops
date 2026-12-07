@@ -24,6 +24,11 @@
 --  * work_order_events: the order's history. notifications: per-account notifications, with
 --    Realtime.
 --  * The value «متأخر» is not used; lateness stays in is_delayed.
+--  * Closed orders (finished and accounted, or a finished direct sale) keep workflow_stage = NULL:
+--    inspection_reports is in the supabase_realtime publication, so the backfill only touches the
+--    orders still moving, not every row. NULL reads as the stage its status gives
+--    (public.wo_stage_of_status, and effectiveStage() in src/lib/workflow.ts), so it shows as
+--    «مُحاسَبة ومغلقة».
 --
 --  Adds only: nothing existing is changed or dropped. Idempotent and safe to re-run.
 -- ============================================================================
@@ -381,7 +386,7 @@ GRANT EXECUTE ON FUNCTION public.wo_transition(UUID, TEXT, TEXT, JSONB) TO authe
 --   * The audit closing or reopening an invoice (pricing.accounted) on a finished order:
 --     awaiting_accounting ↔ closed.
 --   * Anything else: workflow_stage, opened_by, handed_over_at and received_at cannot be written
---     directly; they keep their value (a missing stage is filled from status).
+--     directly; they keep their value (a closed order left NULL by the backfill stays NULL).
 CREATE OR REPLACE FUNCTION public.wo_stage_sync()
 RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
@@ -414,7 +419,7 @@ BEGIN
           AND COALESCE(OLD.workflow_stage, 'awaiting_accounting') IN ('awaiting_accounting', 'closed') THEN
         NEW.workflow_stage := CASE WHEN acc_new OR NEW.order_type::text = 'sale' THEN 'closed' ELSE 'awaiting_accounting' END;
     ELSE
-        NEW.workflow_stage := COALESCE(OLD.workflow_stage, derived);
+        NEW.workflow_stage := OLD.workflow_stage;
     END IF;
     RETURN NEW;
 END $$;
@@ -444,24 +449,28 @@ CREATE TRIGGER wo_stage_log AFTER INSERT OR UPDATE ON public.inspection_reports
     FOR EACH ROW EXECUTE FUNCTION public.wo_stage_log();
 
 -- ----------------------------------------------------------------------------
--- 7. Backfill existing orders (no history rows, no other trigger effect)
+-- 7. Backfill the orders still moving (no history rows, no other trigger effect)
 -- ----------------------------------------------------------------------------
+--  Closed orders are left NULL on purpose: each updated row is one Realtime event to every open
+--  browser, and the closed ones are most of the table.
 DO $$
 BEGIN
     PERFORM set_config('app.wo_transition', '1', true);
     UPDATE public.inspection_reports
        SET workflow_stage = public.wo_stage_of_status(status::text, public.wo_accounted(selected_services::jsonb), order_type::text)
-     WHERE workflow_stage IS NULL;
+     WHERE workflow_stage IS NULL
+       AND NOT (status::text = 'تم الانتهاء'
+                AND (public.wo_accounted(selected_services::jsonb) OR order_type::text = 'sale'));
     PERFORM set_config('app.wo_transition', '', true);
 END $$;
 
 -- ----------------------------------------------------------------------------
 -- 8. Permissions: the new action keys go to the matching jobs (only where missing)
 -- ----------------------------------------------------------------------------
-UPDATE public.employees SET permissions = ARRAY(SELECT DISTINCT k FROM unnest(permissions || ARRAY['orders.create', 'orders.handover']) k ORDER BY k)
-WHERE role::text = 'Receptionist' AND NOT (permissions @> ARRAY['orders.create', 'orders.handover']);
-UPDATE public.employees SET permissions = ARRAY(SELECT DISTINCT k FROM unnest(permissions || ARRAY['orders.create', 'orders.receive', 'orders.start', 'orders.finish']) k ORDER BY k)
-WHERE role::text = 'Supervisor' AND NOT (permissions @> ARRAY['orders.create', 'orders.receive', 'orders.start', 'orders.finish']);
+UPDATE public.employees SET permissions = ARRAY(SELECT DISTINCT k FROM unnest(COALESCE(permissions, '{}') || ARRAY['orders.create', 'orders.handover']) k ORDER BY k)
+WHERE role::text = 'Receptionist' AND NOT (COALESCE(permissions, '{}') @> ARRAY['orders.create', 'orders.handover']);
+UPDATE public.employees SET permissions = ARRAY(SELECT DISTINCT k FROM unnest(COALESCE(permissions, '{}') || ARRAY['orders.create', 'orders.receive', 'orders.start', 'orders.finish']) k ORDER BY k)
+WHERE role::text = 'Supervisor' AND NOT (COALESCE(permissions, '{}') @> ARRAY['orders.create', 'orders.receive', 'orders.start', 'orders.finish']);
 -- A branch manager could start and finish orders before; he keeps that, and can hand over too.
-UPDATE public.employees SET permissions = ARRAY(SELECT DISTINCT k FROM unnest(permissions || ARRAY['orders.create', 'orders.handover', 'orders.receive', 'orders.start', 'orders.finish']) k ORDER BY k)
-WHERE role::text = 'BranchManager' AND NOT (permissions @> ARRAY['orders.create', 'orders.handover', 'orders.receive', 'orders.start', 'orders.finish']);
+UPDATE public.employees SET permissions = ARRAY(SELECT DISTINCT k FROM unnest(COALESCE(permissions, '{}') || ARRAY['orders.create', 'orders.handover', 'orders.receive', 'orders.start', 'orders.finish']) k ORDER BY k)
+WHERE role::text = 'BranchManager' AND NOT (COALESCE(permissions, '{}') @> ARRAY['orders.create', 'orders.handover', 'orders.receive', 'orders.start', 'orders.finish']);

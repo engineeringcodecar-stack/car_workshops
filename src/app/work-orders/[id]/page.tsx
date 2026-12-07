@@ -22,7 +22,7 @@ import { hiddenMainServices } from "@/lib/reception";
 import StageBadge from "@/components/StageBadge";
 import WorkOrderHistory from "@/components/WorkOrderHistory";
 import { HandoverButton, ReceiveButton } from "@/components/WorkOrderStageButtons";
-import { stageOf, transitionOrder } from "@/lib/workflow";
+import { effectiveStage, transitionOrder } from "@/lib/workflow";
 
 // Line total for the floor's add-service form: unit price × qty, rounded like reception.
 // Inputs may hold "15,000" or Arabic-Indic digits, so normalise before parsing.
@@ -468,7 +468,7 @@ export default function WorkOrderDetailPage() {
 
             // Staged order: wo_transition starts it (preparing → in_progress) under a row lock, so a
             // second device with a stale button is refused; then the form's details are saved.
-            if (stageOf(order)) {
+            if (effectiveStage(order)) {
                 const { error: tErr } = await transitionOrder(id, 'in_progress', { estimated_duration: totalMinutes, bay_number: bayNum || null });
                 if (tErr) {
                     setShowStartModal(false);
@@ -570,7 +570,7 @@ export default function WorkOrderDetailPage() {
         // Staged order: save the form's details, then wo_transition finishes it (in_progress →
         // awaiting_accounting): it stamps the time, lateness and completed_at as below, the stock is
         // taken by the same trigger, and the branch reception is notified.
-        if (stageOf(order)) {
+        if (effectiveStage(order)) {
             const { error: detailsError } = await supabase.from('inspection_reports')
                 .update({
                     bay_number: bayNum || null,
@@ -889,8 +889,9 @@ export default function WorkOrderDetailPage() {
 
     const liveTimeString = fmtHMS(liveSeconds);
 
-    // Stage buttons. An order without a stage yet keeps the old status buttons.
-    const stage = stageOf(order);
+    // Stage buttons. A NULL workflow_stage is read from status (effectiveStage); only an unknown
+    // status keeps the old status buttons.
+    const stage = effectiveStage(order);
     const showStart = stage ? stage === 'preparing' && can('orders.start') : order.status === 'تم الاستلام';
     const showFinish = stage ? stage === 'in_progress' && can('orders.finish') : order.status === 'قيد العمل';
     const showHandover = stage === 'opened' && can('orders.handover');
@@ -908,7 +909,7 @@ export default function WorkOrderDetailPage() {
                         <h1 className="text-2xl md:text-3xl font-display font-bold text-foreground flex items-center gap-3 whitespace-nowrap">
                             تفاصيل أمر العمل <span className="bg-rose-500/10 text-rose-500 border border-rose-500/20 px-3 py-1 rounded-xl text-lg flex items-center font-mono font-black">#{order.report_number}</span>
                         </h1>
-                        <StageBadge stage={order.workflow_stage} status={order.status} className="text-sm" />
+                        <StageBadge stage={order.workflow_stage} status={order.status} orderType={order.order_type} services={order.selected_services} className="text-sm" />
                     </div>
                     <p className="text-muted-foreground font-bold text-sm bg-muted inline-block px-3 py-1 rounded-lg border border-border">{order.vehicles?.clients?.name} - {order.vehicles?.make} {order.vehicles?.model}</p>
                     {order.contract_id && (

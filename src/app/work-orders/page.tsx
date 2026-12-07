@@ -237,15 +237,7 @@ export default function WorkOrdersListPage() {
                                 <div>
                                     <div className="flex justify-between items-start mb-4">
                                         <div className="flex flex-col gap-2">
-                                            {order.workflow_stage ? <StageBadge stage={order.workflow_stage} className="w-max" /> : (
-                                            <span className={`text-xs font-bold px-3 py-1.5 rounded-lg inline-flex items-center gap-1 w-max ${
-                                                order.status === 'تم الانتهاء' ? 'bg-emerald-500/10 text-emerald-500' :
-                                                order.status === 'قيد العمل' ? 'bg-blue-500/10 text-blue-500' :
-                                                'bg-amber-500/10 text-amber-500'
-                                            }`}>
-                                                {order.status}
-                                            </span>
-                                            )}
+                                            <StageBadge stage={order.workflow_stage} status={order.status} services={order.selected_services} className="w-max" />
                                             {order.contract_id && (
                                                 <span className="text-xs font-bold px-2 py-1 rounded-lg w-max bg-amber-500/15 text-amber-400 border border-amber-500/30">
                                                     عقد {order.contract?.name || ""}

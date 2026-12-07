@@ -1,14 +1,22 @@
 "use client";
 
-import { STAGE_INFO, isStage } from "@/lib/workflow";
+import { STAGE_INFO, effectiveStage } from "@/lib/workflow";
 
 /**
- * The work order's stage (workflow_stage) as a coloured badge. A row without a stage yet shows
- * its old status, so nothing goes blank before the migration's backfill.
+ * The work order's stage as a coloured badge. A NULL workflow_stage (closed orders the backfill
+ * left) is read from status, order_type and the accounting state (effectiveStage); only an
+ * unknown status shows as it is.
  */
-export default function StageBadge({ stage, status, className = "" }: { stage?: string | null; status?: string | null; className?: string }) {
-    if (isStage(stage)) {
-        const s = STAGE_INFO[stage];
+export default function StageBadge({ stage, status, orderType, services, className = "" }: {
+    stage?: string | null;
+    status?: string | null;
+    orderType?: string | null;
+    services?: unknown;
+    className?: string;
+}) {
+    const eff = effectiveStage({ workflow_stage: stage, status, order_type: orderType, selected_services: services });
+    if (eff) {
+        const s = STAGE_INFO[eff];
         return (
             <span className={`px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap border ${s.cls} ${className}`}>
                 {s.label}
