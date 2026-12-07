@@ -180,7 +180,13 @@ export function StartWorkDialog({ open, reportId, branchId, onClose, onDone, ini
     };
 
     return (
-        <Modal isOpen={open} onClose={() => !saving && onClose()} title="بدء العمل" size="md">
+        <Modal isOpen={open} onClose={() => !saving && onClose()} title="بدء العمل" size="md"
+            footer={ready && <>
+                {err && <p className="text-rose-500 text-sm text-center font-bold mb-2" dir="rtl">{err}</p>}
+                <button type="button" onClick={submit} disabled={saving} className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold flex items-center justify-center gap-2 disabled:opacity-50">
+                    {saving ? <Loader2 size={18} className="animate-spin" /> : <Play size={18} />} بدء العمل
+                </button>
+            </>}>
             {!ready ? <div className="flex items-center gap-2 text-sm text-muted-foreground" dir="rtl"><Loader2 size={14} className="animate-spin" /> جاري التحميل…</div> : (
                 <div className="space-y-4" dir="rtl">
                     <TechnicianList techs={techs} setTechs={t => { setTechs(t); setErr(""); }} options={opts.technicians} rate={false} />
@@ -202,10 +208,6 @@ export function StartWorkDialog({ open, reportId, branchId, onClose, onDone, ini
                             </div>
                         </div>
                     </div>
-                    {err && <p className="text-rose-500 text-sm text-center font-bold">{err}</p>}
-                    <button type="button" onClick={submit} disabled={saving} className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold flex items-center justify-center gap-2 disabled:opacity-50">
-                        {saving ? <Loader2 size={18} className="animate-spin" /> : <Play size={18} />} بدء العمل
-                    </button>
                 </div>
             )}
         </Modal>
@@ -271,7 +273,13 @@ export function FinishWorkDialog({ open, reportId, branchId, onClose, onDone, in
     };
 
     return (
-        <Modal isOpen={open} onClose={() => !saving && onClose()} title="إنهاء الخدمة" size="md">
+        <Modal isOpen={open} onClose={() => !saving && onClose()} title="إنهاء الخدمة" size="md"
+            footer={ready && <>
+                {err && <p className="text-rose-500 text-sm text-center font-bold mb-2" dir="rtl">{err}</p>}
+                <button type="button" onClick={submit} disabled={saving} className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center justify-center gap-2 disabled:opacity-50">
+                    {saving ? <Loader2 size={18} className="animate-spin" /> : <StopCircle size={18} />} إنهاء الخدمة
+                </button>
+            </>}>
             {!ready ? <div className="flex items-center gap-2 text-sm text-muted-foreground" dir="rtl"><Loader2 size={14} className="animate-spin" /> جاري التحميل…</div> : (
                 <div className="space-y-4" dir="rtl">
                     {!isSale && <>
@@ -285,10 +293,6 @@ export function FinishWorkDialog({ open, reportId, branchId, onClose, onDone, in
                         <TechnicianList techs={techs} setTechs={t => { setTechs(t); setErr(""); }} options={opts.technicians} rate />
                     </>}
                     {isSale && <p className="text-sm text-muted-foreground">أمر بيع: ينتهي بدون فني أو تقييم.</p>}
-                    {err && <p className="text-rose-500 text-sm text-center font-bold">{err}</p>}
-                    <button type="button" onClick={submit} disabled={saving} className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center justify-center gap-2 disabled:opacity-50">
-                        {saving ? <Loader2 size={18} className="animate-spin" /> : <StopCircle size={18} />} إنهاء الخدمة
-                    </button>
                 </div>
             )}
         </Modal>

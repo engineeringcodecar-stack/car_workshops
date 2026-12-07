@@ -72,7 +72,16 @@ export function HandoverDialog({ open, reportId, branchId, onClose, onDone }: {
     };
 
     return (
-        <Modal isOpen={open} onClose={() => !saving && onClose()} title="تسليم للمشرف" size="sm">
+        <Modal isOpen={open} onClose={() => !saving && onClose()} title="تسليم للمشرف" size="sm"
+            footer={loading ? undefined : people.length === 0 ? (
+                <button type="button" onClick={() => submit(true)} disabled={saving} className={primaryCls}>
+                    {saving ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />} تسليم بدون مشرف
+                </button>
+            ) : (
+                <button type="button" onClick={() => submit(false)} disabled={saving || !supervisorId} className={primaryCls}>
+                    {saving ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />} تسليم
+                </button>
+            )}>
             <div className="space-y-4" dir="rtl">
                 {loading ? (
                     <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 size={14} className="animate-spin" /> جاري التحميل…</div>
@@ -80,9 +89,6 @@ export function HandoverDialog({ open, reportId, branchId, onClose, onDone }: {
                     <>
                         <p className="text-sm text-amber-400 font-bold">ماكو مشرف بهذا الفرع.</p>
                         <p className="text-xs text-muted-foreground">تكدر تسلّمه بدون مشرف، ويبقى «بانتظار المشرف» لحد ما أحد يستلمه.</p>
-                        <button type="button" onClick={() => submit(true)} disabled={saving} className={primaryCls}>
-                            {saving ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />} تسليم بدون مشرف
-                        </button>
                     </>
                 ) : (
                     <>
@@ -95,9 +101,6 @@ export function HandoverDialog({ open, reportId, branchId, onClose, onDone }: {
                         <label className="block text-sm font-bold text-muted-foreground">ملاحظة (اختياري)
                             <input value={note} onChange={e => setNote(e.target.value)} className={`${selectCls} mt-2`} placeholder="مثلاً: الزبون مستعجل" />
                         </label>
-                        <button type="button" onClick={() => submit(false)} disabled={saving || !supervisorId} className={primaryCls}>
-                            {saving ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />} تسليم
-                        </button>
                     </>
                 )}
             </div>
@@ -218,7 +221,12 @@ export function ReceiveButton({ reportId, branchId, initialBay, onDone, classNam
             >
                 <PackageCheck size={18} /> {label}
             </button>
-            <Modal isOpen={open} onClose={() => !saving && setOpen(false)} title="استلام وتجهيز المواد" size="sm">
+            <Modal isOpen={open} onClose={() => !saving && setOpen(false)} title="استلام وتجهيز المواد" size="sm"
+                footer={
+                    <button type="button" onClick={submit} disabled={saving || !technician || !bay.trim()} className={primaryCls}>
+                        {saving ? <Loader2 size={18} className="animate-spin" /> : <PackageCheck size={18} />} استلام
+                    </button>
+                }>
                 <div className="space-y-4" dir="rtl">
                     <label className="block text-sm font-bold text-muted-foreground">الفني
                         {loading ? (
@@ -237,9 +245,6 @@ export function ReceiveButton({ reportId, branchId, initialBay, onDone, classNam
                         <input value={bay} onChange={e => setBay(e.target.value)} list={`bays-${reportId}`} className={`${selectCls} mt-2`} placeholder="رقم الخانة" />
                         <datalist id={`bays-${reportId}`}>{bayOptions.map(b => <option key={b} value={b} />)}</datalist>
                     </label>
-                    <button type="button" onClick={submit} disabled={saving || !technician || !bay.trim()} className={primaryCls}>
-                        {saving ? <Loader2 size={18} className="animate-spin" /> : <PackageCheck size={18} />} استلام
-                    </button>
                 </div>
             </Modal>
         </>

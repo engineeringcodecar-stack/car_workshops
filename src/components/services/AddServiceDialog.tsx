@@ -8,10 +8,10 @@
 // estimated_duration grow by it; the order's history gets a «خدمة إضافية» row. An accounted invoice
 // is refused, as before.
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, Loader2, Plus } from "lucide-react";
+import { ArrowRight, Loader2, Plus, Search } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { Modal } from "@/components/shared/Modal";
-import { showError, showSuccess } from "@/lib/alerts";
+import { showError, showSuccess, showWarning } from "@/lib/alerts";
 import { withCommas, digitsOnly } from "@/lib/format";
 import { syncOrderToGoogleSheets } from "@/lib/googleSheetsSync";
 import { useBranchStock } from "@/app/reception/components/serviceStock";
@@ -25,6 +25,10 @@ const CHECKS = [
     { name: "فحص السوائل (Fluid Check)", price: 5000, minutes: 30 },
     { name: "فحص عام شامل (General Inspection)", price: 35000, minutes: 30 },
 ];
+
+/** The database's own words: message, code, details and the HTTP status (0 = network or timeout). */
+const errText = (e: { message?: string; code?: string; details?: string | null; hint?: string | null } | null, status?: number) =>
+    [e?.message || "خطأ غير معروف", e?.code && `[${e.code}]`, e?.details, e?.hint, `HTTP ${status ?? "?"}`].filter(Boolean).join(" — ");
 
 const emptyEntry = (): ServiceEntry => ({ status: "يحتاج تغيير", details: {}, price: "" });
 const field = "w-full bg-card border border-border rounded-xl p-2.5 text-sm text-foreground focus:border-blue-500 focus:outline-none";
@@ -43,8 +47,9 @@ export default function AddServiceDialog({ open, onClose, reportId, branchId, br
     const [entry, setEntry] = useState<ServiceEntry>(emptyEntry());
     const [custom, setCustom] = useState({ name: "", price: "", minutes: "30", notes: "" });
     const [saving, setSaving] = useState(false);
+    const [query, setQuery] = useState("");
 
-    useEffect(() => { if (open) { setPicked(null); setEntry(emptyEntry()); setCustom({ name: "", price: "", minutes: "30", notes: "" }); } }, [open]);
+    useEffect(() => { if (open) { setPicked(null); setEntry(emptyEntry()); setCustom({ name: "", price: "", minutes: "30", notes: "" }); setQuery(""); } }, [open]);
 
     const pick = (svc: BranchService | "custom") => { setPicked(svc); setEntry(emptyEntry()); };
 
@@ -57,9 +62,20 @@ export default function AddServiceDialog({ open, onClose, reportId, branchId, br
         }
         setSaving(true);
         // The freshest row, so a stale page (or another device's edit) never loses a service.
-        const { data: fresh, error: freshErr } = await supabase.from("inspection_reports")
-            .select("selected_services, estimated_duration, total_price").eq("id", reportId).single();
-        if (freshErr || !fresh) { setSaving(false); showError("خطأ", "تعذّر قراءة بيانات الفاتورة الحالية — لم تُضف الخدمة. حاول مجدداً."); return; }
+        // maybeSingle, so «no row» (deleted, or hidden from this account) is told apart from an error.
+        // A network failure or the 10s client timeout (status 0) is retried once.
+        const readFresh = () => supabase.from("inspection_reports")
+            .select("selected_services, estimated_duration, total_price").eq("id", reportId).maybeSingle();
+        let read = await readFresh();
+        if (read.error && read.status === 0) read = await readFresh();
+        const { data: fresh, error: freshErr, status: freshStatus } = read;
+        if (freshErr || !fresh) {
+            setSaving(false);
+            const why = freshErr ? errText(freshErr, freshStatus) : `الأمر غير موجود أو مو ظاهر لحسابك (HTTP ${freshStatus}، 0 صفوف)`;
+            console.error("AddServiceDialog: reading the order failed", { reportId, status: freshStatus, error: freshErr, data: fresh });
+            showError("تعذّر قراءة الأمر — لم تُضف الخدمة", why);
+            return;
+        }
         const base: any[] = Array.isArray(fresh.selected_services) ? [...(fresh.selected_services as any[])] : [];
         // Money freeze: an accounted invoice is never changed from here («إرجاع للعمل» reopens it).
         if (base[0]?.pricing?.accounted === true) {
@@ -93,36 +109,61 @@ export default function AddServiceDialog({ open, onClose, reportId, branchId, br
             ref = svc.key;
             label = svc.label;
         }
-        const { error } = await supabase.from("inspection_reports").update({
+        // .select("id"): an update the database silently skipped (0 rows) is reported, not taken as saved.
+        const { data: updated, error, status } = await supabase.from("inspection_reports").update({
             selected_services: base,
             estimated_duration: (Number(fresh.estimated_duration) || 0) + minutes,
             total_price: (Number(fresh.total_price) || 0) + price,
-        } as any).eq("id", reportId);
-        if (error) { setSaving(false); showError("تعذّر إضافة الخدمة", error.message || "حدث خطأ."); return; }
-        const { error: logErr } = await (supabase as any).rpc("wo_log_added_service", { p_report_id: reportId, p_ref: ref, p_label: label });
-        if (logErr) console.warn("wo_log_added_service:", logErr.message);
+        } as any).eq("id", reportId).select("id");
+        if (error || !updated?.length) {
+            setSaving(false);
+            const why = error ? errText(error, status) : `ما تحدّث أي صف (HTTP ${status}، 0 صفوف): حسابك ما يكدر يعدّل هذا الأمر`;
+            console.error("AddServiceDialog: saving the service failed", { reportId, status, error, updated });
+            showError("تعذّر إضافة الخدمة", why);
+            return;
+        }
+        // The history row is a bonus: the service is already saved, so a failure here only warns
+        // (for example before 20261234_work_order_workflow_fix2_service_event.sql is applied).
+        const { error: logErr, status: logStatus } = await (supabase as any).rpc("wo_log_added_service", { p_report_id: reportId, p_ref: ref, p_label: label });
         setSaving(false);
         onClose();
-        showSuccess("تمت الإضافة", `«${label}» انضافت للأمر.`);
+        if (logErr) {
+            console.warn("AddServiceDialog: wo_log_added_service failed", { reportId, ref, status: logStatus, error: logErr });
+            showWarning("انضافت الخدمة، بس ما انسجلت بسجل الأمر", errText(logErr, logStatus));
+        } else {
+            showSuccess("تمت الإضافة", `«${label}» انضافت للأمر.`);
+        }
         syncOrderToGoogleSheets(reportId);
         onAdded?.();
     };
 
-    const sections = Array.from(new Set(list.map(s => s.section || "")));
+    const q = query.trim();
+    const shown = q ? list.filter(s => s.label.includes(q) || (s.section || "").includes(q)) : list;
+    const sections = Array.from(new Set(shown.map(s => s.section || "")));
     const svc = picked && picked !== "custom" ? picked : null;
 
     return (
-        <Modal isOpen={open} onClose={() => !saving && onClose()} title="إضافة خدمة" size="lg">
+        <Modal isOpen={open} onClose={() => !saving && onClose()} title="إضافة خدمة" size="lg"
+            footer={picked && (
+                <button type="button" onClick={add} disabled={saving} className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold flex items-center justify-center gap-2 disabled:opacity-50">
+                    {saving ? <Loader2 size={18} className="animate-spin" /> : <Plus size={18} />} إضافة
+                </button>
+            )}>
             <div className="space-y-4 text-right" dir="rtl">
                 {!picked ? (
                     <>
+                        <div className="relative">
+                            <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+                            <input value={query} onChange={e => setQuery(e.target.value)} placeholder="ابحث عن خدمة..." className={`${field} pr-9`} />
+                        </div>
+                        {shown.length === 0 && <p className="text-sm text-muted-foreground text-center py-2">ماكو خدمة بهذا الاسم. تكدر تضيفها كـ«خدمة مخصصة».</p>}
                         {sections.map(sec => (
                             <div key={sec} className="space-y-2">
                                 {sec && <h4 className="text-xs font-bold text-rose-400">{sec}</h4>}
-                                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                                    {list.filter(s => (s.section || "") === sec).map(s => (
+                                <div className="grid grid-cols-2 lg:grid-cols-3 gap-2">
+                                    {shown.filter(s => (s.section || "") === sec).map(s => (
                                         <button key={s.key} type="button" onClick={() => pick(s)}
-                                            className="p-2.5 rounded-xl border border-border bg-muted/40 hover:border-blue-500/60 hover:bg-blue-500/10 text-sm font-bold text-foreground transition-colors text-right">
+                                            className="min-h-[3rem] p-2.5 rounded-xl border border-border bg-muted/40 hover:border-blue-500/60 hover:bg-blue-500/10 text-sm font-bold text-foreground transition-colors text-right leading-snug">
                                             {s.label}
                                         </button>
                                     ))}
@@ -144,8 +185,8 @@ export default function AddServiceDialog({ open, onClose, reportId, branchId, br
                         </div>
                         {svc ? (
                             <>
-                                <div className="flex flex-wrap gap-2 p-3 rounded-xl border border-border bg-background/40">
-                                    <ServiceDetailEditor svc={svc} entry={entry} branchStock={branchStock} multi={svc.multi}
+                                <div className="grid grid-cols-1 gap-3">
+                                    <ServiceDetailEditor stacked svc={svc} entry={entry} branchStock={branchStock} multi={svc.multi}
                                         rowLabel={svc.key === "tires" ? "اسم الإطار" : "اسم المادة"}
                                         onDetail={(f, v) => setEntry(prev => applyServiceDetail(prev, f, v, MULTI_PRODUCT_KEYS.includes(svc.key)))}
                                         onEntry={update => setEntry(prev => update(prev))} />
@@ -168,7 +209,7 @@ export default function AddServiceDialog({ open, onClose, reportId, branchId, br
                                 <label className="block text-sm font-bold text-muted-foreground">اسم الخدمة
                                     <input value={custom.name} onChange={e => setCustom(c => ({ ...c, name: e.target.value }))} className={`${field} mt-2`} placeholder="اكتب اسم الخدمة..." />
                                 </label>
-                                <div className="grid grid-cols-2 gap-3">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                     <label className="block text-sm font-bold text-muted-foreground">السعر (د.ع)
                                         <input type="text" inputMode="numeric" dir="ltr" value={withCommas(custom.price)} onChange={e => setCustom(c => ({ ...c, price: digitsOnly(e.target.value) }))} className={`${field} mt-2 text-left`} placeholder="0" />
                                     </label>
@@ -181,9 +222,6 @@ export default function AddServiceDialog({ open, onClose, reportId, branchId, br
                                 </label>
                             </div>
                         )}
-                        <button type="button" onClick={add} disabled={saving} className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold flex items-center justify-center gap-2 disabled:opacity-50">
-                            {saving ? <Loader2 size={18} className="animate-spin" /> : <Plus size={18} />} إضافة
-                        </button>
                     </>
                 )}
             </div>
