@@ -9,6 +9,7 @@ import { supabase } from "@/lib/supabase";
 import { Modal } from "@/components/shared/Modal";
 import { showError, showSuccess } from "@/lib/alerts";
 import { transitionOrder } from "@/lib/workflow";
+import { useAuth } from "@/lib/AuthProvider";
 
 type Person = { id: string; name: string };
 
@@ -128,26 +129,66 @@ export function HandoverButton({ reportId, branchId, onDone, className, compact 
     );
 }
 
-/** «استلام وتجهيز المواد»: awaiting_supervisor (or opened) → preparing, with technician and bay.
- *  The technician list is the branch's technician accounts plus the names kept in the branch's
- *  suggestion list (many technicians have no account): an account also fills technician_id. */
-export function ReceiveButton({ reportId, branchId, initialBay, bayOptions = [], technicianNames = [], onDone, className }: {
+/** The names the admin keeps for a branch (suggestion_lists: technicianNames, bayNumbers). */
+function useBranchLists(open: boolean, branchId: string | null | undefined) {
+    const [lists, setLists] = useState<{ technicians: string[]; bays: string[] }>({ technicians: [], bays: [] });
+    useEffect(() => {
+        if (!open) return;
+        let alive = true;
+        let q = (supabase as any).from("suggestion_lists").select("key, items").in("key", ["technicianNames", "bayNumbers"]);
+        if (branchId) q = q.eq("branch_id", branchId);
+        q.then(({ data }: { data: { key: string; items: unknown }[] | null }) => {
+            if (!alive) return;
+            const name = (n: unknown) => String(typeof n === "object" && n !== null ? (n as any).name ?? "" : n ?? "").trim();
+            const m: Record<string, string[]> = {};
+            (data || []).forEach(r => { m[r.key] = (Array.isArray(r.items) ? r.items : []).map(name).filter(Boolean); });
+            setLists({ technicians: m.technicianNames || [], bays: m.bayNumbers || [] });
+        });
+        return () => { alive = false; };
+    }, [open, branchId]);
+    return lists;
+}
+
+/** After «استلام»: the picked technician joins the order's technician list and the receiving account
+ *  becomes its shift supervisor when none is set (selected_services[0], read fresh). */
+async function recordReceiveCrew(reportId: string, technicianName: string | null, receiver: string) {
+    const { data } = await supabase.from("inspection_reports").select("selected_services").eq("id", reportId).single();
+    const arr = [...(((data as any)?.selected_services as any[]) || [])];
+    const first = arr[0] || {};
+    const current: { name: string; rating: string; notes: string }[] = Array.isArray(first.technicians) && first.technicians.length
+        ? first.technicians.map((t: any) => ({ name: String(t?.name || "").trim(), rating: t?.rating || "", notes: t?.notes || "" }))
+        : String(first.technicianName || "").split(/[+،,\n/]/).map(n => n.trim()).filter(Boolean).map(n => ({ name: n, rating: "", notes: "" }));
+    const techs = current.filter(t => t.name);
+    if (technicianName && !techs.some(t => t.name === technicianName)) techs.push({ name: technicianName, rating: "", notes: "" });
+    const merged = { technicianName: techs.map(t => t.name).join(" + "), shiftSupervisor: String(first.shiftSupervisor || "").trim() || receiver, technicians: techs };
+    if (arr.length > 0) arr[0] = { ...arr[0], ...merged };
+    else arr.push({ is_paper_v2_format: true, ...merged, services: {} });
+    await supabase.from("inspection_reports").update({ selected_services: arr }).eq("id", reportId);
+}
+
+/** «استلام وتجهيز المواد»: awaiting_supervisor (or opened, for a supervisor) → preparing, with technician
+ *  and bay. The technician list is the branch's technician accounts plus the names kept in the branch's
+ *  suggestion list (many technicians have no account): an account also fills technician_id. The picked
+ *  technician and the receiving supervisor are written onto the order. */
+export function ReceiveButton({ reportId, branchId, initialBay, onDone, className, label = "استلام وتجهيز المواد" }: {
     reportId: string;
     branchId: string | null | undefined;
     initialBay?: string | null;
-    bayOptions?: string[];
-    technicianNames?: string[];
     onDone?: (picked: { technicianName: string | null; bay: string | null }) => void;
     className?: string;
+    label?: string;
 }) {
+    const { employeeName } = useAuth();
     const [open, setOpen] = useState(false);
     const [technician, setTechnician] = useState("");   // "id:<uuid>" (account) or "name:<text>" (list)
     const [bay, setBay] = useState("");
     const [saving, setSaving] = useState(false);
     const { people, loading } = useBranchStaff(open, branchId, ["Technician"]);
+    const lists = useBranchLists(open, branchId);
     const accountNames = new Set(people.map(p => p.name));
-    const listOnly = Array.from(new Set(technicianNames.map(n => n.trim()).filter(n => n && !accountNames.has(n))))
+    const listOnly = Array.from(new Set(lists.technicians.filter(n => n && !accountNames.has(n))))
         .sort((a, b) => a.localeCompare(b, "ar"));
+    const bayOptions = Array.from(new Set(lists.bays));
 
     const submit = async () => {
         if (!technician) { showError("اختر الفني", "اختر الفني اللي يشتغل على السيارة."); return; }
@@ -159,11 +200,13 @@ export function ReceiveButton({ reportId, branchId, initialBay, bayOptions = [],
             ...(isAccount ? { technician_id: value } : {}),
             bay_number: bay.trim(),
         });
+        if (error) { setSaving(false); showError("تعذّر الاستلام", error); return; }
+        const technicianName = isAccount ? (people.find(p => p.id === value)?.name ?? null) : value;
+        await recordReceiveCrew(reportId, technicianName, employeeName || "");
         setSaving(false);
-        if (error) { showError("تعذّر الاستلام", error); return; }
         setOpen(false);
         showSuccess("تم الاستلام", "جهّز المواد، وبعدها اضغط «بدء العمل».");
-        onDone?.({ technicianName: isAccount ? (people.find(p => p.id === value)?.name ?? null) : value, bay: bay.trim() });
+        onDone?.({ technicianName, bay: bay.trim() });
     };
 
     return (
@@ -173,7 +216,7 @@ export function ReceiveButton({ reportId, branchId, initialBay, bayOptions = [],
                 onClick={() => { setTechnician(""); setBay(initialBay || ""); setOpen(true); }}
                 className={className ?? "px-6 py-2.5 rounded-xl bg-cyan-600 text-white font-bold hover:bg-cyan-500 transition-colors flex items-center gap-2 shadow-lg shadow-cyan-500/20"}
             >
-                <PackageCheck size={18} /> استلام وتجهيز المواد
+                <PackageCheck size={18} /> {label}
             </button>
             <Modal isOpen={open} onClose={() => !saving && setOpen(false)} title="استلام وتجهيز المواد" size="sm">
                 <div className="space-y-4" dir="rtl">

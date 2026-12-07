@@ -57,14 +57,19 @@ export default function WorkOrderHistory({ reportId, refreshKey }: { reportId: s
                     {rows.map(e => (
                         <li key={e.id} className="relative">
                             <span className="absolute -right-[21px] top-1.5 w-2.5 h-2.5 rounded-full bg-rose-500" />
-                            <div className="flex flex-wrap items-center gap-2">
-                                {e.from_stage && <><StageBadge stage={e.from_stage} /><span className="text-muted-foreground text-xs">←</span></>}
-                                <StageBadge stage={e.to_stage} />
-                            </div>
+                            {e.from_stage && e.from_stage === e.to_stage ? (
+                                // A note without a stage move (e.g. «خدمة إضافية: …», wo_log_added_service).
+                                <p className="text-sm font-bold text-amber-400">{e.note}</p>
+                            ) : (
+                                <div className="flex flex-wrap items-center gap-2">
+                                    {e.from_stage && <><StageBadge stage={e.from_stage} /><span className="text-muted-foreground text-xs">←</span></>}
+                                    <StageBadge stage={e.to_stage} />
+                                </div>
+                            )}
                             <p className="text-xs text-muted-foreground mt-1">
                                 {e.actor?.name || "النظام"} · <span className="font-mono" dir="ltr">{fmt(e.created_at)}</span>
                             </p>
-                            {e.note && <p className="text-sm text-foreground mt-1">{e.note}</p>}
+                            {e.note && e.from_stage !== e.to_stage && <p className="text-sm text-foreground mt-1">{e.note}</p>}
                         </li>
                     ))}
                 </ol>
