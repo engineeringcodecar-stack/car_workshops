@@ -17,7 +17,9 @@
 --   service_filter = the service key, period = the month), as drafts until published.
 -- Discount
 --   An employee's month: sum(pricing.discount) / sum(pricing.grandTotal) of the finished orders they
---   opened. Above 5%, every bonus of that month is cancelled.
+--   opened. Above 5%, every bonus of that month is cancelled. Only orders dated on or after
+--   goal_settings.discount_from (a Baghdad day, set by the owner/admin; 2026-12-08 to start) count in the
+--   discount share; earlier orders count for nobody's discount. The order count and sales stay whole-month.
 -- Privacy
 --   bonus_amount is readable only through these functions: the column is not granted to API users,
 --   and my_goals / my_account_summary return it only when bonus_visible. Employees see only
@@ -84,6 +86,20 @@ CREATE INDEX IF NOT EXISTS inspection_reports_completed_at ON public.inspection_
 -- Only the rows without completed_at (direct sales) are read by created_at, so the index holds those alone.
 CREATE INDEX IF NOT EXISTS inspection_reports_created_at_open ON public.inspection_reports (created_at) WHERE completed_at IS NULL;
 
+-- ── Settings: one row. discount_from = the first Baghdad day whose orders count in the discount share ──
+CREATE TABLE IF NOT EXISTS public.goal_settings (
+    id            BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
+    discount_from DATE NOT NULL,
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_by    UUID REFERENCES public.employees(id) ON DELETE SET NULL
+);
+INSERT INTO public.goal_settings (id, discount_from) VALUES (TRUE, DATE '2026-12-08') ON CONFLICT (id) DO NOTHING;
+ALTER TABLE public.goal_settings ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.goal_settings FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.goal_settings TO authenticated;             -- changed only through goal_settings_set
+DROP POLICY IF EXISTS goal_settings_read ON public.goal_settings;
+CREATE POLICY goal_settings_read ON public.goal_settings FOR SELECT TO authenticated USING (TRUE);
+
 -- ── Helpers ────────────────────────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION public.goal_num(p TEXT)
 RETURNS NUMERIC LANGUAGE sql IMMUTABLE AS $$
@@ -128,6 +144,29 @@ RETURNS TIMESTAMPTZ LANGUAGE sql IMMUTABLE AS $$
     SELECT (date_trunc('month', p_month)::date)::timestamp AT TIME ZONE 'Asia/Baghdad'
 $$;
 
+-- The start of goal_settings.discount_from in Baghdad (no row: every order counts).
+CREATE OR REPLACE FUNCTION public.goal_discount_from()
+RETURNS DATE LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+    SELECT (SELECT discount_from FROM public.goal_settings WHERE id)
+$$;
+
+CREATE OR REPLACE FUNCTION public.goal_settings_set(p_discount_from DATE)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+    me public.employees%ROWTYPE;
+    v public.goal_settings%ROWTYPE;
+BEGIN
+    SELECT * INTO me FROM public.goal_require_manager();
+    IF p_discount_from IS NULL THEN
+        RAISE EXCEPTION 'حدد تاريخ بداية حساب الخصم.' USING ERRCODE = 'check_violation';
+    END IF;
+    INSERT INTO public.goal_settings (id, discount_from, updated_at, updated_by)
+    VALUES (TRUE, p_discount_from, now(), me.id)
+    ON CONFLICT (id) DO UPDATE SET discount_from = EXCLUDED.discount_from, updated_at = EXCLUDED.updated_at, updated_by = EXCLUDED.updated_by
+    RETURNING * INTO v;
+    RETURN jsonb_build_object('discount_from', v.discount_from, 'updated_at', v.updated_at);
+END $$;
+
 -- Every sold service of the finished orders dated (COALESCE(completed_at, created_at)) in [p_from, p_to) (Baghdad months), with who it
 -- counts for and its month.
 CREATE OR REPLACE FUNCTION public.goal_sales(p_from DATE, p_to DATE)
@@ -151,7 +190,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
 $$;
 
 -- Discount share, order count and sales per employee for the finished orders they opened, direct sales
--- included, dated (COALESCE(completed_at, created_at)) in [p_from, p_to).
+-- included, dated (COALESCE(completed_at, created_at)) in [p_from, p_to). orders and net_total are the
+-- whole month; discount, grand_total and pct only the orders dated from goal_settings.discount_from.
 CREATE OR REPLACE FUNCTION public.goal_discounts(p_from DATE, p_to DATE)
 RETURNS TABLE (employee_id UUID, month DATE, orders INTEGER, discount NUMERIC, grand_total NUMERIC, net_total NUMERIC, pct NUMERIC)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
@@ -162,14 +202,18 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
                                     THEN r.selected_services::jsonb -> 0 -> 'pricing' ->> 'discount' END) AS disc,
                public.goal_num(CASE WHEN jsonb_typeof(r.selected_services::jsonb) = 'array'
                                     THEN r.selected_services::jsonb -> 0 -> 'pricing' ->> 'grandTotal' END) AS grand,
-               COALESCE(r.total_price, 0)::numeric AS net
+               COALESCE(r.total_price, 0)::numeric AS net,
+               COALESCE(COALESCE(r.completed_at, r.created_at) >= f.ts, TRUE) AS counted
         FROM public.inspection_reports r
+        CROSS JOIN (SELECT public.goal_discount_from()::timestamp AT TIME ZONE 'Asia/Baghdad' AS ts) f
         WHERE r.status::text = 'تم الانتهاء'
           AND ((r.completed_at >= public.goal_month_from(p_from) AND r.completed_at < public.goal_month_from(p_to))
             OR (r.completed_at IS NULL AND r.created_at >= public.goal_month_from(p_from) AND r.created_at < public.goal_month_from(p_to)))
     )
-    SELECT emp, m, count(*)::int, sum(disc), sum(grand), sum(net),
-           CASE WHEN sum(grand) > 0 THEN round(sum(disc) * 100 / sum(grand), 2) ELSE 0 END
+    SELECT emp, m, count(*)::int,
+           COALESCE(sum(disc) FILTER (WHERE counted), 0), COALESCE(sum(grand) FILTER (WHERE counted), 0), sum(net),
+           CASE WHEN COALESCE(sum(grand) FILTER (WHERE counted), 0) > 0
+                THEN round(sum(disc) FILTER (WHERE counted) * 100 / sum(grand) FILTER (WHERE counted), 2) ELSE 0 END
     FROM o WHERE emp IS NOT NULL GROUP BY emp, m
 $$;
 
@@ -178,6 +222,9 @@ REVOKE ALL ON FUNCTION public.goal_me() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.goal_require_manager() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.goal_sales(DATE, DATE) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.goal_discounts(DATE, DATE) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.goal_discount_from() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.goal_settings_set(DATE) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.goal_settings_set(DATE) TO authenticated;
 
 -- ── «إضافة خدمة»: as in fix2, plus the credit to whoever added the service ──
 CREATE OR REPLACE FUNCTION public.wo_log_added_service(p_report_id UUID, p_ref TEXT, p_label TEXT)
@@ -361,6 +408,7 @@ BEGIN
         'orders', COALESCE(d.orders, 0),
         'discount', COALESCE(d.discount, 0), 'grand_total', COALESCE(d.grand_total, 0), 'net_total', COALESCE(d.net_total, 0),
         'discount_pct', COALESCE(d.pct, 0), 'discount_limit', 5, 'bonus_cancelled', v_cancel,
+        'discount_from', public.goal_discount_from(),
         'goals', v_goals, 'bonus_due', v_due);
 END $$;
 REVOKE ALL ON FUNCTION public.goal_month_of(UUID, DATE, BOOLEAN) FROM PUBLIC, anon, authenticated;
@@ -380,6 +428,7 @@ BEGIN
     RETURN jsonb_build_object(
         'month', m -> 'month',
         'discount_pct', m -> 'discount_pct', 'discount_limit', 5, 'bonus_cancelled', m -> 'bonus_cancelled',
+        'discount_from', m -> 'discount_from',
         'goals', COALESCE((SELECT jsonb_agg(jsonb_build_object(
                     'id', x ->> 'id', 'service_key', x ->> 'service_key', 'title', x ->> 'title',
                     'target', x -> 'target', 'achieved', x -> 'achieved', 'pct', x -> 'pct', 'reached', x -> 'reached',
@@ -437,6 +486,7 @@ BEGIN
         'services', v_services,
         'sales', m -> 'net_total',
         'discount_pct', m -> 'discount_pct', 'discount_limit', 5, 'bonus_cancelled', m -> 'bonus_cancelled',
+        'discount_from', m -> 'discount_from',
         'attendance_hours', COALESCE(a.hours, 0), 'attendance_amount', COALESCE(a.amount, 0), 'attendance_days', COALESCE(a.days, 0),
         'goals_total', jsonb_array_length(m -> 'goals'),
         'goals_reached', (SELECT count(*) FROM jsonb_array_elements(m -> 'goals') x WHERE (x ->> 'reached')::boolean),

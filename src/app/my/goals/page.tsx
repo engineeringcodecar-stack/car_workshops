@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, BadgePercent, CheckCircle2, Loader2, Target, Wallet } from "lucide-react";
 import { useAuth } from "@/lib/AuthProvider";
 import { attendanceMissing, dbMessage, enHours, enNum, rpc } from "@/lib/attendance";
-import { monthLabel, pctText, recentMonths, serviceName, thisMonth, type AccountSummary, type MyGoals } from "@/lib/goals";
+import { dmy, fromInMonth, monthLabel, pctText, recentMonths, serviceName, thisMonth, type AccountSummary, type MyGoals } from "@/lib/goals";
 
 export default function MyGoalsPage() {
     const { employeeId, loading: authLoading } = useAuth();
@@ -54,7 +54,7 @@ export default function MyGoalsPage() {
     </div></main>;
 }
 
-function DiscountBar({ pct, limit, cancelled }: { pct: number; limit: number; cancelled: boolean }) {
+function DiscountBar({ pct, limit, cancelled, from }: { pct: number; limit: number; cancelled: boolean; from?: string | null }) {
     const over = cancelled || pct > limit;
     return (
         <div className={`p-4 rounded-2xl border space-y-2 ${over ? "bg-rose-500/10 border-rose-500/40" : "bg-emerald-500/10 border-emerald-500/30"}`}>
@@ -65,6 +65,7 @@ function DiscountBar({ pct, limit, cancelled }: { pct: number; limit: number; ca
                 <div className={`h-full rounded-full ${over ? "bg-rose-500" : "bg-emerald-500"}`} style={{ width: `${Math.min(100, (pct / (limit || 5)) * 100)}%` }} />
             </div>
             {over && <p className="flex items-center gap-2 text-sm font-bold text-rose-500"><AlertTriangle size={16} /> المكافآت ملغاة لهذا الشهر</p>}
+            {from && <p className="text-xs text-muted-foreground">يُحسب من <bdi dir="ltr">{dmy(from)}</bdi></p>}
         </div>
     );
 }
@@ -74,7 +75,7 @@ const bonusText = (bonus: number | null, hidden: boolean) => (hidden || bonus ==
 function GoalsTab({ g }: { g: MyGoals | null }) {
     if (!g) return null;
     return <div className="space-y-4">
-        <DiscountBar pct={Number(g.discount_pct)} limit={Number(g.discount_limit || 5)} cancelled={g.bonus_cancelled} />
+        <DiscountBar pct={Number(g.discount_pct)} limit={Number(g.discount_limit || 5)} cancelled={g.bonus_cancelled} from={fromInMonth(g.discount_from, g.month || thisMonth())} />
         {g.goals.length === 0 && <div className="glass-card p-6 rounded-2xl text-sm text-muted-foreground">ماكو أهداف منشورة إلك هذا الشهر.</div>}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {g.goals.map(x => {
@@ -127,7 +128,7 @@ function SummaryTab({ s, month, setMonth }: { s: AccountSummary | null; month: s
                     {s.bonus_cancelled && <p className="text-xs font-bold text-rose-500">ملغاة لهذا الشهر</p>}
                 </div>
             </div>
-            <DiscountBar pct={Number(s.discount_pct)} limit={Number(s.discount_limit || 5)} cancelled={s.bonus_cancelled} />
+            <DiscountBar pct={Number(s.discount_pct)} limit={Number(s.discount_limit || 5)} cancelled={s.bonus_cancelled} from={fromInMonth(s.discount_from, s.month || month)} />
         </>}
     </div>;
 }

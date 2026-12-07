@@ -4,11 +4,12 @@
 // × 1.3) → edit the goal, bonus and «إظهار المكافأة» → «نشر». «المتابعة»: every employee's month,
 // from goals_overview (achieved, discount, bonus due). Everything goes through the goals_* functions.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, Save, Send, Sparkles, Target } from "lucide-react";
+import { AlertTriangle, CalendarClock, CheckCircle2, Loader2, RefreshCw, Save, Send, Sparkles, Target } from "lucide-react";
 import { useAuth } from "@/lib/AuthProvider";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
 import { arNum, attendanceMissing, dbMessage, rpc } from "@/lib/attendance";
-import { monthLabel, pctText, recentMonths, serviceName, thisMonth, type OverviewRow } from "@/lib/goals";
+import { supabase } from "@/lib/supabase";
+import { dmy, monthLabel, pctText, recentMonths, serviceName, thisMonth, type OverviewRow } from "@/lib/goals";
 
 type Edit = { target: string; bonus: string; visible: boolean };
 const ROLE_AR: Record<string, string> = { Receptionist: "استقبال", Supervisor: "مشرف" };
@@ -101,6 +102,7 @@ export default function GoalsAdminPage() {
         </header>
 
         {!missing && <>
+            <DiscountFrom onSaved={load} />
             <div className="flex gap-2">
                 {([["plan", "الأهداف والمكافآت"], ["track", "المتابعة"]] as const).map(([k, l]) => (
                     <button key={k} type="button" onClick={() => setTab(k)}
@@ -182,4 +184,41 @@ export default function GoalsAdminPage() {
             )}
         </>}
     </div></main>;
+}
+
+// «حساب الخصم من تاريخ»: orders before this Baghdad day count in nobody's discount share (goal_settings).
+function DiscountFrom({ onSaved }: { onSaved: () => void }) {
+    const [saved, setSaved] = useState<string | null>(null);
+    const [value, setValue] = useState("");
+    const [busy, setBusy] = useState(false);
+    useEffect(() => {
+        (supabase as any).from("goal_settings").select("discount_from").maybeSingle().then(({ data }: { data: { discount_from: string } | null }) => {
+            if (data?.discount_from) { setSaved(data.discount_from); setValue(data.discount_from); }
+        });
+    }, []);
+    const save = async () => {
+        if (!value) { showError("حدد التاريخ", "اختار تاريخ بداية حساب الخصم."); return; }
+        const ok = await showConfirm("حساب الخصم", `الخصومات من ${dmy(value)} وطالع بس تنحسب بنسبة الخصم وإلغاء المكافآت. اللي قبلها ما تنحسب على أحد.`, "حفظ");
+        if (!ok) return;
+        setBusy(true);
+        const { data, error } = await rpc("goal_settings_set", { p_discount_from: value });
+        setBusy(false);
+        if (error) { showError("ما انحفظ", dbMessage(error)); return; }
+        setSaved(data?.discount_from || value);
+        showSuccess("انحفظ", `الخصم يُحسب من ${dmy(data?.discount_from || value)}.`);
+        onSaved();
+    };
+    return (
+        <section className="glass-card p-4 rounded-2xl flex flex-wrap items-center gap-3">
+            <CalendarClock size={18} className="text-rose-500" />
+            <label htmlFor="discount-from" className="text-sm font-bold">حساب الخصم من تاريخ</label>
+            <input id="discount-from" type="date" value={value} onChange={e => setValue(e.target.value)} dir="ltr"
+                className="px-3 py-2 rounded-xl bg-background border border-border text-sm tabular-nums" />
+            {value && <span className="text-sm font-bold tabular-nums text-muted-foreground">يوم <bdi dir="ltr">{dmy(value)}</bdi></span>}
+            <button type="button" onClick={save} disabled={busy || !value || value === saved}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold flex items-center gap-2 disabled:opacity-50">
+                {busy ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} حفظ</button>
+            <p className="text-xs text-muted-foreground basis-full">الخصومات قبل هذا اليوم (بتوقيت بغداد) ما تنحسب بنسبة الخصم ولا تلغي المكافآت. عدد الأوامر والمبيعات تبقى على الشهر كامل.</p>
+        </section>
+    );
 }

@@ -8,11 +8,12 @@ export type MyGoal = {
     /** Only when the owner chose to show it; otherwise null and hidden = true. */
     bonus: number | null; hidden: boolean;
 };
-export type MyGoals = { month: string; discount_pct: number; discount_limit: number; bonus_cancelled: boolean; goals: MyGoal[] };
+/** discount_from: the first Baghdad day (YYYY-MM-DD) whose orders count in the discount share. */
+export type MyGoals = { month: string; discount_pct: number; discount_limit: number; discount_from?: string | null; bonus_cancelled: boolean; goals: MyGoal[] };
 
 export type AccountSummary = {
     month: string; orders: number; services: number; sales: number;
-    discount_pct: number; discount_limit: number; bonus_cancelled: boolean;
+    discount_pct: number; discount_limit: number; discount_from?: string | null; bonus_cancelled: boolean;
     attendance_hours: number; attendance_amount: number; attendance_days: number;
     goals_total: number; goals_reached: number;
     bonus_hidden: boolean; bonus: number | null;
@@ -26,7 +27,7 @@ export type AdminGoal = {
 export type OverviewRow = {
     employee_id: string; name: string; role: string; branch_id: string | null; branch: string | null;
     month: string; orders: number; discount: number; grand_total: number; net_total: number;
-    discount_pct: number; discount_limit: number; bonus_cancelled: boolean;
+    discount_pct: number; discount_limit: number; discount_from?: string | null; bonus_cancelled: boolean;
     goals: AdminGoal[]; bonus_due: number;
 };
 
@@ -50,3 +51,7 @@ export function recentMonths(n = 12) {
     return out;
 }
 export const pctText = (n: number) => `${(Math.round(Number(n || 0) * 10) / 10).toFixed(1)}%`;
+/** «8/12/2026» from «2026-12-08». */
+export const dmy = (d: string) => { const [y, m, day] = d.slice(0, 10).split("-").map(Number); return `${day}/${m}/${y}`; };
+/** The discount start, when it falls inside the given month («2026-12-01»). */
+export const fromInMonth = (from: string | null | undefined, month: string) => (from && from.slice(0, 7) === month.slice(0, 7) ? from : null);
