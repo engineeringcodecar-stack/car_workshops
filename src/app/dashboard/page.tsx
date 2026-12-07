@@ -1,7 +1,6 @@
 "use client";
 
 import { carsCount } from "@/lib/format";
-import MyTasksPanel from "@/components/MyTasksPanel";
 import DashboardGoalCards from "@/components/goals/DashboardGoalCards";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { useAuth } from "@/lib/AuthProvider";
@@ -316,9 +315,6 @@ export default function Home() {
 
             <div className="p-6 md:p-8 space-y-8 max-w-[1600px] mx-auto animate-fade-in">
 
-                {/* «أهدافي» / «مهامي» for reception and supervisors, «متابعة الأهداف» for the owner and admin */}
-                <DashboardGoalCards />
-
                 {/* 2. Page Title & Actions */}
                 <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
                     <div>
@@ -340,8 +336,9 @@ export default function Home() {
                     </div>
                 </div>
 
-                {/* «مهامي» first (Abbas) */}
-                <MyTasksPanel />
+                {/* «مهامي» first (Abbas): with «أهدافي» (reception, supervisors) or «متابعة الأهداف» (owner,
+                    admin) in a two-column row; other roles keep the «مهامي» panel. */}
+                <DashboardGoalCards />
 
                 {/* 3. KPI Cards */}
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-5">
