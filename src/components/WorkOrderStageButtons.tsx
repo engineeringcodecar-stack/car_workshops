@@ -136,27 +136,28 @@ export function HandoverButton({ reportId, branchId, onDone, className, compact 
 
 /** The names the admin keeps for a branch (suggestion_lists: technicianNames, bayNumbers). */
 function useBranchLists(open: boolean, branchId: string | null | undefined) {
-    const [lists, setLists] = useState<{ technicians: string[]; bays: string[] }>({ technicians: [], bays: [] });
+    const [lists, setLists] = useState<{ technicians: string[]; supervisors: string[]; bays: string[] }>({ technicians: [], supervisors: [], bays: [] });
     useEffect(() => {
         if (!open) return;
         let alive = true;
-        let q = (supabase as any).from("suggestion_lists").select("key, items").in("key", ["technicianNames", "bayNumbers"]);
+        let q = (supabase as any).from("suggestion_lists").select("key, items").in("key", ["technicianNames", "supervisorNames", "bayNumbers"]);
         if (branchId) q = q.eq("branch_id", branchId);
         q.then(({ data }: { data: { key: string; items: unknown }[] | null }) => {
             if (!alive) return;
             const name = (n: unknown) => String(typeof n === "object" && n !== null ? (n as any).name ?? "" : n ?? "").trim();
             const m: Record<string, string[]> = {};
             (data || []).forEach(r => { m[r.key] = (Array.isArray(r.items) ? r.items : []).map(name).filter(Boolean); });
-            setLists({ technicians: m.technicianNames || [], bays: m.bayNumbers || [] });
+            setLists({ technicians: m.technicianNames || [], supervisors: m.supervisorNames || [], bays: m.bayNumbers || [] });
         });
         return () => { alive = false; };
     }, [open, branchId]);
     return lists;
 }
 
-/** After «استلام»: the picked technician joins the order's technician list and the receiving account
- *  becomes its shift supervisor when none is set (selected_services[0], read fresh). */
-async function recordReceiveCrew(reportId: string, technicianName: string | null, receiver: string) {
+/** After «استلام»: the picked technician joins the order's technician list, and the supervisor picked in
+ *  the window becomes its shift supervisor (empty when the branch has none). Never the signed-in
+ *  account's name by default (selected_services[0], read fresh). */
+async function recordReceiveCrew(reportId: string, technicianName: string | null, supervisorName: string) {
     const { data } = await supabase.from("inspection_reports").select("selected_services").eq("id", reportId).single();
     const arr = [...(((data as any)?.selected_services as any[]) || [])];
     const first = arr[0] || {};
@@ -165,7 +166,7 @@ async function recordReceiveCrew(reportId: string, technicianName: string | null
         : String(first.technicianName || "").split(/[+،,\n/]/).map(n => n.trim()).filter(Boolean).map(n => ({ name: n, rating: "", notes: "" }));
     const techs = current.filter(t => t.name);
     if (technicianName && !techs.some(t => t.name === technicianName)) techs.push({ name: technicianName, rating: "", notes: "" });
-    const merged = { technicianName: techs.map(t => t.name).join(" + "), shiftSupervisor: String(first.shiftSupervisor || "").trim() || receiver, technicians: techs };
+    const merged = { technicianName: techs.map(t => t.name).join(" + "), shiftSupervisor: supervisorName.trim(), technicians: techs };
     if (arr.length > 0) arr[0] = { ...arr[0], ...merged };
     else arr.push({ is_paper_v2_format: true, ...merged, services: {} });
     await supabase.from("inspection_reports").update({ selected_services: arr }).eq("id", reportId);
@@ -186,17 +187,21 @@ export function ReceiveButton({ reportId, branchId, initialBay, onDone, classNam
      *  Elsewhere (the floor card) it goes to /work-orders/[id]. */
     onAddService?: () => void;
 }) {
-    const { employeeName } = useAuth();
+    const { employeeRole, employeeId, employeeName } = useAuth();
     const router = useRouter();
     const [open, setOpen] = useState(false);
     // The order as the database has it now (not the page's copy): its services and branch.
-    const [order, setOrder] = useState<{ selected_services: unknown; branch_id: string | null } | null>(null);
+    const [order, setOrder] = useState<{ selected_services: unknown; branch_id: string | null; supervisor_id: string | null } | null>(null);
+    // «المشرف»: "id:<uuid>" (an account; also saved as supervisor_id) or "name:<text>" (the admin's list).
+    const [supervisor, setSupervisor] = useState("");
+    // An account that is the default but not in the branch's Supervisor list (e.g. a branch manager the order was handed to).
+    const [extraSupervisor, setExtraSupervisor] = useState<Person | null>(null);
     const [orderErr, setOrderErr] = useState("");
     useEffect(() => {
-        if (!open) { setOrder(null); setOrderErr(""); return; }
+        if (!open) { setOrder(null); setOrderErr(""); setSupervisor(""); setExtraSupervisor(null); return; }
         let alive = true;
-        supabase.from("inspection_reports").select("selected_services, branch_id").eq("id", reportId).maybeSingle()
-            .then(({ data, error, status }) => {
+        supabase.from("inspection_reports").select("selected_services, branch_id, supervisor_id").eq("id", reportId).maybeSingle()
+            .then(async ({ data, error, status }) => {
                 if (!alive) return;
                 if (error || !data) {
                     const why = error ? `${error.message}${error.code ? ` [${error.code}]` : ""} — HTTP ${status}` : `الأمر غير موجود أو مو ظاهر لحسابك (HTTP ${status})`;
@@ -205,8 +210,25 @@ export function ReceiveButton({ reportId, branchId, initialBay, onDone, classNam
                     return;
                 }
                 setOrder(data as any);
+                // Default supervisor: the one the order was handed to; else the receiving account if it is
+                // a Supervisor; else none. Never an owner's, admin's or receptionist's name.
+                const sid = (data as any).supervisor_id as string | null;
+                if (sid) {
+                    const { data: e } = await supabase.from("employees").select("id, name, role").eq("id", sid).maybeSingle();
+                    if (!alive) return;
+                    if (e && (e.role === "Supervisor" || e.role === "BranchManager") && e.name?.trim()) {
+                        setExtraSupervisor({ id: e.id, name: e.name.trim() });
+                        setSupervisor(`id:${e.id}`);
+                        return;
+                    }
+                }
+                if (employeeRole === "Supervisor" && employeeId) {
+                    setExtraSupervisor({ id: employeeId, name: (employeeName || "").trim() || "أنا" });
+                    setSupervisor(`id:${employeeId}`);
+                }
             });
         return () => { alive = false; };
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per opening
     }, [open, reportId]);
     const prep = useMemo(() => prepList(order?.selected_services), [order]);
     const nothingWritten = !!order && prepIsEmpty(prep);
@@ -219,13 +241,24 @@ export function ReceiveButton({ reportId, branchId, initialBay, onDone, classNam
     const [bay, setBay] = useState("");
     const [saving, setSaving] = useState(false);
     const { people, loading } = useBranchStaff(open, branchId, ["Technician"]);
+    const { people: supervisors, loading: supLoading } = useBranchStaff(open, branchId, ["Supervisor"]);
     const lists = useBranchLists(open, branchId);
     const accountNames = new Set(people.map(p => p.name));
-    const listOnly = Array.from(new Set(lists.technicians.filter(n => n && !accountNames.has(n))))
+    const supervisorAccountNames = new Set(supervisors.map(p => p.name));
+    // Technicians: Technician accounts and the admin's technician names, never a supervisor's account.
+    const listOnly = Array.from(new Set(lists.technicians.filter(n => n && !accountNames.has(n) && !supervisorAccountNames.has(n))))
         .sort((a, b) => a.localeCompare(b, "ar"));
+    const supAccounts = extraSupervisor && !supervisors.some(p => p.id === extraSupervisor.id) ? [...supervisors, extraSupervisor] : supervisors;
+    const supListOnly = Array.from(new Set(lists.supervisors.map(n => String(n).trim()).filter(n => n && !supAccounts.some(p => p.name === n))))
+        .sort((a, b) => a.localeCompare(b, "ar"));
+    // Required, unless the branch has no supervisor at all (no account, no name in the list).
+    const supervisorRequired = supAccounts.length > 0 || supListOnly.length > 0;
+    const supervisorName = supervisor.startsWith("id:") ? (supAccounts.find(p => p.id === supervisor.slice(3))?.name ?? "")
+        : supervisor.startsWith("name:") ? supervisor.slice(5) : "";
     const bayOptions = Array.from(new Set(lists.bays));
 
     const submit = async () => {
+        if (supervisorRequired && !supervisor) { showError("اختر المشرف", "اختر مشرف الوجبة اللي يستلم السيارة."); return; }
         if (!technician) { showError("اختر الفني", "اختر الفني اللي يشتغل على السيارة."); return; }
         if (!bay.trim()) { showError("اختر الخانة", "اكتب أو اختر رقم الخانة."); return; }
         const isAccount = technician.startsWith("id:");
@@ -233,11 +266,13 @@ export function ReceiveButton({ reportId, branchId, initialBay, onDone, classNam
         setSaving(true);
         const { error } = await transitionOrder(reportId, "preparing", {
             ...(isAccount ? { technician_id: value } : {}),
+            // Read by wo_transition from 20261234_work_order_workflow_fix3 on; ignored before it.
+            ...(supervisor.startsWith("id:") ? { supervisor_id: supervisor.slice(3) } : {}),
             bay_number: bay.trim(),
         });
         if (error) { setSaving(false); showError("تعذّر الاستلام", error); return; }
         const technicianName = isAccount ? (people.find(p => p.id === value)?.name ?? null) : value;
-        await recordReceiveCrew(reportId, technicianName, employeeName || "");
+        await recordReceiveCrew(reportId, technicianName, supervisorName);
         setSaving(false);
         setOpen(false);
         showSuccess("تم الاستلام", "جهّز المواد، وبعدها اضغط «بدء العمل».");
@@ -255,7 +290,7 @@ export function ReceiveButton({ reportId, branchId, initialBay, onDone, classNam
             </button>
             <Modal isOpen={open} onClose={() => !saving && setOpen(false)} title="استلام وتجهيز المواد" size="md"
                 footer={
-                    <button type="button" onClick={submit} disabled={saving || !order || nothingWritten || !technician || !bay.trim()} className={primaryCls}>
+                    <button type="button" onClick={submit} disabled={saving || !order || nothingWritten || (supervisorRequired && !supervisor) || !technician || !bay.trim()} className={primaryCls}>
                         {saving ? <Loader2 size={18} className="animate-spin" /> : <PackageCheck size={18} />} استلام
                     </button>
                 }>
@@ -268,6 +303,19 @@ export function ReceiveButton({ reportId, branchId, initialBay, onDone, classNam
                         <MaterialsToPrepare prep={prep} branchId={order.branch_id ?? branchId} onDetails={goToDetails} />
                     )}
                     <div className="border-t border-border" />
+                    <label className="block text-sm font-bold text-muted-foreground">المشرف
+                        {supLoading ? (
+                            <div className="mt-2 flex items-center gap-2 text-xs"><Loader2 size={14} className="animate-spin" /> جاري التحميل…</div>
+                        ) : !supervisorRequired ? (
+                            <p className="mt-2 text-xs text-amber-400">ماكو مشرف بهذا الفرع، فيبقى الحقل فارغ.</p>
+                        ) : (
+                            <select value={supervisor} onChange={e => setSupervisor(e.target.value)} className={`${selectCls} mt-2`}>
+                                <option value="">— اختر —</option>
+                                {supAccounts.map(p => <option key={p.id} value={`id:${p.id}`}>{p.name}</option>)}
+                                {supListOnly.map(n => <option key={n} value={`name:${n}`}>{n}</option>)}
+                            </select>
+                        )}
+                    </label>
                     <label className="block text-sm font-bold text-muted-foreground">الفني
                         {loading ? (
                             <div className="mt-2 flex items-center gap-2 text-xs"><Loader2 size={14} className="animate-spin" /> جاري التحميل…</div>

@@ -62,7 +62,8 @@ export function useCrewOptions(open: boolean, branchId: string | null | undefine
             const names = (roles: string[]) => rows.filter(r => roles.includes(r.role)).map(r => (r.name || "").trim());
             setOpts({
                 technicians: uniqSorted([...names(["Technician"]), ...(m.technicianNames || []).map(listName)]),
-                supervisors: uniqSorted([...names(["Supervisor", "BranchManager"]), ...(m.supervisorNames || []).map(listName)]),
+                // The same list as «استلام وتجهيز المواد»: the branch's Supervisor accounts and the admin's supervisor names.
+                supervisors: uniqSorted([...names(["Supervisor"]), ...(m.supervisorNames || []).map(listName)]),
                 bays: uniqSorted((m.bayNumbers || []).map(listName)),
             });
         })();
@@ -237,7 +238,8 @@ export function FinishWorkDialog({ open, reportId, branchId, onClose, onDone, in
             const fromOrder = techniciansOf(first, o?.technician_rating, o?.technician_rating_notes);
             const t = initial?.technicians?.filter(x => x.name.trim()).length ? initial.technicians : fromOrder;
             setTechs(t && t.length ? t : [{ name: "", rating: "", notes: "" }]);
-            setSupervisor((initial?.supervisor ?? "").trim() || first?.shiftSupervisor || "");
+            // The supervisor saved on the order (as received), then the page's copy; never the signed-in account.
+            setSupervisor(String(first?.shiftSupervisor || "").trim() || (initial?.supervisor ?? "").trim());
             setIsSale(o?.order_type === "sale");
             setErr(""); setReady(true);
         });
@@ -256,7 +258,9 @@ export function FinishWorkDialog({ open, reportId, branchId, onClose, onDone, in
         setSaving(true);
         const fresh = await loadCrewOrder(reportId);
         const x = extra?.() || {};
-        const services = isSale ? [...(fresh?.selected_services || [])] : mergeCrew(fresh?.selected_services || [], valid, supervisor.trim(), x.first);
+        // The supervisor is the one chosen here: the page's copy (x.first.shiftSupervisor) does not override it.
+        const { shiftSupervisor: _pageSupervisor, ...firstExtra } = (x.first || {}) as Record<string, unknown>;
+        const services = isSale ? [...(fresh?.selected_services || [])] : mergeCrew(fresh?.selected_services || [], valid, supervisor.trim(), firstExtra);
         const { error: dErr } = await supabase.from("inspection_reports").update({
             ...(x.columns || {}),
             ...(isSale ? {} : { technician_rating: valid[0]?.rating || null, technician_rating_notes: valid[0]?.notes || null }),
@@ -286,7 +290,7 @@ export function FinishWorkDialog({ open, reportId, branchId, onClose, onDone, in
                         <label className="block text-sm font-bold text-muted-foreground">المشرف
                             <select value={supervisor} onChange={e => { setSupervisor(e.target.value); setErr(""); }} className={`${field} mt-2`}>
                                 <option value="">اختر المشرف...</option>
-                                {supervisor.trim() && !opts.supervisors.includes(supervisor.trim()) && <option value={supervisor}>{supervisor} (اسم قديم)</option>}
+                                {supervisor.trim() && !opts.supervisors.includes(supervisor.trim()) && <option value={supervisor}>{supervisor}</option>}
                                 {opts.supervisors.map(n => <option key={n} value={n}>{n}</option>)}
                             </select>
                         </label>
