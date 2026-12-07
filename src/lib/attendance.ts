@@ -7,7 +7,9 @@ export type ShiftStatus = {
     linked: boolean;
     wage_type: "hourly" | "daily" | null;
     wage_rate: number;
-    open: null | { id: string; branch_id: string | null; started_at: string; last_activity_at: string | null; wage_type: string | null; wage_rate: number | null };
+    open: null | { id: string; branch_id: string | null; started_at: string; last_activity_at: string | null; wage_type: string | null; wage_rate: number | null; planned_end_at?: string | null };
+    /** The last shift that ended at its planned time in the past 24 hours, if none started since (20261236). */
+    last_auto_closed?: null | { id: string; ended_at: string };
     today: { hours: number; amount: number; days: number };
     month: { hours: number; amount: number; days: number };
     now: string;
@@ -19,7 +21,8 @@ export type Session = {
     branch_id: string | null;
     started_at: string;
     ended_at: string | null;
-    end_reason: "manual" | "auto_last_activity" | "admin" | null;
+    end_reason: "manual" | "auto_last_activity" | "admin" | "auto_scheduled" | null;
+    planned_end_at?: string | null;
     start_distance_m: number | null;
     start_accuracy_m: number | null;
     last_activity_at: string | null;
@@ -36,7 +39,10 @@ export const END_REASON: Record<string, string> = {
     manual: "إنهاء من الموظف",
     auto_last_activity: "إغلاق تلقائي (آخر نشاط)",
     admin: "من الإدارة",
+    auto_scheduled: "انتهى الوقت المقرر",
 };
+/** Shifts the system closed by itself (highlighted in the lists). */
+export const isAutoEnd = (r: string | null | undefined) => r === "auto_last_activity" || r === "auto_scheduled";
 
 const AR = new Intl.NumberFormat("ar-IQ");
 /** Arabic digits with grouping: 11100 → «١١٬١٠٠». */
@@ -66,6 +72,16 @@ export const fmtBaghdad = (iso: string | null | undefined) => {
     const p = parts(iso);
     return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
 };
+/** «١٠:٠٠ م» in Baghdad time. */
+export const fmtClock12 = (iso: string | null | undefined) => {
+    if (!iso) return "—";
+    const p = parts(iso);
+    const h = Number(p.hour), m = Number(p.minute);
+    return `${AR.format(h % 12 || 12)}:${new Intl.NumberFormat("ar-IQ", { minimumIntegerDigits: 2 }).format(m)} ${h < 12 ? "ص" : "م"}`;
+};
+/** Set before the automatic sign-out at the planned end; the sign-in page shows the message once. */
+export const AUTO_END_FLAG = "shift_auto_ended";
+export const AUTO_END_MESSAGE = "تم انتهاء الوقت المقرر لدوامك. إذا ما زلت موجود اضغط بدء الدوام مرة أخرى، ولا تنسى إنهاء الدوام عند الاكتمال.";
 /** «08:15» in Baghdad time. */
 export const fmtTime = (iso: string | null | undefined) => { if (!iso) return "—"; const p = parts(iso); return `${p.hour}:${p.minute}`; };
 /** The Baghdad day of a moment, «2026-12-07». */

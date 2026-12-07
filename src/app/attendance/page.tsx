@@ -10,7 +10,7 @@ import { useAuth } from "@/lib/AuthProvider";
 import { Modal } from "@/components/shared/Modal";
 import { showError, showSuccess } from "@/lib/alerts";
 import {
-    END_REASON, addDays, arHours, arNum, attendanceMissing, baghdadDay, dayStartIso, dbMessage, durationHours,
+    END_REASON, isAutoEnd, addDays, arHours, arNum, attendanceMissing, baghdadDay, dayStartIso, dbMessage, durationHours,
     fmtBaghdad, fromInput, monthStart, rpc, toInput, type Session, type SessionEdit,
 } from "@/lib/attendance";
 
@@ -59,6 +59,8 @@ export default function AttendancePage() {
 
     const load = useCallback(async () => {
         setLoading(true);
+        // Close the shifts past their planned end first (20261236), so the lists read right. Missing → ignored.
+        await rpc("att_close_due");
         const now = await (supabase as any).from("attendance_sessions").select(SELECT)
             .is("ended_at", null).is("voided_at", null).order("started_at");
         if (now.error) {
@@ -172,7 +174,7 @@ export default function AttendancePage() {
                                     <th className="p-3 text-right">المدة</th><th className="p-3 text-right">الحالة</th><th className="p-3"></th>
                                 </tr></thead>
                                 <tbody>{rows.map(r => {
-                                    const voided = !!r.voided_at, auto = r.end_reason === "auto_last_activity", es = editsBy.get(r.id) || [];
+                                    const voided = !!r.voided_at, auto = isAutoEnd(r.end_reason), es = editsBy.get(r.id) || [];
                                     return (
                                         <tr key={r.id} className={`border-b border-border/50 align-top ${voided ? "opacity-60" : auto ? "bg-amber-500/10" : ""}`}>
                                             <td className="p-3 font-bold">{r.employee?.name || empName(r.employee_id)}</td>

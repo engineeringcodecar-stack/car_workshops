@@ -45,6 +45,9 @@ export default function SettingsPage() {
     const [scriptCopied, setScriptCopied] = useState(false);
     const [isEditModalOpen, setIsEditModalOpen] = useState(false);
     const [editingEmployeeId, setEditingEmployeeId] = useState<string | null>(null);
+    // «وقت نهاية الدوام التلقائي» (Owner/Admin): saved apart from the account, through
+    // employee_set_shift_auto_end (20261236). Only shown once the column exists.
+    const [shiftEnd, setShiftEnd] = useState<{ id: string; value: string; original: string } | null>(null);
     const [isBranchModalOpen, setIsBranchModalOpen] = useState(false);
     const [isEditBranchModalOpen, setIsEditBranchModalOpen] = useState(false);
     const [editingBranch, setEditingBranch] = useState<any | null>(null);
@@ -264,6 +267,7 @@ export default function SettingsPage() {
             return;
         }
         setEditingEmployeeId(emp.auth_id);
+        setShiftEnd('shift_auto_end' in emp ? { id: emp.id, value: String(emp.shift_auto_end || '').slice(0, 5), original: String(emp.shift_auto_end || '').slice(0, 5) } : null);
         setFormData({
             name: emp.name,
             username: emp.username || "",
@@ -297,6 +301,10 @@ export default function SettingsPage() {
 
         const res = await updateEmployeeAccount(editingEmployeeId, withSyncedFlags(formData));
         
+        if (res.success && isAdmin && shiftEnd && shiftEnd.value !== shiftEnd.original) {
+            const { error: endErr } = await (supabase as any).rpc('employee_set_shift_auto_end', { p_employee_id: shiftEnd.id, p_time: shiftEnd.value || null });
+            if (endErr) showError("انحفظ الحساب، بس وقت نهاية الدوام ما انحفظ", String(endErr.message || endErr));
+        }
         if (res.success) {
             showSuccess("تم التحديث", "تم تحديث بيانات المستخدم بنجاح");
             setIsEditModalOpen(false);
@@ -909,6 +917,12 @@ export default function SettingsPage() {
                                     <span className="text-foreground font-medium">أعلى نسبة خصم مسموحة لهذا الحساب (%)</span>
                                     <input type="text" inputMode="decimal" dir="ltr" value={formData.max_discount_percent} onChange={e => setFormData({ ...formData, max_discount_percent: e.target.value.replace(/[^\d.]/g, "") })} placeholder="بدون حد" className="input-field w-28 text-center text-sm" />
                                     <span className="text-muted-foreground basis-full">فارغ = بدون حد خاص (لا يتجاوز مجموع الفاتورة). المالك ومدير النظام بدون حد.</span>
+                                </label>}
+                                {isAdmin && shiftEnd && <label className="flex flex-wrap items-center gap-2 bg-emerald-500/5 p-3 rounded-xl border border-emerald-500/20 text-xs">
+                                    <span className="text-foreground font-medium">وقت نهاية الدوام التلقائي</span>
+                                    <input type="time" dir="ltr" value={shiftEnd.value} onChange={e => setShiftEnd({ ...shiftEnd, value: e.target.value })} className="input-field w-32 text-center text-sm" />
+                                    {shiftEnd.value && <button type="button" onClick={() => setShiftEnd({ ...shiftEnd, value: "" })} className="text-rose-500 font-bold">بدون</button>}
+                                    <span className="text-muted-foreground basis-full">بتوقيت بغداد. فارغ = ماكو إنهاء تلقائي. إذا بدأ الدوام بعد هذا الوقت (إضافي) ينتهي منتصف الليل. التغيير يمشي من الدوام الجاي.</span>
                                 </label>}
                             </div>
                         </div>

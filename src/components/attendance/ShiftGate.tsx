@@ -9,12 +9,12 @@
 //  - With an open shift, ShiftStrip (top of every page) shows «دوامي ٣:٤٢ · ١١٬١٠٠ د.ع», ticking
 //    locally each second, and «إنهاء الدوام» (asks first; then the gate comes back).
 //  - Until the migration is on the database (my_shift_status missing), nobody is gated.
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, Building2, Clock, Loader2, LogOut, Play, Square } from "lucide-react";
 import { useAuth } from "@/lib/AuthProvider";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
-import { arClock, arNum, attendanceMissing, dbMessage, rpc, type ShiftStatus } from "@/lib/attendance";
+import { AUTO_END_FLAG, AUTO_END_MESSAGE, arClock, arNum, attendanceMissing, dbMessage, fmtClock12, rpc, type ShiftStatus } from "@/lib/attendance";
 
 type State =
     | { kind: "loading" }
@@ -30,6 +30,10 @@ export default function ShiftGate({ children, disabled = false }: { children: Re
     const { employeeId, employeeRole, employeeName, signOut } = useAuth();
     const [state, setState] = useState<State>({ kind: "loading" });
     const [busy, setBusy] = useState(false);
+    const wasOpen = useRef(false);
+    // signOut is a new function on every render: keep it out of refresh's dependencies.
+    const signOutRef = useRef(signOut);
+    useEffect(() => { signOutRef.current = signOut; });
     const exemptByRole = employeeRole === "Owner" || employeeRole === "Admin";
 
     const refresh = useCallback(async () => {
@@ -42,6 +46,15 @@ export default function ShiftGate({ children, disabled = false }: { children: Re
             return;
         }
         const s = data as ShiftStatus;
+        // The shift was open here and the database has just closed it at its planned end: sign out;
+        // the sign-in page then says why (and the gate says it again after signing in).
+        if (wasOpen.current && !s.open && s.last_auto_closed) {
+            wasOpen.current = false;
+            try { sessionStorage.setItem(AUTO_END_FLAG, "1"); } catch {}
+            await signOutRef.current();
+            return;
+        }
+        wasOpen.current = !!s.open && !s.exempt;
         if (s.exempt) setState({ kind: "pass" });
         else if (s.open) setState({ kind: "open", status: s });
         else setState({ kind: "closed", status: s });
@@ -55,6 +68,15 @@ export default function ShiftGate({ children, disabled = false }: { children: Re
         const timer = setInterval(refresh, 5 * 60000);
         return () => { document.removeEventListener("visibilitychange", onVisible); clearInterval(timer); };
     }, [refresh]);
+    // At the planned end, ask the database (my_shift_status closes the shift there), which signs out.
+    const plannedEnd = state.kind === "open" ? state.status.open?.planned_end_at : null;
+    useEffect(() => {
+        if (!plannedEnd) return;
+        const ms = new Date(plannedEnd).getTime() - Date.now();
+        if (ms > 2147483000) return;   // beyond setTimeout's range; the 5-minute check covers it
+        const t = setTimeout(refresh, Math.max(0, ms) + 1500);
+        return () => clearTimeout(t);
+    }, [plannedEnd, refresh]);
 
     const start = useCallback(async () => {
         setBusy(true);
@@ -71,7 +93,7 @@ export default function ShiftGate({ children, disabled = false }: { children: Re
         const ok = await showConfirm("إنهاء الدوام", "متأكد تريد تنهي دوامك هسه؟ بعدها ما تكدر تستخدم السستم لحد ما تبدأ دوام جديد.", "إنهاء الدوام", true);
         if (!ok) return;
         const { error } = await rpc("shift_end");
-        if (error) { showError("تعذّر إنهاء الدوام", dbMessage(error)); return; }
+        if (error) { showError("تعذّر إنهاء الدوام", dbMessage(error)); await refresh(); return; }
         showSuccess("انتهى الدوام", "يعطيك العافية.");
         await refresh();
     }, [refresh]);
@@ -101,6 +123,11 @@ export default function ShiftGate({ children, disabled = false }: { children: Re
                     <div className="flex items-start gap-3 p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-sm font-bold text-rose-500">
                         <AlertTriangle className="shrink-0 mt-0.5" size={20} />
                         <p>{err}</p>
+                    </div>
+                ) : state.kind === "closed" && state.status?.last_auto_closed ? (
+                    <div className="flex items-start gap-3 p-4 rounded-2xl bg-amber-500/10 border border-amber-500/40 text-sm font-bold text-amber-500">
+                        <AlertTriangle className="shrink-0 mt-0.5" size={20} />
+                        <p>{AUTO_END_MESSAGE}</p>
                     </div>
                 ) : null}
                 <div className="space-y-2">
@@ -137,7 +164,8 @@ export function ShiftStrip() {
         <div className="print:hidden sticky top-16 lg:top-0 z-30 flex items-center justify-between gap-2 px-4 py-2 bg-emerald-500/10 border-b border-emerald-500/30 backdrop-blur-md" dir="rtl">
             <Link href="/my/shift" className="flex items-center gap-2 text-sm font-bold text-emerald-500 min-w-0">
                 <Clock size={16} className="shrink-0" />
-                <span className="truncate">دوامي <bdi dir="ltr">{arClock(ms)}</bdi> <span className="opacity-50">|</span> <bdi>{pay}</bdi></span>
+                <span className="truncate">دوامي <bdi dir="ltr">{arClock(ms)}</bdi> <span className="opacity-50">|</span> <bdi>{pay}</bdi>
+                    {open.planned_end_at && <> <span className="opacity-50">|</span> <bdi>ينتهي {fmtClock12(open.planned_end_at)}</bdi></>}</span>
             </Link>
             <button type="button" onClick={endShift}
                 className="shrink-0 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1.5">

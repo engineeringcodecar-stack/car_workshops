@@ -9,7 +9,7 @@ import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { useShift } from "@/components/attendance/ShiftGate";
 import {
-    END_REASON, addDays, arHours, arNum, attendanceMissing, baghdadDay, dayStartIso, dbMessage, durationHours,
+    END_REASON, isAutoEnd, addDays, arHours, arNum, attendanceMissing, baghdadDay, dayStartIso, dbMessage, durationHours,
     fmtBaghdad, fmtTime, monthStart, rpc, type Session, type SessionEdit, type ShiftStatus,
 } from "@/lib/attendance";
 
@@ -96,7 +96,7 @@ export default function MyShiftPage() {
                     const es = editsBySession.get(s.id) || [];
                     const voided = !!s.voided_at;
                     return (
-                        <div key={s.id} className={`p-3 rounded-xl border space-y-1.5 ${voided ? "border-border bg-muted/30 opacity-70" : s.end_reason === "auto_last_activity" ? "border-amber-500/40 bg-amber-500/5" : "border-border bg-background/40"}`}>
+                        <div key={s.id} className={`p-3 rounded-xl border space-y-1.5 ${voided ? "border-border bg-muted/30 opacity-70" : isAutoEnd(s.end_reason) ? "border-amber-500/40 bg-amber-500/5" : "border-border bg-background/40"}`}>
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <p className={`text-sm font-bold text-foreground ${voided ? "line-through" : ""}`}>
                                     {fmtBaghdad(s.started_at)} ← {s.ended_at ? fmtTime(s.ended_at) : "مفتوح"}
@@ -105,7 +105,7 @@ export default function MyShiftPage() {
                             </div>
                             <div className="flex flex-wrap gap-2 text-[11px] font-bold">
                                 {voided ? <span className="px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-500 border border-rose-500/30">ملغى: {s.void_reason}</span>
-                                    : s.ended_at ? <span className={`px-2 py-0.5 rounded-full border ${s.end_reason === "auto_last_activity" ? "bg-amber-500/10 text-amber-500 border-amber-500/30" : "bg-muted text-muted-foreground border-border"}`}>{END_REASON[s.end_reason || ""] || "—"}</span>
+                                    : s.ended_at ? <span className={`px-2 py-0.5 rounded-full border ${isAutoEnd(s.end_reason) ? "bg-amber-500/10 text-amber-500 border-amber-500/30" : "bg-muted text-muted-foreground border-border"}`}>{END_REASON[s.end_reason || ""] || "—"}</span>
                                     : <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-500 border border-emerald-500/30">مفتوح</span>}
                                 {es.length > 0 && <span className="px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-500 border border-blue-500/30 flex items-center gap-1"><ShieldAlert size={11} /> معدّل من الإدارة</span>}
                             </div>
