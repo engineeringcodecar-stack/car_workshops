@@ -2,22 +2,32 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, ClipboardList, Loader2, UserRound } from "lucide-react";
+import { CalendarDays, CalendarRange, CheckCircle2, ClipboardList, Loader2, UserRound } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { showError, showSuccess } from "@/lib/alerts";
+import MonthlyTasks from "@/components/goals/MonthlyTasks";
 
 type Task = { id: string; title: string; details: string | null; due_date: string | null; status: string; created_at: string; completed_at: string | null; source?: string | null; auto_target?: number | null; auto_done?: number | null; auto_unit?: string | null };
 const dayOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const localDay = (iso?: string | null) => (iso ? dayOf(new Date(iso)) : "");
 
-/** «مهامي»: the signed-in employee's own tasks. The id comes from the session, never the address. */
+/** «مهامي»: the signed-in employee's own tasks. The id comes from the session, never the address.
+ *  «اليومية»: the tasks as before. «الشهرية»: this month's monthly tasks per service (?tab=monthly). */
 export default function MyTasksPage() {
     const { employeeId, loading: authLoading } = useAuth();
     const [tasks, setTasks] = useState<Task[]>([]);
     const [loading, setLoading] = useState(true);
     const [showDone, setShowDone] = useState(false);
     const [busy, setBusy] = useState<string | null>(null);
+    const [tab, setTab] = useState<"daily" | "monthly">("daily");
+    useEffect(() => { if (new URLSearchParams(window.location.search).get("tab") === "monthly") setTab("monthly"); }, []); // eslint-disable-line react-hooks/set-state-in-effect -- reads ?tab= once in the browser
+    const choose = (t: "daily" | "monthly") => {
+        setTab(t);
+        const url = new URL(window.location.href);
+        if (t === "daily") url.searchParams.delete("tab"); else url.searchParams.set("tab", t);
+        window.history.replaceState(null, "", url.toString());
+    };
 
     const load = useCallback(async () => {
         if (!employeeId) return;
@@ -60,6 +70,14 @@ export default function MyTasksPage() {
             <Link href="/my/profile" className="text-sm text-cyan-400 flex items-center gap-2"><UserRound size={16} />حسابي الشخصي</Link>
         </header>
 
+        <div className="flex gap-2" role="tablist">
+            {([["daily", "اليومية", <CalendarDays key="d" size={16} />], ["monthly", "الشهرية", <CalendarRange key="m" size={16} />]] as const).map(([k, l, icon]) => (
+                <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => choose(k)}
+                    className={`px-4 py-2 rounded-xl text-sm font-bold border flex items-center gap-2 ${tab === k ? "bg-cyan-600 text-white border-cyan-600" : "bg-card text-foreground border-border"}`}>{icon}{l}</button>
+            ))}
+        </div>
+
+        {tab === "monthly" ? <MonthlyTasks /> : <>
         <section className="space-y-3">
             {open.map(task => { const isLate = !!task.due_date && task.due_date < today; return <div key={task.id} className={`glass-card rounded-2xl p-5 border ${isLate ? "border-rose-500/40" : "border-transparent"}`}>
                 <div className="flex justify-between gap-3"><b className="text-lg">{task.source === "auto" && <span className="text-xs align-middle ml-2 px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300 font-bold">تلقائية</span>}{task.title}</b>
@@ -79,5 +97,6 @@ export default function MyTasksPage() {
             <button onClick={() => setShowDone(v => !v)} className="w-full p-4 flex justify-between text-sm font-bold"><span>المهام المكتملة ({done.length})</span><span className="text-muted-foreground">{showDone ? "إخفاء" : "عرض"}</span></button>
             {showDone && <div className="divide-y divide-border border-t border-border">{done.map(task => <div key={task.id} className="p-4 flex justify-between gap-3 text-sm"><span>{task.title}</span><span className="text-emerald-400 text-xs whitespace-nowrap">أُنجزت {localDay(task.completed_at)}</span></div>)}</div>}
         </section>}
+        </>}
     </div></main>;
 }

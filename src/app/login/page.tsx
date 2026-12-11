@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
-import { KeyRound, User, Loader2, AlertCircle } from "lucide-react";
+import { KeyRound, User, Loader2, AlertCircle, Clock } from "lucide-react";
+import { AUTO_END_FLAG, AUTO_END_MESSAGE } from "@/lib/attendance";
 
 export default function LoginPage() {
     const router = useRouter();
@@ -12,6 +13,13 @@ export default function LoginPage() {
     const [password, setPassword] = useState("");
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    // «دوامي»: signed out because the shift reached its planned end (set by ShiftGate). Shown once.
+    const [shiftEnded, setShiftEnded] = useState(false);
+    useEffect(() => {
+        try {
+            if (sessionStorage.getItem(AUTO_END_FLAG)) { sessionStorage.removeItem(AUTO_END_FLAG); setShiftEnded(true); } // eslint-disable-line react-hooks/set-state-in-effect -- reads a one-time flag
+        } catch {}
+    }, []);
 
     const handleLogin = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -58,6 +66,12 @@ export default function LoginPage() {
                     <p className="text-muted-foreground font-medium mb-8 text-sm animate-slide-up delay-300">نظام إدارة هندسة السيارات</p>
 
                     <form onSubmit={handleLogin} className="w-full space-y-5 animate-slide-up delay-400">
+                        {shiftEnded && !error && (
+                            <div className="bg-amber-500/10 border border-amber-500/40 text-amber-500 p-3 rounded-xl text-sm font-bold flex items-start gap-2">
+                                <Clock size={18} className="shrink-0 mt-0.5" />
+                                {AUTO_END_MESSAGE}
+                            </div>
+                        )}
                         {error && (
                             <div className="bg-rose-500/10 border border-rose-500/30 text-rose-500 p-3 rounded-xl text-sm flex items-center gap-2">
                                 <AlertCircle size={18} />

@@ -667,3 +667,18 @@ select optgroup {
 select option:disabled {
     color: hsl(var(--muted-foreground));
 }
+
+/* ── Shared window (components/shared/Modal.tsx) ──
+   Desktop: a centred card that scales in. Under 640px: a bottom sheet that slides up, clear of
+   the phone's bottom inset, with 16px fields so iOS Safari does not zoom in on focus. */
+@keyframes modalSheetUp {
+    from { transform: translateY(100%); }
+    to   { transform: translateY(0); }
+}
+.modal-panel { animation: scaleIn 0.2s ease-out; }
+.modal-safe-bottom { padding-bottom: 1rem; }
+@media (max-width: 639px) {
+    .modal-panel { animation: modalSheetUp 0.25s ease-out; }
+    .modal-safe-bottom { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+    .modal-panel input, .modal-panel select, .modal-panel textarea { font-size: 16px; }
+}

@@ -4,11 +4,10 @@ import { useEffect, useState, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { reopenWorkOrder } from "@/lib/reopenOrder";
-import { Clock, CheckCircle2, Play, AlertTriangle, Plus, Printer, Activity, Wrench, StopCircle, ArrowRight, Loader2, Eye, X, RefreshCcw, Droplet } from "lucide-react";
+import { Clock, CheckCircle2, AlertTriangle, Plus, Printer, Activity, Wrench, ArrowRight, Loader2, Eye, X, RefreshCcw, Droplet } from "lucide-react";
 
 // حالة المحرك عند الاستلام — لون المحرك من الداخل قبل تبديل الزيت (يُسجَّل مرة واحدة لكل مركبة)
 const ENGINE_COLORS = ["نظيف", "نصف نظيف", "أسود"];
-import catalogRaw from '@/lib/data/servicesCatalog.json';
 import Link from "next/link";
 import { useAuth } from "@/lib/AuthProvider";
 import { useCan } from "@/lib/useCan";
@@ -16,17 +15,12 @@ import { PrintableInspectionReport } from "@/components/PrintableInspectionRepor
 import InspectionChecklist from "@/components/InspectionChecklist";
 import { emptyInspection } from "@/lib/comprehensiveInspection";
 import { showSuccess, showError } from "@/lib/alerts";
-import { syncOrderToGoogleSheets } from "@/lib/googleSheetsSync";
-import { digitsOnly, decimalsOnly, withCommas } from "@/lib/format";
-import { hiddenMainServices } from "@/lib/reception";
-
-// Line total for the floor's add-service form: unit price × qty, rounded like reception.
-// Inputs may hold "15,000" or Arabic-Indic digits, so normalise before parsing.
-function floorLineTotal(unitPrice: string, qty: string): number {
-    const unit = parseFloat(digitsOnly(unitPrice || "")) || 0;
-    const q = parseFloat(decimalsOnly(qty || "")) || 1;
-    return Math.round(unit * q);
-}
+import StageBadge from "@/components/StageBadge";
+import WorkOrderHistory from "@/components/WorkOrderHistory";
+import { NextStepButton } from "@/components/WorkOrderStepDialogs";
+import RequestedServices from "@/components/services/RequestedServices";
+import AddServiceDialog from "@/components/services/AddServiceDialog";
+import { effectiveStage } from "@/lib/workflow";
 
 // Format a duration in seconds as H:MM:SS (or MM:SS when under an hour).
 function fmtHMS(totalSeconds: number): string {
@@ -62,6 +56,7 @@ type WorkOrder = {
     contract_id?: string | null;
     contract?: { name: string } | null;
     status: string;
+    workflow_stage?: string | null;
     order_type?: string;
     estimated_duration: number;
     elapsed_time: number;
@@ -91,51 +86,6 @@ type ReportServiceResult = {
     service_price: number | null;
 };
 
-const PAPER_V2_SERVICE_DEFS: Record<string, { name: string; estimatedMinutes: number }> = {
-    engineOil: { name: "زيت المحرك", estimatedMinutes: 30 },
-    oilFilter: { name: "فلتر زيت المحرك", estimatedMinutes: 20 },
-    airFilter: { name: "فلتر الهواء", estimatedMinutes: 20 },
-    acFilter: { name: "فلتر التبريد", estimatedMinutes: 20 },
-    brakeFluid: { name: "زيت المكابح", estimatedMinutes: 25 },
-    coolant: { name: "ماء الراديتر", estimatedMinutes: 30 },
-    battery: { name: "البطارية", estimatedMinutes: 20 },
-    engineBelts: { name: "قايش المحرك", estimatedMinutes: 30 },
-    brakePads: { name: "دسكات السيارة", estimatedMinutes: 30 },
-    sparkPlugs: { name: "شمعات الاحتراق", estimatedMinutes: 30 },
-    gearboxHydraulic: { name: "هايدروليك الكير", estimatedMinutes: 45 },
-    gearboxFilter: { name: "فلتر الكير", estimatedMinutes: 30 },
-    wipers: { name: "الماسحات", estimatedMinutes: 15 },
-    additives: { name: "المضافات والمحسنات", estimatedMinutes: 10 },
-    // Sector Branch new service keys mapping
-    engineFlash: { name: "فلاش محرك", estimatedMinutes: 20 },
-    engineCeramic: { name: "سيراميك محرك", estimatedMinutes: 15 },
-    linerCleaner: { name: "منظف بطانة (جكجكة)", estimatedMinutes: 15 },
-    oilLeakPreventer: { name: "مانع تسريب زيت", estimatedMinutes: 15 },
-    smokePreventer: { name: "مانع دخان / نقص زيت", estimatedMinutes: 15 },
-    gearboxFlash: { name: "فلاش كير", estimatedMinutes: 25 },
-    gearboxOil: { name: "زيت كير", estimatedMinutes: 35 },
-    gearboxCeramic: { name: "سيراميك كير", estimatedMinutes: 15 },
-    gearboxAntiSlip: { name: "مانع انزلاق الكير", estimatedMinutes: 15 },
-    acCleaner: { name: "منظف دورة التبريد", estimatedMinutes: 20 },
-    injectorCleaner: { name: "منظف بخاخات", estimatedMinutes: 20 },
-    fuelSystemCleaner: { name: "منظف نظام الوقود", estimatedMinutes: 20 },
-    octaneBooster: { name: "أوكتان بنزين", estimatedMinutes: 10 },
-    batteryFilter: { name: "فلتر البطارية", estimatedMinutes: 15 },
-    windshieldFluid: { name: "سائل غسيل جام", estimatedMinutes: 10 },
-    // legacy support
-    transOil: { name: "زيت الفتيس (ناقل الحركة)", estimatedMinutes: 45 },
-    brakeCable: { name: "تيل الفرامل", estimatedMinutes: 30 },
-    shockAbsorbers: { name: "المساعدين", estimatedMinutes: 40 },
-    hydraulics: { name: "الهيدروليك والمصمات", estimatedMinutes: 40 },
-    workshopNotes: { name: "ملاحظة الصيانة", estimatedMinutes: 15 },
-};
-
-const PAPER_V2_FREE_SERVICES: Record<string, string> = {
-    windshieldWater: "ماء المساحات",
-    tirePressure: "ضغط الإطارات",
-    engineClean: "تنظيف محرك بالبخار",
-};
-
 export default function WorkOrderDetailPage() {
     const params = useParams();
     const router = useRouter();
@@ -144,7 +94,6 @@ export default function WorkOrderDetailPage() {
     const can = useCan();
 
     const [order, setOrder] = useState<WorkOrder | null>(null);
-    const hiddenServices = hiddenMainServices(order?.branches?.name);
     const [loading, setLoading] = useState(true);
     const [unauthorized, setUnauthorized] = useState(false);
     const [liveSeconds, setLiveSeconds] = useState(0);
@@ -224,37 +173,7 @@ export default function WorkOrderDetailPage() {
         return (data?.selected_services as any[]) || order?.selected_services || [];
     };
 
-    // "بدء الخدمة" flow: pick an estimated duration (hours + minutes) before the timer starts.
-    const [showStartModal, setShowStartModal] = useState(false);
-    const [estHours, setEstHours] = useState("0");
-    const [estMinutes, setEstMinutes] = useState("30");
-    const [startError, setStartError] = useState("");
 
-    // Add Dynamic Service States
-    const [selectedCatalogId, setSelectedCatalogId] = useState("");
-    const [dynamicSvcName, setDynamicSvcName] = useState("");
-    const [dynamicSvcPrice, setDynamicSvcPrice] = useState("");
-    const [dynamicSvcDuration, setDynamicSvcDuration] = useState("30");
-    const [dynamicSvcDetails, setDynamicSvcDetails] = useState("");
-    const [dynamicSvcCategory, setDynamicSvcCategory] = useState("إضافة لاحقة");
-    // "خدمة إضافية" using the same reception service set + fields (standard services).
-    const [selectedSvcKey, setSelectedSvcKey] = useState("");
-    const [svcBrand, setSvcBrand] = useState("");
-    const [svcViscosity, setSvcViscosity] = useState("");
-    const [svcLiters, setSvcLiters] = useState("");
-    const [svcType, setSvcType] = useState("");
-    const [svcFilterNum, setSvcFilterNum] = useState("");
-    const [svcNum, setSvcNum] = useState("");
-    const [svcQty, setSvcQty] = useState("1");
-    const [svcSize, setSvcSize] = useState("");
-    const [svcPrice, setSvcPrice] = useState("");
-    const [svcNotes, setSvcNotes] = useState("");
-    const [wipersList, setWipersList] = useState<{ id: string; type: string; size: string; qty: string; price: string; notes: string }[]>([
-        { id: "1", type: "", size: "", qty: "1", price: "", notes: "" }
-    ]);
-    const [additivesList, setAdditivesList] = useState<{ id: string; name: string; qty: string; price: string; notes: string }[]>([
-        { id: "1", name: "", qty: "1", price: "", notes: "" }
-    ]);
 
     // Suggestion lists (technicians, supervisors, bay numbers)
     // Names on this order's branch accounts: technicians, and the floor supervisors.
@@ -312,7 +231,7 @@ export default function WorkOrderDetailPage() {
     const fetchOrder = async () => {
         const { data } = await supabase
             .from('inspection_reports')
-            .select(`id, report_number, status, order_type, estimated_duration, elapsed_time, start_time, completed_at, is_delayed, odometer_reading, odometer_unit, technician_rating, technician_rating_notes, total_price, bay_number, notes, selected_services, branch_id, vehicle_id, contract_id, contract:contracts(name), branches(id, name), vehicles (make, model, plate_number, engine_size, booklet_serial, clients (name, phone)), receptionist:receptionist_id(name)`)
+            .select(`id, report_number, status, workflow_stage, order_type, estimated_duration, elapsed_time, start_time, completed_at, is_delayed, odometer_reading, odometer_unit, technician_rating, technician_rating_notes, total_price, bay_number, notes, selected_services, branch_id, vehicle_id, contract_id, contract:contracts(name), branches(id, name), vehicles (make, model, plate_number, engine_size, booklet_serial, clients (name, phone)), receptionist:receptionist_id(name)`)
             .eq('id', id)
             .single();
 
@@ -432,68 +351,6 @@ export default function WorkOrderDetailPage() {
         }
     };
 
-    // Step 1: open the mandatory "estimated service time" modal. The timer does NOT start yet.
-    const handleStart = () => {
-        if (!order) return;
-        if (validTechs.length === 0) {
-            showError("تنبيه", "يرجى إضافة اسم فني واحد على الأقل للبدء بالعمل!");
-            return;
-        }
-        // Pre-fill the modal with any estimate carried from reception; the supervisor adjusts it.
-        const est = order.estimated_duration || 0;
-        setEstHours(String(Math.floor(est / 60)));
-        setEstMinutes(String(est % 60));
-        setStartError("");
-        setShowStartModal(true);
-    };
-
-    // Step 2: confirm the estimate → set estimated_duration and start the timer.
-    const confirmStartService = async () => {
-        if (!order) return;
-        const h = parseInt(estHours || "0") || 0;
-        const m = parseInt(estMinutes || "0") || 0;
-        const totalMinutes = h * 60 + m;
-        if (totalMinutes <= 0) {
-            setStartError("يجب تحديد وقت الخدمة المتوقع (ساعة و/أو دقائق).");
-            return;
-        }
-
-        try {
-            const updatedServices = withTechnicians(await freshSelectedServices());
-
-            // Conditional on the current status so a second device with a stale
-            // "بدء الخدمة" button can't reset start_time and wipe the elapsed timer.
-            const { data: started, error } = await supabase
-                .from('inspection_reports')
-                .update({
-                    status: 'قيد العمل',
-                    start_time: new Date().toISOString(),
-                    estimated_duration: totalMinutes,
-                    bay_number: bayNum || null,
-                    notes: maintNotes || null,
-                    odometer_reading: odometer ? parseInt(odometer) : 0,
-                    odometer_unit: odometerUnit,
-                    selected_services: updatedServices
-                })
-                .eq('id', id)
-                .eq('status', 'تم الاستلام')
-                .select('id');
-
-            if (error) throw error;
-            if (!started || started.length === 0) {
-                setShowStartModal(false);
-                showError("تنبيه", "تم بدء العمل من جهاز آخر بالفعل.");
-                fetchOrder();
-                return;
-            }
-            setShowStartModal(false);
-            showSuccess("تم البدء", "تم بدء الخدمة والعداد يعمل الآن!");
-            fetchOrder();
-        } catch (err) {
-            console.error(err);
-            showError("خطأ", "فشل بدء العمل");
-        }
-    };
 
     const handleReopen = async () => {
         if (!order) return;
@@ -511,189 +368,25 @@ export default function WorkOrderDetailPage() {
         }
     };
 
-    const handleComplete = async () => {
-        // Sale orders ("بيع منتج") have no technician, so they are exempt from this lock.
-        // For maintenance orders: at least one technician + a supervisor, and EVERY technician
-        // must have a rating (notes stay optional).
-        if (order?.order_type !== 'sale') {
-            if (validTechs.length === 0 || !supervisorName.trim()) {
-                showError("لا يمكن إنهاء المهمة", "يجب إضافة فني واحد على الأقل واسم المشرف قبل إنهاء الصيانة.");
-                return;
-            }
-            if (!validTechs.every(t => t.rating)) {
-                showError("لا يمكن إنهاء المهمة", "يجب اختيار تقييم أداء لكل فني قبل إنهاء الصيانة. (الملاحظات اختيارية)");
-                return;
-            }
-        }
-        let finalElapsed = order?.elapsed_time || 0;
-        if (order?.start_time) {
-            const startMs = new Date(order.start_time).getTime();
-            finalElapsed += Math.floor((Date.now() - startMs) / 60000);
-        }
-        const isDelayed = finalElapsed > (order?.estimated_duration || 0);
-
-        // Persist the technician/supervisor names on finish so the daily technician
-        // report always has the data, even if "حفظ التفاصيل فقط" was never pressed.
-        const freshBase = await freshSelectedServices();
-        const updatedServices = order?.order_type !== 'sale'
-            ? withTechnicians(freshBase)
-            : [...freshBase];
-
-        const { error: finishError } = await supabase.from('inspection_reports')
-            .update({
-                status: 'تم الانتهاء',
-                elapsed_time: finalElapsed,
-                is_delayed: isDelayed,
-                completed_at: new Date().toISOString(),
-                // Persist the current form details on finish too, so the rating/notes/unit
-                // aren't lost when the supervisor finishes without pressing "حفظ التفاصيل فقط".
-                bay_number: bayNum || null,
-                notes: maintNotes || null,
-                odometer_reading: odometer ? parseInt(odometer) : (order?.odometer_reading || 0),
-                odometer_unit: odometerUnit,
-                technician_rating: validTechs[0]?.rating || null,
-                technician_rating_notes: validTechs[0]?.notes || null,
-                selected_services: updatedServices
-            })
-            .eq('id', id);
-
-        if (finishError) {
-            showError("تعذّر إنهاء الخدمة", finishError.message || "حدث خطأ أثناء حفظ الفاتورة.");
-            return;
-        }
-
-        // Finishing NEVER auto-prints — printing is a separate, manual action (طباعة الفاتورة)
-        // done whenever the user wants it, on whichever device. Auto-print slowed the workflow.
-        // After finishing, hand the order over to the accountant (تدقيق والمحاسب).
-        showSuccess("تم إنهاء الخدمة", "المركبة جاهزة للتدقيق والمحاسبة.");
-        router.push('/work-orders');
-    };
-
-    const handleAddDynamicService = async (svcKey: string, customSvc?: any) => {
-        if (!order) return;
-        // Read the freshest row right before merging so a stale `order` (after a realtime refetch,
-        // or a concurrent edit elsewhere) can't overwrite/lose existing services.
-        const { data: fresh, error: freshErr } = await supabase.from('inspection_reports')
-            .select('selected_services, estimated_duration, total_price')
-            .eq('id', id).single();
-        if (freshErr) {
-            showError("خطأ", "تعذّر قراءة بيانات الفاتورة الحالية — لم تُضف الخدمة. حاول مجدداً.");
-            return;
-        }
-        const baseServices = (fresh?.selected_services as any[]) || order.selected_services || [];
-        // Money freeze: an accounted (closed) invoice must never be modified from here.
-        // The only path back is «إرجاع للعمل», which un-accounts it properly.
-        if ((baseServices[0] as any)?.pricing?.accounted === true) {
-            showError("الفاتورة محاسَبة ومغلقة", "لا يمكن إضافة خدمة لفاتورة تمت محاسبتها. اضغط «إرجاع للعمل» أولاً ثم أضف الخدمة.");
-            setIsAddingSvc(false);
-            return;
-        }
-        const baseEstimated = (fresh?.estimated_duration ?? order.estimated_duration) || 0;
-        const baseTotal = (fresh?.total_price ?? order.total_price) || 0;
-        let updatedServices = [...(baseServices || [])];
-        let priceToAdd = 0;
-        let durationToAdd = 30;
-        // Services added while the car is already on the floor are flagged so the
-        // accountant (تدقيق والمحاسب) can see what was added after the service started.
-        const addedDuringWork = order.status === 'قيد العمل';
-
-        if (svcKey === 'custom') {
-            if (!customSvc) return;
-            updatedServices.push({ ...customSvc, addedDuringWork });
-            priceToAdd = customSvc.price || 0;
-            durationToAdd = customSvc.estimatedMinutes || 30;
-        } else {
-            const payload = { ...updatedServices[0] };
-            if (!payload.services) payload.services = {};
-
-            let svcPriceVal = "0";
-            let svcDetails: any = {};
-
-            if (svcKey === 'wipers') {
-                // Same shape reception saves (prod_N / qty_N / price_N / notes_prod_N) so the
-                // print, booklet and reception edit form all read the wipers back.
-                const wipersDetails: any = {};
-                wipersList.forEach((w, idx) => {
-                    const suf = String(idx + 1);
-                    wipersDetails[`prod_${suf}`] = [w.type, w.size].filter(Boolean).join(" ");
-                    wipersDetails[`qty_${suf}`] = decimalsOnly(w.qty);
-                    wipersDetails[`price_${suf}`] = digitsOnly(w.price);
-                    wipersDetails[`notes_prod_${suf}`] = w.notes;
-                });
-                const totalWipersPrice = wipersList.reduce((sum, w) => sum + floorLineTotal(w.price, w.qty), 0);
-                svcPriceVal = String(totalWipersPrice);
-                svcDetails = wipersDetails;
-                priceToAdd = totalWipersPrice;
-                durationToAdd = 15;
-            } else if (svcKey === 'additives') {
-                const additivesDetails: any = {};
-                additivesList.forEach((a, idx) => {
-                    const suf = idx === 0 ? "1" : `extra_${Date.now()}_${idx}`;
-                    additivesDetails[`prod_${suf}`] = a.name;
-                    additivesDetails[`qty_${suf}`] = decimalsOnly(a.qty);
-                    additivesDetails[`price_${suf}`] = digitsOnly(a.price);
-                    additivesDetails[`notes_prod_${suf}`] = a.notes;
-                });
-                const totalAdditivesPrice = additivesList.reduce((sum, a) => sum + floorLineTotal(a.price, a.qty), 0);
-                svcPriceVal = String(totalAdditivesPrice);
-                svcDetails = additivesDetails;
-                priceToAdd = totalAdditivesPrice;
-                durationToAdd = 10;
-            } else {
-                svcDetails = {
-                    brand: svcBrand || undefined,
-                    viscosity: svcViscosity || undefined,
-                    liters: decimalsOnly(svcLiters) || undefined,
-                    type: svcType || undefined,
-                    filterNum: svcFilterNum || undefined,
-                    num: svcNum || undefined,
-                    qty: decimalsOnly(svcQty) || undefined,
-                    size: svcSize || undefined,
-                    unitPrice: digitsOnly(svcPrice) || undefined,
-                    notes: svcNotes || undefined
-                };
-                Object.keys(svcDetails).forEach(k => svcDetails[k] === undefined && delete svcDetails[k]);
-
-                // The line's `price` is the line TOTAL (unit × qty), the same as reception —
-                // storing the unit price left the line and total_price disagreeing.
-                // engineOil has a liters field instead of a qty field; svcQty defaults to "1"
-                // (truthy), so without this the liters count never multiplied the unit price.
-                const lineTotal = floorLineTotal(svcPrice, svcKey === 'engineOil' ? svcLiters : svcQty);
-                svcPriceVal = String(lineTotal);
-                priceToAdd = lineTotal;
-                durationToAdd = 30;
-            }
-
-            // Overwriting an already-priced entry would keep its old price baked into
-            // total_price while the line itself vanishes. Refuse instead of corrupting the total.
-            const prevEntry = (payload.services as any)[svcKey];
-            if (prevEntry && (parseFloat(prevEntry.price) || 0) > 0) {
-                showError("الخدمة موجودة مسبقاً", "هذه الخدمة مسجلة بسعر في الفاتورة. أضفها كـ«خدمة مخصصة» لتظهر كسطر إضافي مستقل.");
-                return;
-            }
-
-            payload.services[svcKey] = {
-                status: 'يحتاج تغيير',
-                price: svcPriceVal,
-                details: svcDetails,
-                addedDuringWork
-            };
-            updatedServices[0] = payload;
-        }
-
-        const newEstimated = baseEstimated + durationToAdd;
-        const newTotalPrice = baseTotal + priceToAdd;
-
-        await supabase.from('inspection_reports').update({
-            selected_services: updatedServices,
-            estimated_duration: newEstimated,
-            total_price: newTotalPrice
-        }).eq('id', id);
-
-        setIsAddingSvc(false);
+    // After a step from the button at the top (its window saved the names and moved the order): the
+    // form is read again from the order. Finishing sends the user back to the floor, as before.
+    const afterStep = async () => {
+        const before = effectiveStage(order);
+        const { data } = await supabase.from('inspection_reports').select('workflow_stage').eq('id', id).single();
+        if (before === 'in_progress' && data?.workflow_stage === 'awaiting_accounting') { router.push('/work-orders'); return; }
+        formInitializedRef.current = false;
         fetchOrder();
-        syncOrderToGoogleSheets(id);
     };
+    // What the order page's own form adds to a step (it may hold unsaved edits), like the old buttons saved.
+    const stepExtra = (finish: boolean) => () => ({
+        columns: {
+            ...(finish ? { bay_number: bayNum || null } : {}),
+            notes: maintNotes || null,
+            odometer_reading: odometer ? parseInt(odometer) : (order?.odometer_reading || 0),
+            odometer_unit: odometerUnit,
+        },
+        first: { futureOdometer: futureOdometer || "", ...(supervisorName.trim() ? { shiftSupervisor: supervisorName } : {}) },
+    });
 
     const handleAddDiagnosis = async () => {
         if (!diagName) return;
@@ -810,6 +503,9 @@ export default function WorkOrderDetailPage() {
     const isOverdue = hasEstimate && order.status !== 'تم الانتهاء' && liveSeconds > totalEstimatedSeconds;
 
     const liveTimeString = fmtHMS(liveSeconds);
+
+    // The next step is one button at the top (NextStepButton); a NULL workflow_stage is read from status.
+    const stage = effectiveStage(order);
     const remainingSeconds = totalEstimatedSeconds - liveSeconds; // negative => overtime
     const progressPct = totalEstimatedSeconds > 0 ? Math.min(100, (liveSeconds / totalEstimatedSeconds) * 100) : 0;
 
@@ -818,11 +514,15 @@ export default function WorkOrderDetailPage() {
             {/* Header */}
             <div className="print:hidden flex flex-col md:flex-row justify-between gap-4 items-start md:items-center bg-card p-6 rounded-3xl border border-border shadow-sm">
                 <div>
-                    <div className="flex items-center gap-2 mb-2">
+                    <div className="flex flex-wrap items-center gap-2 mb-2">
                         <button onClick={() => router.back()} className="text-muted-foreground hover:text-foreground transition-colors p-1 bg-muted rounded-md border border-border" title="رجوع خطوة"><ArrowRight size={16}/></button>
                         <h1 className="text-2xl md:text-3xl font-display font-bold text-foreground flex items-center gap-3 whitespace-nowrap">
                             تفاصيل أمر العمل <span className="bg-rose-500/10 text-rose-500 border border-rose-500/20 px-3 py-1 rounded-xl text-lg flex items-center font-mono font-black">#{order.report_number}</span>
                         </h1>
+                        <StageBadge stage={order.workflow_stage} status={order.status} orderType={order.order_type} services={order.selected_services} className="text-sm" />
+                        <NextStepButton order={order} onDone={afterStep} onAddService={() => setIsAddingSvc(true)}
+                            initial={{ technicians: validTechs, supervisor: supervisorName, bay: bayNum }}
+                            extra={stage === 'in_progress' ? stepExtra(true) : stepExtra(false)} />
                     </div>
                     <p className="text-muted-foreground font-bold text-sm bg-muted inline-block px-3 py-1 rounded-lg border border-border">{order.vehicles?.clients?.name} - {order.vehicles?.make} {order.vehicles?.model}</p>
                     {order.contract_id && (
@@ -864,16 +564,6 @@ export default function WorkOrderDetailPage() {
                             className="px-4 py-2.5 bg-amber-600/10 hover:bg-amber-600/20 border border-amber-500/20 text-amber-400 font-bold transition-all flex items-center gap-2 rounded-xl text-xs md:text-sm shadow-sm"
                         >
                             🏷️ ملصق الدفتر (Sticker)
-                        </button>
-                    )}
-                    {order.status === 'تم الاستلام' && (
-                        <button onClick={handleStart} className="px-6 py-2.5 rounded-xl bg-blue-600 text-white font-bold hover:bg-blue-500 transition-colors flex items-center gap-2 shadow-lg shadow-blue-500/20">
-                            <Play size={18} /> بدء الخدمة
-                        </button>
-                    )}
-                    {order.status === 'قيد العمل' && (
-                        <button onClick={handleComplete} className="px-6 py-2.5 rounded-xl bg-emerald-600 text-white font-bold hover:bg-emerald-500 transition-all flex items-center gap-2 shadow-lg shadow-emerald-500/30">
-                            <StopCircle size={18} /> إنهاء الصيانة
                         </button>
                     )}
                     {order.status === 'تم الانتهاء' && (
@@ -1073,31 +763,22 @@ export default function WorkOrderDetailPage() {
 
                         </div>
                         
-                        {order.status === 'تم الاستلام' && (
-                            <button
-                                onClick={handleStart}
-                                className="w-full py-3 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold rounded-xl transition-all shadow-lg hover:shadow-blue-500/20 flex items-center justify-center gap-2 font-ibm"
-                            >
-                                <Play size={16} /> بدء الخدمة
-                            </button>
-                        )}
-                        
-                        {order.status !== 'تم الاستلام' && (
-                            <button
-                                onClick={handleSaveDetailsOnly}
-                                disabled={isSavingDetails}
-                                className="w-full py-3 bg-muted border border-border hover:bg-muted/80 text-foreground font-bold rounded-xl transition-all flex items-center justify-center gap-2 font-ibm"
-                            >
-                                {isSavingDetails ? (
-                                    <>
-                                        <Loader2 className="animate-spin w-4 h-4" /> جاري الحفظ...
-                                    </>
-                                ) : (
-                                    <>حفظ التفاصيل فقط</>
-                                )}
-                            </button>
-                        )}
+                        <button
+                            onClick={handleSaveDetailsOnly}
+                            disabled={isSavingDetails}
+                            className="w-full py-3 bg-muted border border-border hover:bg-muted/80 text-foreground font-bold rounded-xl transition-all flex items-center justify-center gap-2 font-ibm"
+                        >
+                            {isSavingDetails ? (
+                                <>
+                                    <Loader2 className="animate-spin w-4 h-4" /> جاري الحفظ...
+                                </>
+                            ) : (
+                                <>حفظ التفاصيل فقط</>
+                            )}
+                        </button>
                     </div>
+
+                    <WorkOrderHistory reportId={order.id} refreshKey={`${order.workflow_stage}|${order.status}|${JSON.stringify(order.selected_services ?? null).length}`} />
                 </div>
 
                 {/* Left: Services List & Inspected items */}
@@ -1107,584 +788,14 @@ export default function WorkOrderDetailPage() {
                     <div>
                         <div className="flex justify-between items-center mb-4 pb-3 border-b border-rose-500/10">
                             <h2 className="text-lg font-bold text-foreground flex items-center gap-2"><Wrench className="text-rose-500" size={20}/> الخدمات المطلوبة</h2>
-                        <button onClick={() => setIsAddingSvc(!isAddingSvc)} className="text-blue-600 hover:text-blue-500 text-sm font-bold flex items-center gap-1 bg-blue-500/10 border border-blue-500/20 px-3 py-1.5 rounded-lg transition-colors font-ibm">
-                            <Plus size={16} /> إضافة خدمة إضافية
+                        <button onClick={() => setIsAddingSvc(true)} className="text-blue-600 hover:text-blue-500 text-sm font-bold flex items-center gap-1 bg-blue-500/10 border border-blue-500/20 px-3 py-1.5 rounded-lg transition-colors font-ibm">
+                            <Plus size={16} /> إضافة خدمة
                         </button>
                         </div>
 
-                        {isAddingSvc && (
-                            <div className="mb-4 p-5 bg-muted/60 rounded-2xl border border-border space-y-4 font-ibm text-right" dir="rtl">
-                                <h3 className="text-sm font-bold text-foreground mb-2">إضافة خدمة جديدة من الكتالوج، الخدمات القياسية، أو مخصصة:</h3>
-                                
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                    <div>
-                                        <label className="text-xs text-muted-foreground block mb-1">اختر الخدمة:</label>
-                                        <select
-                                            value={selectedSvcKey}
-                                            onChange={(e) => {
-                                                const val = e.target.value;
-                                                setSelectedSvcKey(val);
-                                                // Reset standard states
-                                                setSvcBrand(""); setSvcViscosity(""); setSvcLiters(""); setSvcType("");
-                                                setSvcFilterNum(""); setSvcNum(""); setSvcQty("1"); setSvcSize(""); setSvcPrice(""); setSvcNotes("");
-                                                setWipersList([{ id: "1", type: "", size: "", qty: "1", price: "", notes: "" }]);
-                                                setAdditivesList([{ id: "1", name: "", qty: "1", price: "", notes: "" }]);
-                                                setSelectedCatalogId("");
-
-                                                if (val === "custom") {
-                                                    setDynamicSvcName("");
-                                                    setDynamicSvcPrice("");
-                                                    setDynamicSvcDuration("30");
-                                                    setDynamicSvcCategory("خدمة مخصصة");
-                                                } else if (val.startsWith("catalog_")) {
-                                                    const catId = val.replace("catalog_", "");
-                                                    setSelectedCatalogId(catId);
-                                                    const catalog = [...(catalogRaw.services || []), ...(catalogRaw.inspections || [])];
-                                                    const selected = catalog.find(item => item.id === catId);
-                                                    if (selected) {
-                                                        setDynamicSvcName(selected.name);
-                                                        setDynamicSvcPrice(selected.defaultPrice?.toString() || "");
-                                                        setDynamicSvcDuration(selected.estimatedMinutes?.toString() || "30");
-                                                        setDynamicSvcCategory(selected.category || "إضافة لاحقة");
-                                                    }
-                                                    setSelectedSvcKey("custom");
-                                                } else {
-                                                    // Standard service mapping
-                                                    const standardNames: Record<string, string> = {
-                                                        engineOil: "زيت المحرك", oilFilter: "فلتر زيت المحرك",
-                                                        airFilter: "فلتر الهواء", acFilter: "فلتر التبريد",
-                                                        brakeFluid: "زيت المكابح", coolant: "ماء الراديتر",
-                                                        battery: "البطارية", engineBelts: "قايش المحرك",
-                                                        brakePads: "دسكات السيارة", sparkPlugs: "شمعات الاحتراق",
-                                                        gearboxHydraulic: "هايدروليك الكير", gearboxFilter: "فلتر الكير",
-                                                        wipers: "الماسحات", additives: "المضافات والمحسنات"
-                                                    };
-                                                    setDynamicSvcName(standardNames[val] || val);
-                                                }
-                                            }}
-                                            className="w-full bg-card border border-border rounded-xl p-2.5 text-sm text-foreground focus:border-blue-500 focus:outline-none"
-                                        >
-                                            <option value="">-- اختر خدمة --</option>
-                                            <option value="custom">✍️ خدمة مخصصة (كتابة يدوية)</option>
-                                            <optgroup label="الخدمات القياسية (أصلية)">
-                                                <option value="engineOil">🛢️ زيت المحرك</option>
-                                                <option value="oilFilter">⚙️ فلتر زيت المحرك</option>
-                                                <option value="airFilter">🌪️ فلتر الهواء</option>
-                                                <option value="acFilter">❄️ فلتر التبريد</option>
-                                                <option value="brakeFluid">🛑 زيت المكابح</option>
-                                                <option value="coolant">💧 ماء الراديتر</option>
-                                                <option value="battery">🔋 البطارية</option>
-                                                {/* Left out for a branch that does not offer them (see hiddenMainServices). */}
-                                                {!hiddenServices.includes("engineBelts") && <option value="engineBelts">⛓️ قايش المحرك</option>}
-                                                {!hiddenServices.includes("brakePads") && <option value="brakePads">💿 دسكات السيارة</option>}
-                                                {!hiddenServices.includes("sparkPlugs") && <option value="sparkPlugs">🔌 شمعات الاحتراق</option>}
-                                                {/* Reception's key for hydraulic is gearboxHydraulic (gearboxOil is زيت كير). */}
-                                                <option value="gearboxHydraulic">⚙️ هايدروليك الكير</option>
-                                                <option value="gearboxFilter">⚙️ فلتر الكير</option>
-                                                <option value="wipers">🧹 الماسحات</option>
-                                                <option value="additives">🧪 المضافات والمحسنات</option>
-                                            </optgroup>
-                                            <optgroup label="خدمات الكتالوج">
-                                                {(catalogRaw.services || []).map(s => <option key={s.id} value={`catalog_${s.id}`}>{s.name}</option>)}
-                                            </optgroup>
-                                            <optgroup label="الفحوصات والتشخيص بالكتالوج">
-                                                {(catalogRaw.inspections || []).map(i => <option key={i.id} value={`catalog_${i.id}`}>{i.name}</option>)}
-                                            </optgroup>
-                                        </select>
-                                    </div>
-
-                                    {selectedSvcKey === "custom" && (
-                                        <div>
-                                            <label className="text-xs text-muted-foreground block mb-1">اسم الخدمة:</label>
-                                            <input
-                                                type="text"
-                                                value={dynamicSvcName}
-                                                onChange={e => setDynamicSvcName(e.target.value)}
-                                                placeholder="اكتب اسم الخدمة..."
-                                                className="w-full bg-card border border-border rounded-xl p-2.5 text-sm text-foreground focus:border-blue-500 focus:outline-none"
-                                            />
-                                        </div>
-                                    )}
-
-                                    {/* Without a price the custom line saved 0 and never reached the invoice total. */}
-                                    {selectedSvcKey === "custom" && (
-                                        <div>
-                                            <label className="text-xs text-muted-foreground block mb-1">السعر (د.ع):</label>
-                                            <input
-                                                type="text"
-                                                inputMode="numeric"
-                                                value={withCommas(dynamicSvcPrice)}
-                                                onChange={e => setDynamicSvcPrice(digitsOnly(e.target.value))}
-                                                placeholder="0"
-                                                className="w-full bg-card border border-border rounded-xl p-2.5 text-sm text-foreground focus:border-blue-500 focus:outline-none"
-                                            />
-                                        </div>
-                                    )}
-                                </div>
-
-                                {selectedSvcKey && selectedSvcKey !== "custom" && (
-                                    <div className="p-4 bg-card rounded-2xl border border-border/80 space-y-4 animate-fade-in">
-                                        <h4 className="text-xs font-bold text-blue-500">حقول الخدمة القياسية:</h4>
-                                        
-                                        {selectedSvcKey === "engineOil" && (
-                                            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                                                <div>
-                                                    <label className="text-xs text-muted-foreground block mb-1">الماركة/النوع:</label>
-                                                    <input type="text" value={svcBrand} onChange={e=>setSvcBrand(e.target.value)} className="w-full bg-muted/50 border border-border rounded-xl p-2.5 text-xs focus:outline-none focus:border-blue-500" placeholder="مثال: ليكوي مولي"/>
-                                                </div>
-                                                <div>
-                                                    <label className="text-xs text-muted-foreground block mb-1">اللزوجة:</label>
-                                                    <input type="text" value={svcViscosity} onChange={e=>setSvcViscosity(e.target.value)} className="w-full bg-muted/50 border border-border rounded-xl p-2.5 text-xs focus:outline-none focus:border-blue-500" placeholder="مثال: 5W-30"/>
-                                                </div>
-                                                <div>
-                                                    <label className="text-xs text-muted-foreground block mb-1">عدد اللترات:</label>
-                                                    <input type="text" inputMode="decimal" value={svcLiters} onChange={e=>setSvcLiters(decimalsOnly(e.target.value))}className="w-full bg-muted/50 border border-border rounded-xl p-2.5 text-xs focus:outline-none focus:border-blue-500" placeholder="4.5"/>
-                                                </div>
-                                                <div>
-                                                    <label className="text-xs text-muted-foreground block mb-1">السعر المفرد (د.ع):</label>
-                                                    <input type="text" inputMode="numeric" value={withCommas(svcPrice)} onChange={e=>setSvcPrice(digitsOnly(e.target.value))}className="w-full bg-muted/50 border border-border rounded-xl p-2.5 text-xs focus:outline-none focus:border-blue-500" placeholder="0"/>
-                                                </div>
-                                            </div>
-                                        )}
-
-                                        {["oilFilter", "airFilter", "acFilter", "gearboxFilter"].includes(selectedSvcKey) && (
-                                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                                                <div>
-                                                    <label className="text-xs text-muted-foreground block mb-1">النوع/الماركة:</label>
-                                                    <input type="text" value={svcType} onChange={e=>setSvcType(e.target.value)} className="w-full bg-muted/50 border border-border rounded-xl p-2.5 text-xs focus:outline-none focus:border-blue-500"/>
-                                                </div>
-                                                <div>
-                                                    <label className="text-xs text-muted-foreground block mb-1">رقم الفلتر:</label>
-                                                    <input type="text" value={svcFilterNum} onChange={e=>setSvcFilterNum(e.target.value)} className="w-full bg-muted/50 border border-border rounded-xl p-2.5 text-xs focus:outline-none focus:border-blue-500"/>
-                                                </div>
-                                                <div>
-                                                    <label className="text-xs text-muted-foreground block mb-1">السعر (د.ع):</label>
-                                                    <input type="text" inputMode="numeric" value={withCommas(svcPrice)} onChange={e=>setSvcPrice(digitsOnly(e.target.value))}className="w-full bg-muted/50 border border-border rounded-xl p-2.5 text-xs focus:outline-none focus:border-blue-500" placeholder="0"/>
-                                                </div>
-                                            </div>
-                                        )}
-
-                                        {["brakeFluid", "gearboxHydraulic"].includes(selectedSvcKey) && (
-                                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                                                <div>
-                                                    <label className="text-xs text-muted-foreground block mb-1">النوع/الماركة:</label>
-                                                    <input type="text" value={svcType} onChange={e=>setSvcType(e.target.value)} className="w-full bg-muted/50 border border-border rounded-xl p-2.5 text-xs focus:outline-none focus:border-blue-500"/>
-                                                </div>
-                                                <div>
-                                                    <label className="text-xs text-muted-foreground block mb-1">الكمية/العدد:</label>
-                                                    <input type="text" inputMode="decimal" value={svcQty} onChange={e=>setSvcQty(decimalsOnly(e.target.value))}className="w-full bg-muted/50 border border-border rounded-xl p-2.5 text-xs focus:outline-none focus:border-blue-500" placeholder="1"/>
-                                                </div>
-                                                <div>
-                                                    <label className="text-xs text-muted-foreground block mb-1">السعر المفرد (د.ع):</label>
-                                                    <input type="text" inputMode="numeric" value={withCommas(svcPrice)} onChange={e=>setSvcPrice(digitsOnly(e.target.value))}className="w-full bg-muted/50 border border-border rounded-xl p-2.5 text-xs focus:outline-none focus:border-blue-500" placeholder="0"/>
-                                                </div>
-                                            </div>
-                                        )}
-
-                                        {selectedSvcKey === "coolant" && (
-                                            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                                                <div>
-                                                    <label className="text-xs text-muted-foreground block mb-1">النوع/الماركة:</label>
-                                                    <input type="text" value={svcType} onChange={e=>setSvcType(e.target.value)} className="w-full bg-muted/50 border border-border rounded-xl p-2.5 text-xs focus:outline-none focus:border-blue-500"/>
-                                                </div>
-                                                <div>
-                                                    <label className="text-xs text-muted-foreground block mb-1">الحجم:</label>
-                                                    <select value={svcSize} onChange={e=>setSvcSize(e.target.value)} className="w-full bg-muted/50 border border-border rounded-xl p-2.5 text-xs focus:outline-none focus:border-blue-500 bg-card">
-                                                        <option value="">اختر الحجم</option>
-                                                        <option value="دبة 1 لتر">دبة 1 لتر</option>
-                                                        <option value="دبة 4 لتر">دبة 4 لتر</option>
-                                                    </select>
-                                                </div>
-                                                <div>
-                                                    <label className="text-xs text-muted-foreground block mb-1">العدد:</label>
-                                                    <input type="text" inputMode="decimal" value={svcQty} onChange={e=>setSvcQty(decimalsOnly(e.target.value))}className="w-full bg-muted/50 border border-border rounded-xl p-2.5 text-xs focus:outline-none focus:border-blue-500" placeholder="1"/>
-                                                </div>
-                                                <div>
-                                                    <label className="text-xs text-muted-foreground block mb-1">السعر المفرد (د.ع):</label>
-                                                    <input type="text" inputMode="numeric" value={withCommas(svcPrice)} onChange={e=>setSvcPrice(digitsOnly(e.target.value))}className="w-full bg-muted/50 border border-border rounded-xl p-2.5 text-xs focus:outline-none focus:border-blue-500" placeholder="0"/>
-                                                </div>
-                                            </div>
-                                        )}
-
-                                        {selectedSvcKey === "battery" && (
-                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                                <div>
-                                                    <label className="text-xs text-muted-foreground block mb-1">النوع والسعة:</label>
-                                                    <input type="text" value={svcType} onChange={e=>setSvcType(e.target.value)} className="w-full bg-muted/50 border border-border rounded-xl p-2.5 text-xs focus:outline-none focus:border-blue-500" placeholder="مثال: 60 أمبير كوريا"/>
-                                                </div>
-                                                <div>
-                                                    <label className="text-xs text-muted-foreground block mb-1">السعر (د.ع):</label>
-                                                    <input type="text" inputMode="numeric" value={withCommas(svcPrice)} onChange={e=>setSvcPrice(digitsOnly(e.target.value))}className="w-full bg-muted/50 border border-border rounded-xl p-2.5 text-xs focus:outline-none focus:border-blue-500" placeholder="0"/>
-                                                </div>
-                                            </div>
-                                        )}
-
-                                        {["engineBelts", "brakePads", "sparkPlugs"].includes(selectedSvcKey) && (
-                                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                                                <div>
-                                                    <label className="text-xs text-muted-foreground block mb-1">النوع/الماركة:</label>
-                                                    <input type="text" value={svcType} onChange={e=>setSvcType(e.target.value)} className="w-full bg-muted/50 border border-border rounded-xl p-2.5 text-xs focus:outline-none focus:border-blue-500"/>
-                                                </div>
-                                                <div>
-                                                    <label className="text-xs text-muted-foreground block mb-1">الرقم/التسلسل:</label>
-                                                    <input type="text" value={svcNum} onChange={e=>setSvcNum(e.target.value)} className="w-full bg-muted/50 border border-border rounded-xl p-2.5 text-xs focus:outline-none focus:border-blue-500"/>
-                                                </div>
-                                                <div>
-                                                    <label className="text-xs text-muted-foreground block mb-1">السعر (د.ع):</label>
-                                                    <input type="text" inputMode="numeric" value={withCommas(svcPrice)} onChange={e=>setSvcPrice(digitsOnly(e.target.value))}className="w-full bg-muted/50 border border-border rounded-xl p-2.5 text-xs focus:outline-none focus:border-blue-500" placeholder="0"/>
-                                                </div>
-                                            </div>
-                                        )}
-
-                                        {selectedSvcKey === "wipers" && (
-                                            <div className="space-y-2">
-                                                <label className="text-xs text-muted-foreground block">قائمة المساحات المضافة:</label>
-                                                {wipersList.map((w, idx) => (
-                                                    <div key={w.id} className="flex flex-wrap items-center gap-2 border-b border-border/40 pb-2">
-                                                        <select
-                                                            className="bg-muted/50 border border-border rounded-xl p-2 text-xs focus:outline-none focus:border-blue-500 bg-card w-28"
-                                                            value={w.type}
-                                                            onChange={e => {
-                                                                const updated = [...wipersList];
-                                                                updated[idx].type = e.target.value;
-                                                                setWipersList(updated);
-                                                            }}
-                                                        >
-                                                            <option value="">النوع...</option>
-                                                            <option value="VH">VH</option>
-                                                            <option value="VP">VP</option>
-                                                            <option value="VS">VS</option>
-                                                        </select>
-                                                        <select
-                                                            className="bg-muted/50 border border-border rounded-xl p-2 text-xs focus:outline-none focus:border-blue-500 bg-card w-28"
-                                                            value={w.size}
-                                                            onChange={e => {
-                                                                const updated = [...wipersList];
-                                                                updated[idx].size = e.target.value;
-                                                                setWipersList(updated);
-                                                            }}
-                                                        >
-                                                            <option value="">الحجم...</option>
-                                                            {["14", "16", "18", "20", "22", "24", "26", "28"].map(sz => (
-                                                                <option key={sz} value={`${sz} Inch`}>{sz} Inch</option>
-                                                            ))}
-                                                        </select>
-                                                        <input
-                                                            type="text"
-                                                            inputMode="decimal"
-                                                            placeholder="العدد"
-                                                            className="bg-muted/50 border border-border rounded-xl p-2 text-xs focus:outline-none focus:border-blue-500 w-16 text-center"
-                                                            value={w.qty}
-                                                            onChange={e => {
-                                                                const updated = [...wipersList];
-                                                                updated[idx].qty = decimalsOnly(e.target.value);
-                                                                setWipersList(updated);
-                                                            }}
-                                                        />
-                                                        <input
-                                                            type="text"
-                                                            inputMode="numeric"
-                                                            placeholder="السعر المفرد"
-                                                            className="bg-muted/50 border border-border rounded-xl p-2 text-xs focus:outline-none focus:border-blue-500 w-24 text-left"
-                                                            value={withCommas(w.price)}
-                                                            onChange={e => {
-                                                                const updated = [...wipersList];
-                                                                updated[idx].price = digitsOnly(e.target.value);
-                                                                setWipersList(updated);
-                                                            }}
-                                                        />
-                                                        <input
-                                                            type="text"
-                                                            placeholder="ملاحظات"
-                                                            className="bg-muted/50 border border-border rounded-xl p-2 text-xs focus:outline-none focus:border-blue-500 flex-1 min-w-[100px]"
-                                                            value={w.notes}
-                                                            onChange={e => {
-                                                                const updated = [...wipersList];
-                                                                updated[idx].notes = e.target.value;
-                                                                setWipersList(updated);
-                                                            }}
-                                                        />
-                                                        {idx > 0 && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => setWipersList(prev => prev.filter(item => item.id !== w.id))}
-                                                                className="text-rose-500 hover:bg-rose-500/10 p-1.5 rounded-lg"
-                                                            >✕</button>
-                                                        )}
-                                                    </div>
-                                                ))}
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setWipersList(prev => [...prev, { id: Date.now().toString(), type: "", size: "", qty: "1", price: "", notes: "" }])}
-                                                    className="text-xs text-blue-500 font-bold border border-blue-500/30 rounded-lg py-1.5 hover:bg-blue-500/10 transition-colors px-3 w-max block"
-                                                >
-                                                    + إضافة ماسحة أخرى
-                                                </button>
-                                            </div>
-                                        )}
-
-                                        {selectedSvcKey === "additives" && (
-                                            <div className="space-y-2">
-                                                <label className="text-xs text-muted-foreground block">قائمة المضافات المضافة:</label>
-                                                {additivesList.map((a, idx) => (
-                                                    <div key={a.id} className="flex flex-wrap items-center gap-2 border-b border-border/40 pb-2">
-                                                        <input
-                                                            type="text"
-                                                            placeholder="اسم المضاف/المحسن"
-                                                            className="bg-muted/50 border border-border rounded-xl p-2 text-xs focus:outline-none focus:border-blue-500 flex-1 min-w-[150px]"
-                                                            value={a.name}
-                                                            onChange={e => {
-                                                                const updated = [...additivesList];
-                                                                updated[idx].name = e.target.value;
-                                                                setAdditivesList(updated);
-                                                            }}
-                                                        />
-                                                        <input
-                                                            type="text"
-                                                            inputMode="decimal"
-                                                            placeholder="العدد"
-                                                            className="bg-muted/50 border border-border rounded-xl p-2 text-xs focus:outline-none focus:border-blue-500 w-16 text-center"
-                                                            value={a.qty}
-                                                            onChange={e => {
-                                                                const updated = [...additivesList];
-                                                                updated[idx].qty = decimalsOnly(e.target.value);
-                                                                setAdditivesList(updated);
-                                                            }}
-                                                        />
-                                                        <input
-                                                            type="text"
-                                                            inputMode="numeric"
-                                                            placeholder="السعر المفرد"
-                                                            className="bg-muted/50 border border-border rounded-xl p-2 text-xs focus:outline-none focus:border-blue-500 w-24 text-left"
-                                                            value={withCommas(a.price)}
-                                                            onChange={e => {
-                                                                const updated = [...additivesList];
-                                                                updated[idx].price = digitsOnly(e.target.value);
-                                                                setAdditivesList(updated);
-                                                            }}
-                                                        />
-                                                        <input
-                                                            type="text"
-                                                            placeholder="ملاحظات"
-                                                            className="bg-muted/50 border border-border rounded-xl p-2 text-xs focus:outline-none focus:border-blue-500 w-32"
-                                                            value={a.notes}
-                                                            onChange={e => {
-                                                                const updated = [...additivesList];
-                                                                updated[idx].notes = e.target.value;
-                                                                setAdditivesList(updated);
-                                                            }}
-                                                        />
-                                                        {idx > 0 && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => setAdditivesList(prev => prev.filter(item => item.id !== a.id))}
-                                                                className="text-rose-500 hover:bg-rose-500/10 p-1.5 rounded-lg"
-                                                            >✕</button>
-                                                        )}
-                                                    </div>
-                                                ))}
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setAdditivesList(prev => [...prev, { id: Date.now().toString(), name: "", qty: "1", price: "", notes: "" }])}
-                                                    className="text-xs text-blue-500 font-bold border border-blue-500/30 rounded-lg py-1.5 hover:bg-blue-500/10 transition-colors px-3 w-max block"
-                                                >
-                                                    + إضافة منتج آخر
-                                                </button>
-                                            </div>
-                                        )}
-
-                                        {selectedSvcKey !== "wipers" && selectedSvcKey !== "additives" && (
-                                            <div>
-                                                <label className="text-xs text-muted-foreground block mb-1">ملاحظة عامة عن الخدمة:</label>
-                                                <input type="text" value={svcNotes} onChange={e=>setSvcNotes(e.target.value)} className="w-full bg-muted/50 border border-border rounded-xl p-2.5 text-xs focus:outline-none focus:border-blue-500" placeholder="مثال: يحتاج تبديل عاجل، أو تهريب خفيف..."/>
-                                            </div>
-                                        )}
-                                    </div>
-                                )}
-
-                                {selectedSvcKey && (
-                                    <>
-                                    {selectedSvcKey !== "custom" && (() => {
-                                        let total = 0;
-                                        if (selectedSvcKey === "wipers") total = wipersList.reduce((s, w) => s + floorLineTotal(w.price, w.qty), 0);
-                                        else if (selectedSvcKey === "additives") total = additivesList.reduce((s, a) => s + floorLineTotal(a.price, a.qty), 0);
-                                        else total = floorLineTotal(svcPrice, selectedSvcKey === 'engineOil' ? svcLiters : svcQty);
-                                        return (
-                                            <div className="flex items-center justify-between px-1 mt-2 py-2 border-t border-border/60 text-sm">
-                                                <span className="font-bold text-muted-foreground">الإجمالي (العدد × السعر المفرد):</span>
-                                                <span className="font-black text-emerald-500">{total.toLocaleString('en-US')} د.ع</span>
-                                            </div>
-                                        );
-                                    })()}
-                                    <div className="flex gap-2 mt-2">
-                                        <button
-                                            onClick={async () => {
-                                                if (selectedSvcKey === "custom") {
-                                                    if (!dynamicSvcName) {
-                                                        showError("تنبيه", "يرجى كتابة اسم الخدمة!");
-                                                        return;
-                                                    }
-                                                    const newSvc = {
-                                                        name: dynamicSvcName,
-                                                        category: dynamicSvcCategory,
-                                                        estimatedMinutes: parseInt(dynamicSvcDuration) || 30,
-                                                        price: parseInt(digitsOnly(dynamicSvcPrice)) || 0,
-                                                        details: dynamicSvcDetails
-                                                    };
-                                                    await handleAddDynamicService("custom", newSvc);
-                                                } else {
-                                                    await handleAddDynamicService(selectedSvcKey);
-                                                }
-                                                setSelectedSvcKey("");
-                                                setSelectedCatalogId("");
-                                                setDynamicSvcName("");
-                                                setDynamicSvcPrice("");
-                                                setDynamicSvcDuration("30");
-                                                setDynamicSvcDetails("");
-                                            }}
-                                            className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-sm font-bold transition-colors font-ibm"
-                                        >
-                                            إضافة الخدمة
-                                        </button>
-                                        <button
-                                            onClick={() => {
-                                                setIsAddingSvc(false);
-                                                setSelectedSvcKey("");
-                                                setSelectedCatalogId("");
-                                                setDynamicSvcName("");
-                                                setDynamicSvcPrice("");
-                                                setDynamicSvcDuration("30");
-                                                setDynamicSvcDetails("");
-                                            }}
-                                            className="flex-1 py-2.5 bg-muted hover:bg-muted/80 text-foreground rounded-xl text-sm font-bold transition-colors font-ibm"
-                                        >
-                                            إلغاء
-                                        </button>
-                                    </div>
-                                    </>
-                                )}
-                            </div>
-                        )}
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            {(() => {
-                                const svcs: {name: string, category: string, estimatedMinutes?: number, price?: string | number, qty?: string | number, notes?: string, details?: string}[] = [];
-                                
-                                order.selected_services?.forEach(svc => {
-                                    if (svc.is_paper_v2_format) {
-                                        const services = svc.services || {};
-                                        Object.entries(services).forEach(([key, value]: [string, any]) => {
-                                            const def = PAPER_V2_SERVICE_DEFS[key];
-                                            if (!def || !value) return;
-                                            if (value.status === 'جيد') return;
-
-                                            const hasStatus = !!value.status;
-                                            const hasPrice = value.price !== undefined && value.price !== null && String(value.price).trim() !== "";
-                                            const hasDetails = value.details && Object.values(value.details).some((d: any) => String(d ?? "").trim() !== "");
-
-                                            if (!hasStatus && !hasPrice && !hasDetails) return;
-
-                                            const statusLabel = hasStatus ? ` - ${value.status}` : "";
-                                            
-                                            let detailsStr = "";
-                                            let notesStr = "";
-                                            if (value.details) {
-                                                const detailsArr: string[] = [];
-                                                Object.entries(value.details).forEach(([k, v]: [string, any]) => {
-                                                    const strVal = String(v ?? "").trim();
-                                                    if (strVal) {
-                                                        if (k === 'notes') {
-                                                            notesStr = strVal;
-                                                        } else {
-                                                            detailsArr.push(strVal);
-                                                        }
-                                                    }
-                                                });
-                                                detailsStr = detailsArr.join(" | ");
-                                            }
-
-                                            svcs.push({
-                                                name: `${def.name}${statusLabel}`,
-                                                category: "نموذج الاستقبال",
-                                                estimatedMinutes: def.estimatedMinutes,
-                                                details: detailsStr,
-                                                notes: notesStr,
-                                                price: value.price
-                                            });
-                                        });
-
-                                        const freeServices = svc.freeServices || {};
-                                        Object.entries(PAPER_V2_FREE_SERVICES).forEach(([key, label]) => {
-                                            if (freeServices[key]) {
-                                                svcs.push({
-                                                    name: label,
-                                                    category: "فحص مجاني",
-                                                    estimatedMinutes: 10,
-                                                });
-                                            }
-                                        });
-
-                                        const customServices = svc.customServices || [];
-                                        customServices.forEach((cs: any) => {
-                                            svcs.push({
-                                                name: cs.label,
-                                                category: "حدث صيانة إضافي",
-                                                estimatedMinutes: 30,
-                                                price: cs.price,
-                                                qty: cs.qty,
-                                                notes: cs.notes
-                                            });
-                                        });
-                                    } else if (svc.is_paper_format) {
-                                        if (svc.services?.engineOil) svcs.push({ name: 'تغيير زيت المحرك', category: 'صيانة ورقية', estimatedMinutes: 30 });
-                                        if (svc.services?.transOil) svcs.push({ name: 'تغيير زيت ناقل الحركة', category: 'صيانة ورقية', estimatedMinutes: 45 });
-                                        if (svc.services?.filters) svcs.push({ name: 'تغيير الفلاتر', category: 'صيانة ورقية', estimatedMinutes: 20 });
-                                        if (svc.services?.cooling) svcs.push({ name: 'تنظيف دورة التبريد', category: 'صيانة ورقية', estimatedMinutes: 60 });
-                                        if (svc.services?.brakes) svcs.push({ name: 'فحص نظام الفرامل', category: 'صيانة ورقية', estimatedMinutes: 30 });
-                                        if (svc.services?.comprehensive) svcs.push({ name: 'فحص شامل (خدمة الإعزاز)', category: 'فحص شامل', estimatedMinutes: 60 });
-                                        
-                                        if (svc.texts?.deviceCheck) svcs.push({ name: `فحص بالجهاز: ${svc.texts.deviceCheck}`, category: 'اضافي', estimatedMinutes: 30 });
-                                        if (svc.texts?.maintenanceText) svcs.push({ name: `ادامة: ${svc.texts.maintenanceText}`, category: 'اضافي', estimatedMinutes: 45 });
-                                    } else {
-                                        // Legacy / Dynamically added arrays
-                                        svcs.push(svc);
-                                    }
-                                });
-
-                                if (svcs.length === 0) {
-                                    return <p className="text-muted-foreground text-sm col-span-2">لم يتم تحديد خدمات رئيسية.</p>;
-                                }
-
-                                return svcs.map((svc, idx) => (
-                                    <div key={idx} className="flex justify-between items-center p-3 bg-card border border-border rounded-xl shadow-sm hover:border-rose-500/30 transition-colors">
-                                        <div>
-                                            <p className="font-bold text-foreground text-sm">{svc.name}</p>
-                                            <p className="text-xs text-muted-foreground">{svc.category} {(svc as any).details ? `• ${(svc as any).details}` : ''}</p>
-                                        </div>
-                                        <div className="flex items-center gap-2">
-                                            {(svc as any).price !== undefined && (svc as any).price > 0 && (
-                                                <span className="font-mono text-xs font-bold text-emerald-500 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
-                                                    {Number((svc as any).price).toLocaleString()} د.ع
-                                                </span>
-                                            )}
-                                            {(svc as any).qty && (
-                                                <span className="font-mono text-xs font-bold text-blue-500 bg-blue-500/10 px-2 py-0.5 rounded border border-blue-500/20">
-                                                    الكمية: {(svc as any).qty}
-                                                </span>
-                                            )}
-                                            {(svc as any).notes && (
-                                                <span className="font-mono text-xs font-bold text-amber-500 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20 max-w-[150px] truncate" title={(svc as any).notes}>
-                                                    ملاحظات: {(svc as any).notes}
-                                                </span>
-                                            )}
-                                            <div className="text-left font-mono font-bold text-rose-500 bg-rose-500/10 border border-rose-500/20 px-2 py-1 rounded-md text-xs">
-                                                {svc.estimatedMinutes || 30}m
-                                            </div>
-                                        </div>
-                                    </div>
-                                ));
-                            })()}
-                        </div>
+                        <RequestedServices selected={order.selected_services} />
+                        <AddServiceDialog open={isAddingSvc} onClose={() => setIsAddingSvc(false)} reportId={order.id}
+                            branchId={order.branch_id} branchName={order.branches?.name} onAdded={fetchOrder} />
                     </div>
 
                     {/* Part 2: Detailed Inspected Items (Health Check) */}
@@ -1872,37 +983,6 @@ export default function WorkOrderDetailPage() {
                             )}
                         </div>
                         
-                    </div>
-                </div>
-            )}
-
-            {/* Mandatory "estimated service time" modal — the timer starts only after this is confirmed */}
-            {showStartModal && (
-                <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm font-ibm" dir="rtl">
-                    <div className="bg-card border border-border rounded-3xl shadow-2xl w-full max-w-md p-6 animate-scale-in">
-                        <div className="flex items-center gap-3 mb-2">
-                            <div className="w-11 h-11 rounded-xl bg-blue-500/10 text-blue-400 flex items-center justify-center"><Clock size={22} /></div>
-                            <div>
-                                <h3 className="text-lg font-bold text-foreground">وقت الخدمة المتوقع</h3>
-                                <p className="text-xs text-muted-foreground">حدّد المدة المتوقعة قبل بدء الخدمة (إجباري)</p>
-                            </div>
-                        </div>
-                        <div className="flex items-center justify-center gap-3 my-6">
-                            <div className="text-center">
-                                <input type="text" inputMode="numeric" value={estHours} onChange={(e) => { setEstHours(e.target.value.replace(/[^\d]/g, '')); setStartError(''); }} className="w-24 bg-background border border-border rounded-2xl p-3 text-center text-3xl font-black text-foreground focus:border-blue-500 focus:outline-none" />
-                                <p className="text-xs text-muted-foreground mt-1">ساعات</p>
-                            </div>
-                            <span className="text-3xl font-black text-muted-foreground pb-6">:</span>
-                            <div className="text-center">
-                                <input type="text" inputMode="numeric" value={estMinutes} onChange={(e) => { setEstMinutes(e.target.value.replace(/[^\d]/g, '')); setStartError(''); }} className="w-24 bg-background border border-border rounded-2xl p-3 text-center text-3xl font-black text-foreground focus:border-blue-500 focus:outline-none" />
-                                <p className="text-xs text-muted-foreground mt-1">دقائق</p>
-                            </div>
-                        </div>
-                        {startError && <p className="text-rose-500 text-sm text-center mb-3 font-bold">{startError}</p>}
-                        <div className="flex gap-3">
-                            <button onClick={() => setShowStartModal(false)} className="flex-1 py-3 bg-muted hover:bg-muted/70 text-foreground font-bold rounded-xl transition-colors">إلغاء</button>
-                            <button onClick={confirmStartService} className="flex-1 py-3 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-xl transition-colors flex items-center justify-center gap-2"><Play size={16} /> بدء الخدمة</button>
-                        </div>
                     </div>
                 </div>
             )}

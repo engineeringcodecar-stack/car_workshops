@@ -47,6 +47,20 @@ export const showError = (title: string, text?: string) => {
     });
 };
 
+export const showWarning = (title: string, text?: string) => {
+    return MySwal.fire({
+        ...baseOptions,
+        icon: 'warning',
+        iconColor: '#f59e0b', // amber-500
+        title,
+        text,
+        timer: 7000,
+        showConfirmButton: false,
+        toast: true,
+        position: 'top-end',
+    });
+};
+
 /** A dangerous action confirmed by typing a word (a branch's name): the button stays refused
  *  until the text matches, so a slip of the mouse cannot do it. */
 export const showTypedConfirm = async (title: string, text: string, mustType: string, confirmText: string = 'تأكيد') => {

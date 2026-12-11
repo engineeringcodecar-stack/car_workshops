@@ -1,5 +1,6 @@
 "use client";
 
+import { transitionOrder } from "@/lib/workflow";
 import { useBranchFilter } from "@/lib/useBranchFilter";
 import { useEffect, useState, useMemo, useRef } from "react";
 import { supabase } from "@/lib/supabase";
@@ -370,6 +371,11 @@ export default function AuditPage() {
                 fetchOrders(true);
                 return;
             }
+            // The order's stage follows: بانتظار المحاسبة → مُحاسَبة ومغلقة. The database already moves
+            // it when the accounting is saved; this call confirms it and is harmless when done.
+            // The invoice is closed either way, so a refusal here is only logged.
+            const { error: stageError } = await transitionOrder(o.id, 'closed');
+            if (stageError) console.warn("wo_transition closed:", stageError);
             showSuccess("تمت المحاسبة", `تم إغلاق الفاتورة #${o.report_number}. الصافي ${net.toLocaleString('en-US')} د.ع.`);
             // Silent: the success toast is the feedback — no need to blank the list and
             // lose the accountant's place in it.

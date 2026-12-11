@@ -1,5 +1,7 @@
 "use client";
 
+import StageBadge from "@/components/StageBadge";
+import { NextStepButton } from "@/components/WorkOrderStepDialogs";
 import { useBranchFilter } from "@/lib/useBranchFilter";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
@@ -11,6 +13,9 @@ type WorkOrderList = {
     id: string;
     report_number: number;
     status: string;
+    workflow_stage?: string | null;
+    branch_id: string | null;
+    order_type?: string | null;
     bay_number: string | null;
     start_time: string | null;
     elapsed_time: number | null;
@@ -105,7 +110,7 @@ export default function WorkOrdersListPage() {
     const fetchOrders = async () => {
         let query = supabase
             .from('inspection_reports')
-            .select(`id, report_number, status, created_at, estimated_duration, is_delayed, odometer_reading, odometer_unit, bay_number, start_time, elapsed_time, contract_id, contract:contracts(name), vehicles (make, model, plate_number, clients (name)), selected_services`)
+            .select(`id, report_number, status, workflow_stage, branch_id, order_type, created_at, estimated_duration, is_delayed, odometer_reading, odometer_unit, bay_number, start_time, elapsed_time, contract_id, contract:contracts(name), vehicles (make, model, plate_number, clients (name)), selected_services`)
             .neq('status', 'تم الانتهاء')
             .neq('status', 'ملغى')
             // NULL-safe: `<>` is false for NULL, so a plain .neq dropped legacy rows with no order_type.
@@ -235,13 +240,7 @@ export default function WorkOrdersListPage() {
                                 <div>
                                     <div className="flex justify-between items-start mb-4">
                                         <div className="flex flex-col gap-2">
-                                            <span className={`text-xs font-bold px-3 py-1.5 rounded-lg inline-flex items-center gap-1 w-max ${
-                                                order.status === 'تم الانتهاء' ? 'bg-emerald-500/10 text-emerald-500' :
-                                                order.status === 'قيد العمل' ? 'bg-blue-500/10 text-blue-500' :
-                                                'bg-amber-500/10 text-amber-500'
-                                            }`}>
-                                                {order.status}
-                                            </span>
+                                            <StageBadge stage={order.workflow_stage} status={order.status} orderType={order.order_type} services={order.selected_services} className="w-max" />
                                             {order.contract_id && (
                                                 <span className="text-xs font-bold px-2 py-1 rounded-lg w-max bg-amber-500/15 text-amber-400 border border-amber-500/30">
                                                     عقد {order.contract?.name || ""}
@@ -292,7 +291,9 @@ export default function WorkOrdersListPage() {
                                         )}
                                     </div>
                                 </div>
-                                <div className="flex gap-3">
+                                {/* The next step from the card: same window as on the order page; the card refreshes in place. */}
+                                <div className="flex flex-wrap gap-3">
+                                    <NextStepButton order={order} onDone={fetchOrders} className="flex-1 min-w-[9rem] py-3 rounded-xl" />
                                     <Link href={`/work-orders/${order.id}`} className="flex-1 flex items-center justify-center gap-2 py-3 bg-muted hover:bg-blue-600 hover:text-white text-foreground transition-colors font-bold rounded-xl text-sm whitespace-nowrap border border-transparent hover:border-blue-500 shadow-sm">
                                         تفاصيل الصيانة <ArrowLeft size={18} />
                                     </Link>
