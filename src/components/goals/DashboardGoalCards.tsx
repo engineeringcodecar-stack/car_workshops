@@ -9,7 +9,7 @@
 // Numbers use 0-9.
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, ArrowLeft, BadgePercent, Clock, ListTodo, Target, TrendingUp, Wallet, Wrench } from "lucide-react";
+import { AlertTriangle, ArrowLeft, BadgePercent, Clock, ListTodo, Target, TrendingUp, Wallet, Wrench, Receipt } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { enNum, rpc } from "@/lib/attendance";
@@ -46,25 +46,31 @@ export default function DashboardGoalCards() {
 function WorkOrdersCard() {
     const { employeeBranchId } = useAuth();
     type Row = { id: string; report_number: number; status: string; is_delayed: boolean | null; created_at: string;
+        workflow_stage?: string | null;
         vehicles: { make: string; model: string; plate_number: string; clients?: { name: string } | { name: string }[] | null } | null };
-    const [data, setData] = useState<{ today: number; waiting: number; inProgress: number; delayed: number; recent: Row[] } | null>(null);
+    const [data, setData] = useState<{ today: number; waiting: number; inProgress: number; delayed: number; awaitingAccounting: number; recent: Row[] } | null>(null);
     useEffect(() => {
         const since = new Date(); since.setHours(0, 0, 0, 0);
+        // Pull both open orders and awaiting-accounting ones in one shot so every chip has its count.
         let q = supabase.from("inspection_reports")
-            .select("id, report_number, status, is_delayed, created_at, vehicles(make, model, plate_number, clients(name))")
-            .in("status", ["تم الاستلام", "قيد العمل", "متأخر"])
+            .select("id, report_number, status, is_delayed, workflow_stage, created_at, vehicles(make, model, plate_number, clients(name))")
+            .neq("status", "ملغى")
+            .or("order_type.is.null,order_type.neq.sale")
             .order("created_at", { ascending: false })
-            .limit(200);
+            .limit(300);
         if (employeeBranchId) q = q.eq("branch_id", employeeBranchId);
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the join shape is wider than the few fields we read
         (q as any).then(({ data: rows, error }: { data: any[] | null; error: unknown }) => {
-            if (error) { setData({ today: 0, waiting: 0, inProgress: 0, delayed: 0, recent: [] }); return; }
+            if (error) { setData({ today: 0, waiting: 0, inProgress: 0, delayed: 0, awaitingAccounting: 0, recent: [] }); return; }
             const list: Row[] = (rows || []) as Row[];
-            const waiting = list.filter(r => r.status === "تم الاستلام").length;
-            const inProgress = list.filter(r => r.status === "قيد العمل").length;
-            const delayed = list.filter(r => r.status === "متأخر" || r.is_delayed).length;
-            const today = list.filter(r => new Date(r.created_at) >= since).length;
-            setData({ today, waiting, inProgress, delayed, recent: list.slice(0, 6) });
+            const openStatuses = new Set(["تم الاستلام", "قيد العمل", "متأخر"]);
+            const open = list.filter(r => openStatuses.has(r.status));
+            const waiting = open.filter(r => r.status === "تم الاستلام").length;
+            const inProgress = open.filter(r => r.status === "قيد العمل").length;
+            const delayed = open.filter(r => r.status === "متأخر" || r.is_delayed).length;
+            const today = open.filter(r => new Date(r.created_at) >= since).length;
+            const awaitingAccounting = list.filter(r => r.workflow_stage === "awaiting_accounting").length;
+            setData({ today, waiting, inProgress, delayed, awaitingAccounting, recent: open.slice(0, 6) });
         });
     }, [employeeBranchId]);
     const stKind = (r: Row) => r.is_delayed || r.status === "متأخر"
@@ -87,14 +93,18 @@ function WorkOrdersCard() {
         if (!c) return "";
         return (Array.isArray(c) ? c[0]?.name : c.name) || "";
     };
-    return <Link href="/work-orders" className={cardCls}>
-        <Head icon={<Wrench size={22} className="text-amber-400" />} title="ساحة الورشة" />
+    return <div className="glass-card rounded-2xl border border-border p-4 md:p-5 min-w-0 h-full flex flex-col">
+        <Link href="/work-orders" className="flex items-center justify-between mb-4 hover:text-rose-400 transition-colors">
+            <h2 className="font-bold text-lg flex items-center gap-2"><Wrench size={22} className="text-amber-400" />ساحة الورشة</h2>
+            <ArrowLeft size={18} className="text-muted-foreground" />
+        </Link>
         {!data ? <Empty>…</Empty> : <div className="flex-1 flex flex-col gap-4">
-            <div className="grid grid-cols-4 gap-2 md:gap-3">
-                <WoChip icon={<ListTodo size={16} />} label="اليوم" value={data.today} color="text-blue-400 bg-blue-500/10 border-blue-500/20" />
-                <WoChip icon={<Clock size={16} />} label="الانتظار" value={data.waiting} color="text-amber-400 bg-amber-500/10 border-amber-500/20" />
-                <WoChip icon={<Wrench size={16} />} label="قيد العمل" value={data.inProgress} color="text-emerald-400 bg-emerald-500/10 border-emerald-500/20" />
-                <WoChip icon={<AlertTriangle size={16} />} label="متأخرة" value={data.delayed} color="text-rose-400 bg-rose-500/10 border-rose-500/20" />
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 md:gap-3">
+                <WoChipLink href="/work-orders?status=today" icon={<ListTodo size={16} />} label="اليوم" value={data.today} color="text-blue-400 bg-blue-500/10 border-blue-500/20 hover:border-blue-500/50" />
+                <WoChipLink href="/work-orders?status=waiting" icon={<Clock size={16} />} label="الانتظار" value={data.waiting} color="text-amber-400 bg-amber-500/10 border-amber-500/20 hover:border-amber-500/50" />
+                <WoChipLink href="/work-orders?status=in_progress" icon={<Wrench size={16} />} label="قيد العمل" value={data.inProgress} color="text-emerald-400 bg-emerald-500/10 border-emerald-500/20 hover:border-emerald-500/50" />
+                <WoChipLink href="/work-orders?status=delayed" icon={<AlertTriangle size={16} />} label="متأخرة" value={data.delayed} color="text-rose-400 bg-rose-500/10 border-rose-500/20 hover:border-rose-500/50" />
+                <WoChipLink href="/work-orders?status=awaiting_accounting" icon={<Receipt size={16} />} label="المحاسبة" value={data.awaitingAccounting} color="text-indigo-400 bg-indigo-500/10 border-indigo-500/20 hover:border-indigo-500/50" />
             </div>
             {data.recent.length > 0 && <div className="pt-1 border-t border-border/60 space-y-3">
                 <p className="text-xs font-bold text-muted-foreground pt-2">آخر الأوامر المفتوحة</p>
@@ -102,7 +112,7 @@ function WorkOrdersCard() {
                     {data.recent.map(o => {
                         const s = stKind(o);
                         const name = clientName(o);
-                        return <div key={o.id} className={`relative aspect-square rounded-2xl bg-card/50 border ${s.ring} p-3 flex flex-col justify-between overflow-hidden transition-colors hover:bg-card`}>
+                        return <Link key={o.id} href={`/work-orders/${o.id}`} className={`relative aspect-square rounded-2xl bg-card/50 border ${s.ring} p-3 flex flex-col justify-between overflow-hidden transition-colors hover:bg-card`}>
                             <div className="flex items-start justify-between gap-1">
                                 <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${s.accent}`}>
                                     <Wrench size={18} />
@@ -118,19 +128,19 @@ function WorkOrdersCard() {
                                 <bdi dir="ltr">#{enNum(o.report_number)}</bdi>
                                 <bdi dir="ltr" title="وقت الفتح"><Clock size={10} className="inline ml-0.5" />{dayOfOpen(o.created_at)} {timeOf(o.created_at)}</bdi>
                             </div>
-                        </div>;
+                        </Link>;
                     })}
                 </div>
             </div>}
         </div>}
-    </Link>;
+    </div>;
 }
 
-function WoChip({ icon, label, value, color }: { icon: React.ReactNode; label: string; value: number; color: string }) {
-    return <div className={`p-2 rounded-xl border text-center ${color}`}>
+function WoChipLink({ href, icon, label, value, color }: { href: string; icon: React.ReactNode; label: string; value: number; color: string }) {
+    return <Link href={href} className={`p-2 rounded-xl border text-center transition-colors ${color}`}>
         <div className="flex items-center justify-center gap-1 text-xs font-bold leading-none">{icon}{label}</div>
         <div className="text-xl font-bold tabular-nums mt-1 leading-none">{enNum(value)}</div>
-    </div>;
+    </Link>;
 }
 
 function Head({ icon, title }: { icon: React.ReactNode; title: string }) {

@@ -3,12 +3,15 @@
 import StageBadge from "@/components/StageBadge";
 import { NextStepButton } from "@/components/WorkOrderStepDialogs";
 import { useBranchFilter } from "@/lib/useBranchFilter";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
-import { Wrench, ShieldAlert, Shield, ArrowLeft, Car, Activity, Loader2, Gauge, Search } from "lucide-react";
+import { Wrench, ShieldAlert, Shield, ArrowLeft, Car, Activity, Loader2, Gauge, Search, Clock, ListTodo, AlertTriangle, Receipt, X } from "lucide-react";
 import Link from "next/link";
 import { DateRangeFilter, dayBoundsBaghdad } from "@/components/shared/DateRangeFilter";
+
+type StatusFilter = "all" | "today" | "waiting" | "in_progress" | "delayed" | "awaiting_accounting";
 
 type WorkOrderList = {
     id: string;
@@ -32,12 +35,13 @@ type WorkOrderList = {
     contract?: { name: string } | null;
 };
 
-export default function WorkOrdersListPage() {
+function WorkOrdersListPageInner() {
     const { employeeRole, employeeBranchId, permissionWorkOrders, loading: authLoading } = useAuth();
+    const searchParams = useSearchParams();
     const [orders, setOrders] = useState<WorkOrderList[]>([]);
     const [loading, setLoading] = useState(true);
     const [now, setNow] = useState(() => Date.now());
-    
+
     const [branches, setBranches] = useState<{id: string, name: string}[]>([]);
     // "" is a real choice here — it means كل الفروع. `branchReady` tells the two apart
     // from "we haven't resolved the branch list yet", which is why the fetch waits on
@@ -48,6 +52,13 @@ export default function WorkOrdersListPage() {
     // From/to date range (YYYY-MM-DD, Baghdad local) — empty means "no bound".
     const [dateFrom, setDateFrom] = useState("");
     const [dateTo, setDateTo] = useState("");
+    // Status chip: الكل / اليوم / الانتظار / قيد العمل / متأخرة / بانتظار المحاسبة.
+    // Seeded from the ?status= URL param so the home card's chips pre-select one.
+    const paramStatus = (searchParams.get("status") || "all") as StatusFilter;
+    const allowed: StatusFilter[] = ["all", "today", "waiting", "in_progress", "delayed", "awaiting_accounting"];
+    const initialStatus: StatusFilter = allowed.includes(paramStatus) ? paramStatus : "all";
+    const [statusFilter, setStatusFilter] = useState<StatusFilter>(initialStatus);
+    useEffect(() => { setStatusFilter(initialStatus); }, [initialStatus]);
     // Debounce timer for the realtime refetch — bursts of events collapse into one silent refresh.
     const realtimeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -61,14 +72,24 @@ export default function WorkOrdersListPage() {
     const activeBranchId = isBranchPinned ? employeeBranchId : (selectedBranchId || null);
 
     // Filter the live orders by report number, plate, customer name, make/model or bay.
+    // Then narrow down by the active status chip (delayed/today are computed here so the
+    // chip's toggle feels instant without a refetch).
     const q = searchTerm.trim().toLowerCase();
-    const filteredOrders = !q ? orders : orders.filter(o => {
+    const sinceToday = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); })();
+    const matchesText = (o: WorkOrderList) => {
+        if (!q) return true;
         const clients = o.vehicles?.clients;
         const clientName = Array.isArray(clients) ? clients[0]?.name : (clients as { name?: string } | undefined)?.name;
         return [String(o.report_number), o.vehicles?.make, o.vehicles?.model, o.vehicles?.plate_number, clientName, o.bay_number]
             .filter(Boolean)
             .some(v => String(v).toLowerCase().includes(q));
-    });
+    };
+    const matchesStatus = (o: WorkOrderList) => {
+        if (statusFilter === "delayed") return o.status === "متأخر" || !!o.is_delayed;
+        if (statusFilter === "today") return new Date(o.created_at).getTime() >= sinceToday;
+        return true; // waiting / in_progress / awaiting_accounting are already server-filtered
+    };
+    const filteredOrders = orders.filter(o => matchesText(o) && matchesStatus(o));
 
     useEffect(() => {
         const interval = setInterval(() => setNow(Date.now()), 1000); // Check every second
@@ -107,7 +128,7 @@ export default function WorkOrdersListPage() {
             if (realtimeTimer.current) clearTimeout(realtimeTimer.current);
             supabase.removeChannel(channel);
         };
-    }, [employeeBranchId, employeeRole, selectedBranchId, branchReady, authLoading, isAuthorized, dateFrom, dateTo]);
+    }, [employeeBranchId, employeeRole, selectedBranchId, branchReady, authLoading, isAuthorized, dateFrom, dateTo, statusFilter]);
 
 
 
@@ -115,11 +136,21 @@ export default function WorkOrdersListPage() {
         let query = supabase
             .from('inspection_reports')
             .select(`id, report_number, status, workflow_stage, branch_id, order_type, created_at, estimated_duration, is_delayed, odometer_reading, odometer_unit, bay_number, start_time, elapsed_time, contract_id, contract:contracts(name), vehicles (make, model, plate_number, clients (name)), selected_services`)
-            .neq('status', 'تم الانتهاء')
-            .neq('status', 'ملغى')
             // NULL-safe: `<>` is false for NULL, so a plain .neq dropped legacy rows with no order_type.
             .or('order_type.is.null,order_type.neq.sale')
             .order('created_at', { ascending: false });
+
+        // Narrow by the active chip. "awaiting_accounting" shows finished orders still at
+        // that stage; every other chip works off open orders, so the default view drops
+        // «تم الانتهاء» and «ملغى».
+        if (statusFilter === 'awaiting_accounting') {
+            query = query.eq('workflow_stage', 'awaiting_accounting').neq('status', 'ملغى');
+        } else {
+            query = query.neq('status', 'تم الانتهاء').neq('status', 'ملغى');
+            if (statusFilter === 'waiting') query = query.eq('status', 'تم الاستلام');
+            else if (statusFilter === 'in_progress') query = query.eq('status', 'قيد العمل');
+            // «متأخر» and «اليوم» are mixed with is_delayed / created_at — narrowed client-side.
+        }
 
         // null = كل الفروع, so no branch predicate at all.
         if (activeBranchId) {
@@ -214,6 +245,35 @@ export default function WorkOrdersListPage() {
                         عرض الأوامر المفتوحة ضمن المدة المحددة فقط.
                     </p>
                 )}
+
+                {/* Status chips — the home card deep-links here with ?status= so these also
+                    read as what the user just clicked. Toggling one is instant (no refetch
+                    when it only narrows client-side). */}
+                <div className="glass-card rounded-xl border border-border p-3 flex flex-wrap items-center gap-2" dir="rtl">
+                    <span className="text-xs font-bold text-muted-foreground shrink-0 ml-2">الحالة:</span>
+                    <StatusChip active={statusFilter === "all"} onClick={() => setStatusFilter("all")}
+                        icon={<ListTodo size={13} />} label="الكل" tone="muted" />
+                    <StatusChip active={statusFilter === "today"} onClick={() => setStatusFilter("today")}
+                        icon={<ListTodo size={13} />} label="اليوم" tone="blue" />
+                    <StatusChip active={statusFilter === "waiting"} onClick={() => setStatusFilter("waiting")}
+                        icon={<Clock size={13} />} label="الانتظار" tone="amber" />
+                    <StatusChip active={statusFilter === "in_progress"} onClick={() => setStatusFilter("in_progress")}
+                        icon={<Wrench size={13} />} label="قيد العمل" tone="emerald" />
+                    <StatusChip active={statusFilter === "delayed"} onClick={() => setStatusFilter("delayed")}
+                        icon={<AlertTriangle size={13} />} label="متأخرة" tone="rose" />
+                    <StatusChip active={statusFilter === "awaiting_accounting"} onClick={() => setStatusFilter("awaiting_accounting")}
+                        icon={<Receipt size={13} />} label="بانتظار المحاسبة" tone="indigo" />
+                    {statusFilter !== "all" && (
+                        <button
+                            type="button"
+                            onClick={() => setStatusFilter("all")}
+                            className="mr-auto px-2 py-1 rounded-lg text-xs text-muted-foreground border border-border hover:text-rose-400 hover:border-rose-500/30 flex items-center gap-1"
+                            title="مسح الفلتر"
+                        >
+                            <X size={12} /> مسح
+                        </button>
+                    )}
+                </div>
 
                 {loading ? (
                     <div className="flex justify-center p-20"><div className="w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" /></div>
@@ -337,5 +397,35 @@ export default function WorkOrdersListPage() {
                 )}
             </div>
         </div>
+    );
+}
+
+type Tone = "muted" | "blue" | "amber" | "emerald" | "rose" | "indigo";
+function StatusChip({ active, onClick, icon, label, tone }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string; tone: Tone }) {
+    const toneCls: Record<Tone, string> = {
+        muted: "bg-muted/40 text-foreground border-border",
+        blue: "bg-blue-500/15 text-blue-400 border-blue-500/30",
+        amber: "bg-amber-500/15 text-amber-400 border-amber-500/30",
+        emerald: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
+        rose: "bg-rose-500/15 text-rose-400 border-rose-500/30",
+        indigo: "bg-indigo-500/15 text-indigo-400 border-indigo-500/30",
+    };
+    const off = "bg-card text-muted-foreground border-border hover:border-blue-500/30 hover:text-blue-400";
+    return (
+        <button
+            type="button"
+            onClick={onClick}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors border inline-flex items-center gap-1.5 ${active ? toneCls[tone] : off}`}
+        >
+            {icon}{label}
+        </button>
+    );
+}
+
+export default function WorkOrdersListPage() {
+    return (
+        <Suspense fallback={<div className="min-h-screen bg-background flex items-center justify-center"><Loader2 className="animate-spin text-emerald-500 w-12 h-12" /></div>}>
+            <WorkOrdersListPageInner />
+        </Suspense>
     );
 }
