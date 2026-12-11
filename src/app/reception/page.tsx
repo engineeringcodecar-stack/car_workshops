@@ -55,6 +55,7 @@ const orderView = (o: any) => {
             : `${vehicle?.make || ''} ${vehicle?.model || ''}`.trim(),
         plate: isSale ? '—' : (vehicle?.plate_number || 'بدون لوحة'),
         date: `${pad2(d0.getDate())}/${pad2(d0.getMonth() + 1)}/${d0.getFullYear()}`,
+        time: `${pad2(d0.getHours())}:${pad2(d0.getMinutes())}`,
         statusLabel: done
             ? (isAccounted(o) ? 'تم الانتهاء' : 'في انتظار المحاسبة')
             : o.status === 'قيد العمل' ? 'قيد العمل' : 'انتظار',
@@ -821,7 +822,10 @@ function ReceptionContainer() {
                                                 <td className="p-3 xl:p-4">
                                                     <StageBadge stage={o.workflow_stage} status={o.status} orderType={o.order_type} services={o.selected_services} />
                                                 </td>
-                                                <td className="p-3 xl:p-4 text-muted-foreground text-xs font-mono whitespace-nowrap">{v.date}</td>
+                                                <td className="p-3 xl:p-4 text-muted-foreground text-xs font-mono whitespace-nowrap">
+                                                    <div>{v.date}</div>
+                                                    <div className="text-muted-foreground/70 mt-0.5">{v.time}</div>
+                                                </td>
                                                 <td className="p-3 xl:p-4 text-center" onClick={e => e.stopPropagation()}>
                                                     <div className="flex gap-1.5 xl:gap-2 justify-center">{renderActions(o, v.isSale)}</div>
                                                 </td>
@@ -858,7 +862,7 @@ function ReceptionContainer() {
                                             {!v.isSale && (
                                                 <span className="font-mono text-muted-foreground bg-muted px-1.5 py-0.5 rounded">{v.plate}</span>
                                             )}
-                                            <span className="font-mono text-muted-foreground">{v.date}</span>
+                                            <span className="font-mono text-muted-foreground">{v.date} {v.time}</span>
                                         </div>
 
                                         <div className="flex gap-2">{renderActions(o, v.isSale)}</div>

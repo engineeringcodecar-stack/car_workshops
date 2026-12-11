@@ -266,7 +266,18 @@ export default function WorkOrdersListPage() {
                                                 </span>
                                             )}
                                         </div>
-                                        <span className="font-mono text-muted-foreground font-bold text-lg">#{order.report_number}</span>
+                                        <div className="flex flex-col items-end gap-0.5">
+                                            <span className="font-mono text-muted-foreground font-bold text-lg">#{order.report_number}</span>
+                                            {(() => {
+                                                const d = new Date(order.created_at);
+                                                const pad = (n: number) => String(n).padStart(2, '0');
+                                                return (
+                                                    <span className="font-mono text-xs text-muted-foreground/70 whitespace-nowrap">
+                                                        {pad(d.getDate())}/{pad(d.getMonth() + 1)}/{d.getFullYear()} {pad(d.getHours())}:{pad(d.getMinutes())}
+                                                    </span>
+                                                );
+                                            })()}
+                                        </div>
                                     </div>
                                     
                                     <div className="flex items-center gap-4 mb-5">
