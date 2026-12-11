@@ -46,12 +46,12 @@ export default function DashboardGoalCards() {
 function WorkOrdersCard() {
     const { employeeBranchId } = useAuth();
     type Row = { id: string; report_number: number; status: string; is_delayed: boolean | null; created_at: string;
-        vehicles: { make: string; model: string; plate_number: string } | null };
+        vehicles: { make: string; model: string; plate_number: string; clients?: { name: string } | { name: string }[] | null } | null };
     const [data, setData] = useState<{ today: number; waiting: number; inProgress: number; delayed: number; recent: Row[] } | null>(null);
     useEffect(() => {
         const since = new Date(); since.setHours(0, 0, 0, 0);
         let q = supabase.from("inspection_reports")
-            .select("id, report_number, status, is_delayed, created_at, vehicles(make, model, plate_number)")
+            .select("id, report_number, status, is_delayed, created_at, vehicles(make, model, plate_number, clients(name))")
             .in("status", ["تم الاستلام", "قيد العمل", "متأخر"])
             .order("created_at", { ascending: false })
             .limit(200);
@@ -68,10 +68,25 @@ function WorkOrdersCard() {
         });
     }, [employeeBranchId]);
     const stKind = (r: Row) => r.is_delayed || r.status === "متأخر"
-        ? { label: "متأخرة", color: "text-rose-400 bg-rose-500/10 border-rose-500/20" }
+        ? { label: "متأخرة", color: "text-rose-400 bg-rose-500/10 border-rose-500/20", ring: "border-rose-500/30", accent: "text-rose-400 bg-rose-500/10" }
         : r.status === "قيد العمل"
-            ? { label: "قيد العمل", color: "text-emerald-400 bg-emerald-500/10 border-emerald-500/20" }
-            : { label: "انتظار", color: "text-amber-400 bg-amber-500/10 border-amber-500/20" };
+            ? { label: "قيد العمل", color: "text-emerald-400 bg-emerald-500/10 border-emerald-500/20", ring: "border-emerald-500/30", accent: "text-emerald-400 bg-emerald-500/10" }
+            : { label: "انتظار", color: "text-amber-400 bg-amber-500/10 border-amber-500/20", ring: "border-amber-500/30", accent: "text-amber-400 bg-amber-500/10" };
+    const timeOf = (iso: string) => {
+        const d = new Date(iso);
+        const pad = (n: number) => String(n).padStart(2, "0");
+        return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    };
+    const dayOfOpen = (iso: string) => {
+        const d = new Date(iso);
+        const pad = (n: number) => String(n).padStart(2, "0");
+        return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
+    };
+    const clientName = (r: Row) => {
+        const c = r.vehicles?.clients;
+        if (!c) return "";
+        return (Array.isArray(c) ? c[0]?.name : c.name) || "";
+    };
     return <Link href="/work-orders" className={cardCls}>
         <Head icon={<Wrench size={22} className="text-amber-400" />} title="ساحة الورشة" />
         {!data ? <Empty>…</Empty> : <div className="flex-1 flex flex-col gap-4">
@@ -81,19 +96,27 @@ function WorkOrdersCard() {
                 <WoChip icon={<Wrench size={16} />} label="قيد العمل" value={data.inProgress} color="text-emerald-400 bg-emerald-500/10 border-emerald-500/20" />
                 <WoChip icon={<AlertTriangle size={16} />} label="متأخرة" value={data.delayed} color="text-rose-400 bg-rose-500/10 border-rose-500/20" />
             </div>
-            {data.recent.length > 0 && <div className="pt-1 border-t border-border/60 space-y-2">
+            {data.recent.length > 0 && <div className="pt-1 border-t border-border/60 space-y-3">
                 <p className="text-xs font-bold text-muted-foreground pt-2">آخر الأوامر المفتوحة</p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
                     {data.recent.map(o => {
                         const s = stKind(o);
-                        return <div key={o.id} className="p-2.5 rounded-xl bg-card/40 border border-border/60 flex items-center justify-between gap-2 min-w-0">
-                            <div className="min-w-0">
-                                <p className="text-sm font-bold truncate">{o.vehicles ? `${o.vehicles.make} ${o.vehicles.model}` : "—"}</p>
-                                <p className="text-xs text-muted-foreground font-mono truncate">{o.vehicles?.plate_number || ""}</p>
-                            </div>
-                            <div className="flex flex-col items-end gap-1 shrink-0">
-                                <span className="text-xs text-muted-foreground tabular-nums font-mono"><bdi dir="ltr">#{enNum(o.report_number)}</bdi></span>
+                        const name = clientName(o);
+                        return <div key={o.id} className={`relative aspect-square rounded-2xl bg-card/50 border ${s.ring} p-3 flex flex-col justify-between overflow-hidden transition-colors hover:bg-card`}>
+                            <div className="flex items-start justify-between gap-1">
+                                <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${s.accent}`}>
+                                    <Wrench size={18} />
+                                </div>
                                 <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border whitespace-nowrap ${s.color}`}>{s.label}</span>
+                            </div>
+                            <div className="min-w-0">
+                                <p className="text-sm font-bold text-foreground truncate leading-tight">{o.vehicles ? `${o.vehicles.make} ${o.vehicles.model}` : "—"}</p>
+                                <p className="text-xs text-muted-foreground font-mono truncate mt-0.5">{o.vehicles?.plate_number || "—"}</p>
+                                {name && <p className="text-xs text-muted-foreground truncate mt-0.5">{name}</p>}
+                            </div>
+                            <div className="flex items-center justify-between text-[11px] text-muted-foreground tabular-nums font-mono border-t border-border/60 pt-1.5">
+                                <bdi dir="ltr">#{enNum(o.report_number)}</bdi>
+                                <bdi dir="ltr" title="وقت الفتح"><Clock size={10} className="inline ml-0.5" />{dayOfOpen(o.created_at)} {timeOf(o.created_at)}</bdi>
                             </div>
                         </div>;
                     })}
