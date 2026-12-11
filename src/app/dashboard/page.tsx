@@ -2,6 +2,7 @@
 
 import { carsCount } from "@/lib/format";
 import DashboardGoalCards from "@/components/goals/DashboardGoalCards";
+import NeedsAttentionCard from "@/components/NeedsAttentionCard";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { useAuth } from "@/lib/AuthProvider";
 import {
@@ -336,8 +337,13 @@ export default function Home() {
                     </div>
                 </div>
 
-                {/* «مهامي» first (Abbas): with «أهدافي» (reception, supervisors) or «متابعة الأهداف» (owner,
-                    admin) in a two-column row; other roles keep the «مهامي» panel. */}
+                {/* Action-oriented hero: role-aware list of what this account must act on now
+                    (handovers, materials to pick up, invoices to close, delayed orders). Each
+                    item links straight to the screen where that action happens. */}
+                <NeedsAttentionCard />
+
+                {/* Below the attention hero: ساحة الورشة summary + مهامي in a two-column row,
+                    then الأهداف الشهرية at full width (own progress for staff, overview for owners). */}
                 <DashboardGoalCards />
 
                 {/* 3. KPI Cards */}

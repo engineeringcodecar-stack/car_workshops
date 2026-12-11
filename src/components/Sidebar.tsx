@@ -146,10 +146,11 @@ export function Sidebar() {
         {
             title: "الرئيسية",
             items: [
-                // First, as Abbas asked: what the employee has to do today.
+                // الرئيسية is the home: its card section already surfaces what the employee
+                // has to do today, goals and shop-floor summary, so it leads the list.
+                { href: "/dashboard", label: "الرئيسية", icon: <LayoutDashboard size={20} /> },
                 { href: "/my/goals", label: "أهدافي", icon: <Target size={20} /> },
                 { href: "/my/tasks", label: "مهامي", icon: <ListTodo size={20} /> },
-                { href: "/dashboard", label: "الرئيسية", icon: <LayoutDashboard size={20} /> },
                 // المساعد الذكي مخفي مؤقتاً من القائمة (الكود جاهز — يُعاد تفعيله بإزالة التعليق).
                 // { href: "/assistant", label: "المساعد الذكي", icon: <Sparkles size={20} />, roles: ["Owner", "Admin"] },
             ]
