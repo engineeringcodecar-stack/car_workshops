@@ -34,9 +34,9 @@ export default function DashboardGoalCards() {
     if (!employeeId) return null;
     if (!staff && !manager) return <MyTasksPanel />;
     return <div className="space-y-3 md:space-y-5" dir="rtl">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 md:gap-5 items-stretch">
-            <WorkOrdersCard />
-            <TasksCard employeeId={employeeId} staff={staff} />
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-5 items-stretch">
+            <div className="md:col-span-2"><WorkOrdersCard /></div>
+            <div className="md:col-span-1"><TasksCard employeeId={employeeId} staff={staff} /></div>
         </div>
         {staff ? <GoalsCard /> : <TrackCard />}
     </div>;
@@ -64,24 +64,40 @@ function WorkOrdersCard() {
             const inProgress = list.filter(r => r.status === "قيد العمل").length;
             const delayed = list.filter(r => r.status === "متأخر" || r.is_delayed).length;
             const today = list.filter(r => new Date(r.created_at) >= since).length;
-            setData({ today, waiting, inProgress, delayed, recent: list.slice(0, 3) });
+            setData({ today, waiting, inProgress, delayed, recent: list.slice(0, 6) });
         });
     }, [employeeBranchId]);
+    const stKind = (r: Row) => r.is_delayed || r.status === "متأخر"
+        ? { label: "متأخرة", color: "text-rose-400 bg-rose-500/10 border-rose-500/20" }
+        : r.status === "قيد العمل"
+            ? { label: "قيد العمل", color: "text-emerald-400 bg-emerald-500/10 border-emerald-500/20" }
+            : { label: "انتظار", color: "text-amber-400 bg-amber-500/10 border-amber-500/20" };
     return <Link href="/work-orders" className={cardCls}>
-        <Head icon={<Wrench size={20} className="text-amber-400" />} title="ساحة الورشة" />
-        {!data ? <Empty>…</Empty> : <div className="flex-1 flex flex-col gap-3">
-            <div className="grid grid-cols-4 gap-2">
-                <WoChip icon={<ListTodo size={14} />} label="اليوم" value={data.today} color="text-blue-400 bg-blue-500/10 border-blue-500/20" />
-                <WoChip icon={<Clock size={14} />} label="الانتظار" value={data.waiting} color="text-amber-400 bg-amber-500/10 border-amber-500/20" />
-                <WoChip icon={<Wrench size={14} />} label="قيد العمل" value={data.inProgress} color="text-emerald-400 bg-emerald-500/10 border-emerald-500/20" />
-                <WoChip icon={<AlertTriangle size={14} />} label="متأخرة" value={data.delayed} color="text-rose-400 bg-rose-500/10 border-rose-500/20" />
+        <Head icon={<Wrench size={22} className="text-amber-400" />} title="ساحة الورشة" />
+        {!data ? <Empty>…</Empty> : <div className="flex-1 flex flex-col gap-4">
+            <div className="grid grid-cols-4 gap-2 md:gap-3">
+                <WoChip icon={<ListTodo size={16} />} label="اليوم" value={data.today} color="text-blue-400 bg-blue-500/10 border-blue-500/20" />
+                <WoChip icon={<Clock size={16} />} label="الانتظار" value={data.waiting} color="text-amber-400 bg-amber-500/10 border-amber-500/20" />
+                <WoChip icon={<Wrench size={16} />} label="قيد العمل" value={data.inProgress} color="text-emerald-400 bg-emerald-500/10 border-emerald-500/20" />
+                <WoChip icon={<AlertTriangle size={16} />} label="متأخرة" value={data.delayed} color="text-rose-400 bg-rose-500/10 border-rose-500/20" />
             </div>
-            {data.recent.length > 0 && <div className="pt-1 border-t border-border/60 space-y-1.5">
+            {data.recent.length > 0 && <div className="pt-1 border-t border-border/60 space-y-2">
                 <p className="text-xs font-bold text-muted-foreground pt-2">آخر الأوامر المفتوحة</p>
-                {data.recent.map(o => <div key={o.id} className="flex items-center justify-between gap-2 text-sm">
-                    <span className="truncate">{o.vehicles ? `${o.vehicles.make} ${o.vehicles.model}` : "—"}</span>
-                    <span className="text-xs text-muted-foreground tabular-nums shrink-0"><bdi dir="ltr">#{enNum(o.report_number)}</bdi></span>
-                </div>)}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {data.recent.map(o => {
+                        const s = stKind(o);
+                        return <div key={o.id} className="p-2.5 rounded-xl bg-card/40 border border-border/60 flex items-center justify-between gap-2 min-w-0">
+                            <div className="min-w-0">
+                                <p className="text-sm font-bold truncate">{o.vehicles ? `${o.vehicles.make} ${o.vehicles.model}` : "—"}</p>
+                                <p className="text-xs text-muted-foreground font-mono truncate">{o.vehicles?.plate_number || ""}</p>
+                            </div>
+                            <div className="flex flex-col items-end gap-1 shrink-0">
+                                <span className="text-xs text-muted-foreground tabular-nums font-mono"><bdi dir="ltr">#{enNum(o.report_number)}</bdi></span>
+                                <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border whitespace-nowrap ${s.color}`}>{s.label}</span>
+                            </div>
+                        </div>;
+                    })}
+                </div>
             </div>}
         </div>}
     </Link>;
