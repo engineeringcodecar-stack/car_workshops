@@ -149,7 +149,7 @@ export function Sidebar() {
                 // First, as Abbas asked: what the employee has to do today.
                 { href: "/my/goals", label: "أهدافي", icon: <Target size={20} /> },
                 { href: "/my/tasks", label: "مهامي", icon: <ListTodo size={20} /> },
-                { href: "/dashboard", label: "لوحة التحكم", icon: <LayoutDashboard size={20} /> },
+                { href: "/dashboard", label: "الرئيسية", icon: <LayoutDashboard size={20} /> },
                 // المساعد الذكي مخفي مؤقتاً من القائمة (الكود جاهز — يُعاد تفعيله بإزالة التعليق).
                 // { href: "/assistant", label: "المساعد الذكي", icon: <Sparkles size={20} />, roles: ["Owner", "Admin"] },
             ]

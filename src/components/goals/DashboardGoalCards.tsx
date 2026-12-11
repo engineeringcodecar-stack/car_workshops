@@ -1,14 +1,15 @@
 "use client";
 
-// The dashboard's card row, under the title and above the stat tiles: two equal columns (one under
-// the other on a phone). Reception and supervisors: «أهدافي» (X/Y monthly tasks, ring, discount, bonus
-// «؟») + «مهامي». Owner and admin: «متابعة الأهداف» (how many are past 50%, how many lost their
-// bonuses to the discount) + «مهامي». «مهامي»: today's daily tasks done of how many, the open ones,
-// and for staff the 3 monthly tasks nearest to done. Other roles keep the «مهامي» panel as it was.
+// The home page's card section, under the title and above the stat tiles. Top row (two equal columns,
+// one under the other on a phone): «ساحة الورشة» (today / waiting / in-progress / delayed and the
+// latest open orders) + «مهامي» (today's daily tasks done of how many, the open ones, and for staff
+// the 3 monthly tasks nearest to done). Full-width row beneath: «الأهداف الشهرية» — reception and
+// supervisors see their own progress (ring, discount, bonus «؟»); owner and admin see the overview
+// (how many past 50%, how many lost their bonus to the discount). Other roles see «مهامي» alone.
 // Numbers use 0-9.
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, ArrowLeft, BadgePercent, ListTodo, Target, TrendingUp, Wallet } from "lucide-react";
+import { AlertTriangle, ArrowLeft, BadgePercent, Clock, ListTodo, Target, TrendingUp, Wallet, Wrench } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { enNum, rpc } from "@/lib/attendance";
@@ -32,9 +33,64 @@ export default function DashboardGoalCards() {
     const manager = employeeRole === "Owner" || employeeRole === "Admin";
     if (!employeeId) return null;
     if (!staff && !manager) return <MyTasksPanel />;
-    return <div className="grid grid-cols-1 md:grid-cols-2 gap-3 md:gap-5 items-stretch" dir="rtl">
+    return <div className="space-y-3 md:space-y-5" dir="rtl">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 md:gap-5 items-stretch">
+            <WorkOrdersCard />
+            <TasksCard employeeId={employeeId} staff={staff} />
+        </div>
         {staff ? <GoalsCard /> : <TrackCard />}
-        <TasksCard employeeId={employeeId} staff={staff} />
+    </div>;
+}
+
+/** Summary card for «ساحة الورشة»: open-order counts and the latest open orders. Clicks through. */
+function WorkOrdersCard() {
+    const { employeeBranchId } = useAuth();
+    type Row = { id: string; report_number: number; status: string; is_delayed: boolean | null; created_at: string;
+        vehicles: { make: string; model: string; plate_number: string } | null };
+    const [data, setData] = useState<{ today: number; waiting: number; inProgress: number; delayed: number; recent: Row[] } | null>(null);
+    useEffect(() => {
+        const since = new Date(); since.setHours(0, 0, 0, 0);
+        let q = supabase.from("inspection_reports")
+            .select("id, report_number, status, is_delayed, created_at, vehicles(make, model, plate_number)")
+            .in("status", ["تم الاستلام", "قيد العمل", "متأخر"])
+            .order("created_at", { ascending: false })
+            .limit(200);
+        if (employeeBranchId) q = q.eq("branch_id", employeeBranchId);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the join shape is wider than the few fields we read
+        (q as any).then(({ data: rows, error }: { data: any[] | null; error: unknown }) => {
+            if (error) { setData({ today: 0, waiting: 0, inProgress: 0, delayed: 0, recent: [] }); return; }
+            const list: Row[] = (rows || []) as Row[];
+            const waiting = list.filter(r => r.status === "تم الاستلام").length;
+            const inProgress = list.filter(r => r.status === "قيد العمل").length;
+            const delayed = list.filter(r => r.status === "متأخر" || r.is_delayed).length;
+            const today = list.filter(r => new Date(r.created_at) >= since).length;
+            setData({ today, waiting, inProgress, delayed, recent: list.slice(0, 3) });
+        });
+    }, [employeeBranchId]);
+    return <Link href="/work-orders" className={cardCls}>
+        <Head icon={<Wrench size={20} className="text-amber-400" />} title="ساحة الورشة" />
+        {!data ? <Empty>…</Empty> : <div className="flex-1 flex flex-col gap-3">
+            <div className="grid grid-cols-4 gap-2">
+                <WoChip icon={<ListTodo size={14} />} label="اليوم" value={data.today} color="text-blue-400 bg-blue-500/10 border-blue-500/20" />
+                <WoChip icon={<Clock size={14} />} label="الانتظار" value={data.waiting} color="text-amber-400 bg-amber-500/10 border-amber-500/20" />
+                <WoChip icon={<Wrench size={14} />} label="قيد العمل" value={data.inProgress} color="text-emerald-400 bg-emerald-500/10 border-emerald-500/20" />
+                <WoChip icon={<AlertTriangle size={14} />} label="متأخرة" value={data.delayed} color="text-rose-400 bg-rose-500/10 border-rose-500/20" />
+            </div>
+            {data.recent.length > 0 && <div className="pt-1 border-t border-border/60 space-y-1.5">
+                <p className="text-xs font-bold text-muted-foreground pt-2">آخر الأوامر المفتوحة</p>
+                {data.recent.map(o => <div key={o.id} className="flex items-center justify-between gap-2 text-sm">
+                    <span className="truncate">{o.vehicles ? `${o.vehicles.make} ${o.vehicles.model}` : "—"}</span>
+                    <span className="text-xs text-muted-foreground tabular-nums shrink-0"><bdi dir="ltr">#{enNum(o.report_number)}</bdi></span>
+                </div>)}
+            </div>}
+        </div>}
+    </Link>;
+}
+
+function WoChip({ icon, label, value, color }: { icon: React.ReactNode; label: string; value: number; color: string }) {
+    return <div className={`p-2 rounded-xl border text-center ${color}`}>
+        <div className="flex items-center justify-center gap-1 text-xs font-bold leading-none">{icon}{label}</div>
+        <div className="text-xl font-bold tabular-nums mt-1 leading-none">{enNum(value)}</div>
     </div>;
 }
 
@@ -61,7 +117,7 @@ function GoalsCard() {
     const total = g?.goals.length || 0, reached = g?.goals.filter(x => x.reached).length || 0;
     const over = !!g && (g.bonus_cancelled || Number(g.discount_pct) > Number(g.discount_limit || 5));
     return <Link href="/my/goals" className={cardCls}>
-        <Head icon={<Target size={20} className="text-rose-500" />} title="أهدافي" />
+        <Head icon={<Target size={20} className="text-rose-500" />} title="الأهداف الشهرية" />
         {off ? <Empty>المهام الشهرية مو مفعّلة بعد</Empty> : !g ? <Empty>…</Empty> : total === 0 ? <Empty>ما انحددت مهام هذا الشهر بعد</Empty> :
             <div className="flex-1 flex items-center gap-5">
                 <ProgressRing value={(reached / total) * 100} size={96} stroke={9} tone={reached === total ? "text-emerald-500" : "text-rose-500"}>
@@ -138,7 +194,7 @@ function TrackCard() {
     const past50 = withGoals.filter(r => overallPct(r.goals) > 50).length;
     const cancelled = (rows || []).filter(r => r.bonus_cancelled).length;
     return <Link href="/goals?tab=track" className={cardCls}>
-        <Head icon={<Target size={20} className="text-rose-500" />} title="متابعة الأهداف" />
+        <Head icon={<Target size={20} className="text-rose-500" />} title="الأهداف الشهرية" />
         {off ? <Empty>المهام الشهرية مو مفعّلة بعد</Empty> : !rows ? <Empty>…</Empty> : withGoals.length === 0 ? <Empty>ما انحددت مهام هذا الشهر بعد</Empty> :
             <div className="flex-1 grid grid-cols-2 gap-3 content-start">
                 <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20">

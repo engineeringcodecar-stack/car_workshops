@@ -7,7 +7,7 @@ export type AppPage = { key: string; href: string; label: string };
 
 // Labels are the sidebar's own names, so a permission reads exactly like the tab it opens.
 export const APP_PAGES: AppPage[] = [
-    { key: 'dashboard', href: '/dashboard', label: 'لوحة التحكم' },
+    { key: 'dashboard', href: '/dashboard', label: 'الرئيسية' },
     { key: 'reception', href: '/reception', label: 'الاستقبال وأوامر العمل' },
     { key: 'parts-requests', href: '/parts-requests', label: 'طلبات قطع الغيار' },
     { key: 'suggestions', href: '/suggestions', label: 'قوائم الموظفين والخانات' },
