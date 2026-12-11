@@ -8,6 +8,7 @@ import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { Wrench, ShieldAlert, Shield, ArrowLeft, Car, Activity, Loader2, Gauge, Search } from "lucide-react";
 import Link from "next/link";
+import { DateRangeFilter, dayBoundsBaghdad } from "@/components/shared/DateRangeFilter";
 
 type WorkOrderList = {
     id: string;
@@ -44,6 +45,9 @@ export default function WorkOrdersListPage() {
     const [selectedBranchId, setSelectedBranchId] = useBranchFilter(); // the sidebar's branch
     const [branchReady, setBranchReady] = useState(false);
     const [searchTerm, setSearchTerm] = useState("");
+    // From/to date range (YYYY-MM-DD, Baghdad local) — empty means "no bound".
+    const [dateFrom, setDateFrom] = useState("");
+    const [dateTo, setDateTo] = useState("");
     // Debounce timer for the realtime refetch — bursts of events collapse into one silent refresh.
     const realtimeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -103,7 +107,7 @@ export default function WorkOrdersListPage() {
             if (realtimeTimer.current) clearTimeout(realtimeTimer.current);
             supabase.removeChannel(channel);
         };
-    }, [employeeBranchId, employeeRole, selectedBranchId, branchReady, authLoading, isAuthorized]);
+    }, [employeeBranchId, employeeRole, selectedBranchId, branchReady, authLoading, isAuthorized, dateFrom, dateTo]);
 
 
 
@@ -121,6 +125,11 @@ export default function WorkOrdersListPage() {
         if (activeBranchId) {
             query = query.eq('branch_id', activeBranchId);
         }
+
+        // Date range (Baghdad-local day boundaries). `.lt` on the day-after keeps the "to" day inclusive.
+        const { fromIso, toIso } = dayBoundsBaghdad(dateFrom, dateTo);
+        if (fromIso) query = query.gte('created_at', fromIso);
+        if (toIso) query = query.lt('created_at', toIso);
 
         const { data } = await query;
         if (data) setOrders(data as any);
@@ -195,6 +204,16 @@ export default function WorkOrdersListPage() {
                         style={{ paddingRight: '3rem' }}
                     />
                 </div>
+
+                {/* Date range */}
+                <DateRangeFilter from={dateFrom} to={dateTo}
+                    onChange={(f, t) => { setDateFrom(f); setDateTo(t); }}
+                    label="تاريخ فتح الأمر" />
+                {(dateFrom || dateTo) && (
+                    <p className="text-xs text-muted-foreground -mt-4">
+                        عرض الأوامر المفتوحة ضمن المدة المحددة فقط.
+                    </p>
+                )}
 
                 {loading ? (
                     <div className="flex justify-center p-20"><div className="w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" /></div>
