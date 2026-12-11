@@ -1,0 +1,59 @@
+// «أهدافي»: types and helpers for the goals screens (supabase/migrations/20261237_goals_bonus.sql).
+import { SERVICE_NAMES } from "@/components/services/RequestedServices";
+import { baghdadDay } from "@/lib/attendance";
+
+export type MyGoal = {
+    id: string; service_key: string; title: string;
+    target: number; achieved: number; pct: number; reached: boolean;
+    /** Only when the owner chose to show it; otherwise null and hidden = true. */
+    bonus: number | null; hidden: boolean;
+};
+/** discount_from: the first Baghdad day (YYYY-MM-DD) whose orders count in the discount share. */
+export type MyGoals = { month: string; discount_pct: number; discount_limit: number; discount_from?: string | null; bonus_cancelled: boolean; goals: MyGoal[] };
+
+export type AccountSummary = {
+    month: string; orders: number; services: number; sales: number;
+    discount_pct: number; discount_limit: number; discount_from?: string | null; bonus_cancelled: boolean;
+    attendance_hours: number; attendance_amount: number; attendance_days: number;
+    goals_total: number; goals_reached: number;
+    bonus_hidden: boolean; bonus: number | null;
+};
+
+export type AdminGoal = {
+    id: string; service_key: string; title: string; status: "draft" | "published";
+    base_avg: number | null; growth_pct: number | null; target: number; achieved: number; pct: number; reached: boolean;
+    bonus_amount: number | null; bonus_visible: boolean; bonus_earned: number;
+    /** 20261238: the colleagues' average with no growth (growth_pct 0), and the share of the month for a mid-month joiner. */
+    new_staff?: boolean; month_share?: number | null;
+};
+export type OverviewRow = {
+    employee_id: string; name: string; role: string; branch_id: string | null; branch: string | null;
+    month: string; orders: number; discount: number; grand_total: number; net_total: number;
+    discount_pct: number; discount_limit: number; discount_from?: string | null; bonus_cancelled: boolean;
+    goals: AdminGoal[]; bonus_due: number;
+};
+
+/** The Arabic name of a service, as reception shows it. */
+export const serviceName = (key: string, fallback?: string) => SERVICE_NAMES[key] || fallback || key;
+
+/** «2026-12-01» for the current Baghdad month. */
+export const thisMonth = () => `${baghdadDay().slice(0, 7)}-01`;
+/** «2026-12» (an <input type="month"> value) ↔ «2026-12-01». */
+export const monthInput = (m: string) => m.slice(0, 7);
+export const fromMonthInput = (v: string) => (v ? `${v}-01` : thisMonth());
+export const monthLabel = (m: string) => new Intl.DateTimeFormat("ar-IQ-u-nu-latn", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${m.slice(0, 7)}-01T00:00:00Z`));
+/** The last n months, newest first, for a month picker. */
+export function recentMonths(n = 12) {
+    const out: string[] = [];
+    const [y, m] = thisMonth().split("-").map(Number);
+    for (let i = 0; i < n; i++) {
+        const d = new Date(Date.UTC(y, m - 1 - i, 1));
+        out.push(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-01`);
+    }
+    return out;
+}
+export const pctText = (n: number) => `${(Math.round(Number(n || 0) * 10) / 10).toFixed(1)}%`;
+/** «8/12/2026» from «2026-12-08». */
+export const dmy = (d: string) => { const [y, m, day] = d.slice(0, 10).split("-").map(Number); return `${day}/${m}/${y}`; };
+/** The discount start, when it falls inside the given month («2026-12-01»). */
+export const fromInMonth = (from: string | null | undefined, month: string) => (from && from.slice(0, 7) === month.slice(0, 7) ? from : null);

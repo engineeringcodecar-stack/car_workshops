@@ -31,6 +31,7 @@ import {
     ShieldAlert,
     PackageSearch,
     Search,
+    Clock,
 } from "lucide-react";
 import GlobalSearch from "./GlobalSearch";
 import ThemeToggle from "./ThemeToggle";
@@ -146,6 +147,7 @@ export function Sidebar() {
             title: "الرئيسية",
             items: [
                 // First, as Abbas asked: what the employee has to do today.
+                { href: "/my/goals", label: "أهدافي", icon: <Target size={20} /> },
                 { href: "/my/tasks", label: "مهامي", icon: <ListTodo size={20} /> },
                 { href: "/dashboard", label: "لوحة التحكم", icon: <LayoutDashboard size={20} /> },
                 // المساعد الذكي مخفي مؤقتاً من القائمة (الكود جاهز — يُعاد تفعيله بإزالة التعليق).
@@ -189,6 +191,8 @@ export function Sidebar() {
             title: "الإدارة",
             items: [
                 { href: "/hr/employees", label: "الموظفون", icon: <UserCircle size={20} />, roles: ["Owner", "Admin"] },
+                { href: "/attendance", label: "الدوام", icon: <Clock size={20} />, roles: ["Owner", "Admin"] },
+                { href: "/goals", label: "المهام الشهرية", icon: <Target size={20} />, roles: ["Owner", "Admin"] },
                 { href: "/oversight", label: "الرقابة الإدارية", icon: <ShieldAlert size={20} />, roles: ["Owner", "Admin", "BranchManager"] },
                 // { href: "/whatsapp", label: "ربط الواتساب والجدوى", icon: <MessageSquare size={20} /> },
                 { href: "/settings", label: "الإعدادات", icon: <Settings size={20} /> },
@@ -248,6 +252,10 @@ export function Sidebar() {
 
             // Owner and Admin always see every tab.
             if (employeeRole === 'Owner' || employeeRole === 'Admin') return true;
+            // «الدوام» (everyone's shifts, edits): Owner and Admin only, whatever tabs are ticked.
+            if (item.href === '/attendance') return false;
+            // «الأهداف» (goals and bonuses for everyone): Owner and Admin only.
+            if (item.href === '/goals') return false;
             // A branch manager always has the accounts, plan and sales pages of their branch.
             if (employeeRole === 'BranchManager' && ['/settings', '/sales-plan', '/sales-reports', '/oversight'].includes(item.href)) return true;
             // الرقابة الإدارية: branch managers always; anyone else only when the tab is ticked

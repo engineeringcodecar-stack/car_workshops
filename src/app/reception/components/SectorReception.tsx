@@ -1,10 +1,14 @@
 "use client";
 
 import { billedLines } from "@/lib/closedInvoice";
+import { HandoverDialog } from "@/components/WorkOrderStageButtons";
+import { transitionOrder } from "@/lib/workflow";
 import { useUnsavedGuard, useScrollTopOn } from "@/lib/useUnsavedGuard";
 import { useState, useEffect, useRef } from "react";
 import StockMaterials, { isStockLine } from "./StockMaterials";
-import { useBranchStock, stockHits, linkStock, unlinkIfRenamed, hasStockLink, withPackField, StockHitList, PackSelect, OutOfStockTag, type StockLink } from "./serviceStock";
+import { MAIN_SERVICES, SECTOR_FORM_SERVICES as SECTOR_BRANCH_SERVICES, SERVICE_ESTIMATED_MINUTES, makeService, sumMultiProduct, priceFields, applyServiceDetail, type ServiceEntry } from "@/lib/workOrderServices";
+import ServiceDetailEditor from "@/components/services/ServiceDetailEditor";
+import { useBranchStock, stockHits, linkStock, hasStockLink, withPackField, StockHitList, PackSelect, OutOfStockTag } from "./serviceStock";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { useAuth } from "@/lib/AuthProvider";
@@ -29,175 +33,13 @@ import { matchesWords, searchWords } from "@/lib/textMatch";
 
 type Step = 1 | 2 | 3;
 
-// Each of the 14 services has a status and type-specific detail fields
-type ServiceEntry = {
-    status: "جيد" | "يحتاج تغيير" | "";
-    details: Record<string, string>; // flexible detail fields (type, number, qty, etc.)
-    price: string;
-    stock?: Record<string, StockLink>; // material fields picked from the branch stock (deducted on finish)
-};
-
-const makeService = (): ServiceEntry => ({ status: "", details: {}, price: "" });
+// ServiceEntry, makeService and the service lists live in @/lib/workOrderServices (shared with
+// StandardReception and «إضافة خدمة» on the work-order page).
 
 const FREE_SERVICES = [
     { key: "windshieldWater", label: "ماء المساحات" },
     { key: "tirePressure",    label: "ضغط الإطارات" },
     { key: "engineClean",    label: "تنظيف محرك بالبخار" },
-];
-
-// The 14 main services — updated to match official paper form
-const MAIN_SERVICES: { key: string; label: string; detailFields: { key: string; label: string; listId?: string }[] }[] = [
-    {
-        key: "engineOil",
-        label: "زيت المحرك",
-        detailFields: [
-            { key: "brand",     label: "نوع الزيت", listId: "oilBrands" },
-            { key: "viscosity", label: "درجة اللزوجة", listId: "viscosities" },
-            { key: "liters",    label: "عدد اللترات" },
-             { key: "notes", label: "ملاحظات" }],
-    },
-    {
-        key: "oilFilter",
-        label: "فلتر زيت المحرك",
-        detailFields: [
-            { key: "type",      label: "نوع الفلتر", listId: "oilFilterBrands" },
-            { key: "filterNum", label: "رقم الفلتر", listId: "oilFilterCodes" }, { key: "notes", label: "ملاحظات" }],
-    },
-    {
-        key: "airFilter",
-        label: "فلتر الهواء",
-        detailFields: [
-            { key: "type",      label: "نوع الفلتر", listId: "airFilterBrands" },
-            { key: "filterNum", label: "رقم الفلتر", listId: "airFilterCodes" }, { key: "notes", label: "ملاحظات" }],
-    },
-    {
-        key: "acFilter",
-        label: "فلتر التبريد",
-        detailFields: [
-            { key: "type",      label: "نوع الفلتر", listId: "acFilterBrands" },
-            { key: "filterNum", label: "رقم الفلتر", listId: "acFilterCodes" }, { key: "notes", label: "ملاحظات" }],
-    },
-    {
-        key: "brakeFluid",
-        label: "زيت المكابح",
-        detailFields: [
-            { key: "type", label: "نوع الزيت", listId: "brakeFluids" },
-            { key: "qty",  label: "عدد القطع" }, { key: "notes", label: "ملاحظات" }],
-    },
-    {
-        key: "coolant",
-        label: "ماء الراديتر",
-        detailFields: [
-            { key: "type", label: "نوع الماء", listId: "coolants" },
-            { key: "size", label: "الحجم (4L / 1L)" },
-            { key: "qty",  label: "العدد" },
-             { key: "notes", label: "ملاحظات" }],
-    },
-    {
-        key: "battery",
-        label: "البطارية",
-        detailFields: [{ key: "type", label: "نوع البطارية والسعة", listId: "batteries" }, { key: "notes", label: "ملاحظات" }],
-    },
-    {
-        key: "engineBelts",
-        label: "قايش المحرك",
-        detailFields: [
-            { key: "type", label: "نوع القايش", listId: "engineBeltsBrands" },
-            { key: "num",  label: "رقم القايش" }, { key: "notes", label: "ملاحظات" }],
-    },
-    {
-        key: "brakePads",
-        label: "دسكات السيارة",
-        detailFields: [
-            { key: "type", label: "نوع الدسكات", listId: "brakePadsBrands" },
-            { key: "num",  label: "رقم الدسكات" }, { key: "notes", label: "ملاحظات" }],
-    },
-    {
-        key: "sparkPlugs",
-        label: "شمعات الاحتراق",
-        detailFields: [
-            { key: "type", label: "نوع الشمعات", listId: "sparkPlugsBrands" },
-            { key: "num",  label: "رقم البلكات" }, { key: "notes", label: "ملاحظات" }],
-    },
-    {
-        key: "gearboxHydraulic",
-        label: "هايدروليك الكير",
-        detailFields: [
-            { key: "type", label: "نوع الهيدروليك", listId: "gearboxOils" },
-            { key: "qty",  label: "عدد اللترات" }, { key: "notes", label: "ملاحظات" }],
-    },
-    {
-        key: "gearboxFilter",
-        label: "فلتر الكير",
-        detailFields: [
-            { key: "type", label: "نوع الفلتر", listId: "gearboxFilterBrands" },
-            { key: "filterNum", label: "رقم الفلتر", listId: "gearboxFilterCodes" },
-             { key: "notes", label: "ملاحظات" }],
-    },
-    {
-        key: "wipers",
-        label: "المساحات",
-        detailFields: [], // multi-product like additives (add more than one wiper)
-    },
-    {
-        key: "additives",
-        label: "المضافات والمحسنات",
-        detailFields: [], // Rendered custom below
-    },
-];
-
-const SECTOR_BRANCH_SERVICES = [
-    {
-        section: "المحرك",
-        items: [
-            { key: "engineFlash", label: "فلاش محرك", guide: "أول زيارة / 30K كم", detailFields: [{ key: "type", label: "اسم المادة", listId: "materials" }, { key: "qty", label: "العدد" }, { key: "notes", label: "ملاحظات" }] },
-            { key: "engineOil", label: "زيت محرك", guide: "5K - 10K km", detailFields: [{ key: "type", label: "اسم المادة", listId: "materials" }, { key: "qty", label: "العدد" }, { key: "notes", label: "ملاحظات" }] },
-            { key: "oilFilter", label: "فلتر زيت محرك", guide: "مع تغيير الزيت", detailFields: [{ key: "type", label: "اسم المادة", listId: "materials" }, { key: "qty", label: "العدد" }, { key: "notes", label: "ملاحظات" }] },
-            { key: "coolant", label: "ماء / سائل تبريد", guide: "عند النقص", detailFields: [{ key: "type", label: "اسم المادة", listId: "materials" }, { key: "qty", label: "العدد" }, { key: "notes", label: "ملاحظات" }] },
-            { key: "engineCeramic", label: "سيراميك محرك", guide: "30K - 50K km", detailFields: [{ key: "type", label: "اسم المادة", listId: "materials" }, { key: "qty", label: "العدد" }, { key: "notes", label: "ملاحظات" }] },
-            { key: "linerCleaner", label: "منظف بطانة (جكجكة)", guide: "كل 20K - 30K", detailFields: [{ key: "type", label: "اسم المادة", listId: "materials" }, { key: "qty", label: "العدد" }, { key: "notes", label: "ملاحظات" }] },
-            { key: "oilLeakPreventer", label: "مانع تسريب زيت", guide: "عند نضوح زيت", detailFields: [{ key: "type", label: "اسم المادة", listId: "materials" }, { key: "qty", label: "العدد" }, { key: "notes", label: "ملاحظات" }] },
-            { key: "smokePreventer", label: "مانع دخان / نقص زيت", guide: "عند نقص الزيت / دخان", detailFields: [{ key: "type", label: "اسم المادة", listId: "materials" }, { key: "qty", label: "العدد" }, { key: "notes", label: "ملاحظات" }] },
-        ]
-    },
-    {
-        section: "الكير",
-        items: [
-            { key: "gearboxFlash", label: "فلاش كير", guide: "التبديل الكامل", detailFields: [{ key: "type", label: "اسم المادة", listId: "materials" }, { key: "qty", label: "العدد" }, { key: "notes", label: "ملاحظات" }] },
-            { key: "gearboxOil", label: "زيت كير", guide: "40K - 60K km", detailFields: [{ key: "type", label: "اسم المادة", listId: "materials" }, { key: "qty", label: "العدد" }, { key: "notes", label: "ملاحظات" }] },
-            { key: "gearboxFilter", label: "فلتر كير", guide: "مع زيت الكير", detailFields: [{ key: "type", label: "اسم المادة", listId: "materials" }, { key: "qty", label: "العدد" }, { key: "notes", label: "ملاحظات" }] },
-            { key: "gearboxCeramic", label: "سيراميك كير", guide: "لحماية التروس", detailFields: [{ key: "type", label: "اسم المادة", listId: "materials" }, { key: "qty", label: "العدد" }, { key: "notes", label: "ملاحظات" }] },
-            { key: "gearboxAntiSlip", label: "مانع انزلاق الكير", guide: "عند النتعة / التأخير", detailFields: [{ key: "type", label: "اسم المادة", listId: "materials" }, { key: "qty", label: "العدد" }, { key: "notes", label: "ملاحظات" }] },
-        ]
-    },
-    {
-        section: "التبريد والفرامل",
-        items: [
-            { key: "airFilter", label: "فلتر هواء", guide: "5K - 10K km", detailFields: [{ key: "type", label: "اسم المادة", listId: "materials" }, { key: "qty", label: "العدد" }, { key: "notes", label: "ملاحظات" }] },
-            { key: "acFilter", label: "فلتر تبريد", guide: "مع الفلتر / 6 أشهر", detailFields: [{ key: "type", label: "اسم المادة", listId: "materials" }, { key: "qty", label: "العدد" }, { key: "notes", label: "ملاحظات" }] },
-            { key: "acCleaner", label: "منظف دورة التبريد", guide: "مع فلتر التبريد", detailFields: [{ key: "type", label: "اسم المادة", listId: "materials" }, { key: "qty", label: "العدد" }, { key: "notes", label: "ملاحظات" }] },
-            { key: "brakeFluid", label: "زيت بريك", guide: "40K km", detailFields: [{ key: "type", label: "اسم المادة", listId: "materials" }, { key: "qty", label: "العدد" }, { key: "notes", label: "ملاحظات" }] },
-        ]
-    },
-    {
-        section: "المنظفات والأساسيات",
-        items: [
-            { key: "injectorCleaner", label: "منظف بخاخات", guide: "10K - 20K km", detailFields: [{ key: "type", label: "اسم المادة", listId: "materials" }, { key: "qty", label: "العدد" }, { key: "notes", label: "ملاحظات" }] },
-            { key: "fuelSystemCleaner", label: "منظف نظام الوقود", guide: "10K - 20K km", detailFields: [{ key: "type", label: "اسم المادة", listId: "materials" }, { key: "qty", label: "العدد" }, { key: "notes", label: "ملاحظات" }] },
-            { key: "octaneBooster", label: "أوكتان بنزين", guide: "أساسي للوقود", detailFields: [{ key: "type", label: "اسم المادة", listId: "materials" }, { key: "qty", label: "العدد" }, { key: "notes", label: "ملاحظات" }] },
-            { key: "battery", label: "البطارية", guide: "فحص دوري", detailFields: [{ key: "type", label: "اسم المادة", listId: "materials" }, { key: "qty", label: "العدد" }, { key: "notes", label: "ملاحظات" }] },
-            { key: "batteryFilter", label: "فلتر البطارية", guide: "حسب الصيانة", detailFields: [{ key: "type", label: "اسم المادة", listId: "materials" }, { key: "qty", label: "العدد" }, { key: "notes", label: "ملاحظات" }] },
-            { key: "wipers", label: "مساحات زجاج", guide: "موسمي", detailFields: [{ key: "type", label: "اسم المادة", listId: "materials" }, { key: "qty", label: "العدد" }, { key: "notes", label: "ملاحظات" }] },
-            { key: "windshieldFluid", label: "سائل غسيل جام", guide: "عند النقص", detailFields: [{ key: "type", label: "اسم المادة", listId: "materials" }, { key: "qty", label: "العدد" }, { key: "notes", label: "ملاحظات" }] },
-        ]
-    },
-    {
-        section: "الإطارات",
-        items: [
-            // Multi-product like additives: each tire = name + qty + note + unit price, "+" to add more.
-            { key: "tires", label: "إطارات", guide: "بيع / تركيب", detailFields: [] },
-        ]
-    }
 ];
 
 const initServices = (): Record<string, ServiceEntry> => {
@@ -254,29 +96,6 @@ const DEFAULT_SUGGESTION_LISTS: Record<string, string[]> = {
     bayNumbers: []
 };
 
-// Extra detail fields so EVERY service gets العدد × سعر الوحدة (price auto-computes as qty × unitPrice
-// in setServiceDetail). Skips العدد when the service already has a qty/liters field.
-function priceFields(svc: { detailFields: { key: string }[] }): { key: string; label: string; listId?: string }[] {
-    const keys = new Set(svc.detailFields.map(f => f.key));
-    const extra: { key: string; label: string; listId?: string }[] = [];
-    if (!keys.has('qty') && !keys.has('liters')) extra.push({ key: 'qty', label: 'العدد' });
-    if (!keys.has('unitPrice')) extra.push({ key: 'unitPrice', label: 'سعر الوحدة' });
-    return extra;
-}
-
-// Sum a multi-product service (additives): line total = price × quantity, quantity defaults to 1.
-function sumMultiProduct(details: Record<string, any>): number {
-    let sum = 0;
-    for (const dk of Object.keys(details)) {
-        if (dk.startsWith('price_')) {
-            const price = Number(details[dk] || 0);
-            const qty = Number(details[dk.replace('price_', 'qty_')] || 0) || 1;
-            sum += price * qty;
-        }
-    }
-    return Math.round(sum);
-}
-
 // Net order total: line prices minus the discount (never below 0). extrasTotal is what the
 // workshop floor appended after reception (selected_services[1..]); it was added to
 // total_price on its own, so it sits outside the discount.
@@ -313,40 +132,6 @@ function sumExtraEntries(selected: unknown): number {
 const normalizePhone = (value: string): string => {
     const iraqi = normalizeIraqiPhone(value);
     return /^07\d{9}(\/\d{1,4})?$/.test(iraqi) ? iraqi : toLatinDigits(value).replace(/[\s-]/g, "");
-};
-
-// Estimated minutes per service that needs work (reception's starting estimate).
-const SERVICE_ESTIMATED_MINUTES: Record<string, number> = {
-    engineOil: 30,
-    oilFilter: 20,
-    airFilter: 20,
-    acFilter: 20,
-    brakeFluid: 25,
-    coolant: 30,
-    battery: 20,
-    engineBelts: 30,
-    brakePads: 30,
-    sparkPlugs: 30,
-    gearboxHydraulic: 45,
-    gearboxFilter: 30,
-    wipers: 15,
-    additives: 10,
-    // Sector Branch new service keys mapping
-    engineFlash: 20,
-    engineCeramic: 15,
-    linerCleaner: 15,
-    oilLeakPreventer: 15,
-    smokePreventer: 15,
-    gearboxFlash: 25,
-    gearboxOil: 35,
-    gearboxCeramic: 15,
-    gearboxAntiSlip: 15,
-    acCleaner: 20,
-    injectorCleaner: 20,
-    fuelSystemCleaner: 20,
-    octaneBooster: 10,
-    batteryFilter: 15,
-    windshieldFluid: 10,
 };
 
 // Module-level so an edit can compare against the estimate the loaded order implies.
@@ -609,6 +394,8 @@ export default function SectorReception({
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [createdWorkOrderId, setCreatedWorkOrderId] = useState<string | null>(null);
+    // «تسليم للورشة» opens the supervisor window right after saving (a supervisor's own order is received at once).
+    const [handoverTarget, setHandoverTarget] = useState<{ id: string; branchId: string | null } | null>(null);
     // Leaving with typed data asks first; each step opens at the top of the page.
     const formDirty = !createdWorkOrderId && (!!editReportId || step > 1 || !!(name.trim() || phone.trim() || make.trim() || plateNumber.trim()));
     const mayLeave = useUnsavedGuard(formDirty);
@@ -911,79 +698,12 @@ export default function SectorReception({
         setServices(prev => ({ ...prev, [key]: { ...prev[key], status } }));
     };
 
-    // Update a service's detail field
+    // Update a service's detail field (the line price follows; see applyServiceDetail)
     const setServiceDetail = (key: string, field: string, value: string) => {
-        setServices(prev => {
-            const newDet = { ...prev[key].details, [field]: value };
-            let newPrice = prev[key].price;
-
-            // Find listId
-            let listId: string | undefined = undefined;
-            const mainSvc = MAIN_SERVICES.find(s => s.key === key);
-            const mainField = mainSvc?.detailFields.find(f => f.key === field);
-            if (mainField?.listId) {
-                listId = mainField.listId;
-            } else {
-                for (const sec of SECTOR_BRANCH_SERVICES) {
-                    const item = sec.items.find(it => it.key === key);
-                    const fld = item?.detailFields?.find(f => f.key === field);
-                    if (fld?.listId) {
-                        listId = fld.listId;
-                        break;
-                    }
-                }
-            }
-
-            // Override listId to unify suggestions
-            if (true) {
-                if (listId && listId !== "technicianNames" && listId !== "supervisorNames" && listId !== "receptionistNames" && listId !== "bayNumbers") {
-                    listId = "materials";
-                } else if (field.startsWith('prod_')) {
-                    listId = "materials";
-                }
-            }
-
-            // Look up price in suggestions
-            if (listId && suggestionLists[listId]) {
-                const matchedItem = suggestionLists[listId].find(item => {
-                    const itemName = typeof item === 'object' && item !== null ? item.name : String(item);
-                    return itemName.trim().toLowerCase() === value.trim().toLowerCase();
-                });
-                
-                if (matchedItem && typeof matchedItem === 'object' && matchedItem !== null && matchedItem.price) {
-                    const itemPrice = String(matchedItem.price);
-                    
-                    if (itemPrice) {
-                        newDet.unitPrice = itemPrice;
-                    } else if (field.startsWith('prod_')) {
-                        const priceKey = field.replace('prod_', 'price_');
-                        newDet[priceKey] = itemPrice;
-                    } else {
-                        newPrice = itemPrice;
-                    }
-                }
-            }
-
-            // Recalculate totals for services with subtotal calculations
-            if (key === 'additives' || key === 'cleaners' || key === 'wipers' || key === 'tires') {
-                const sum = sumMultiProduct(newDet);
-                newPrice = sum > 0 ? String(sum) : '';
-            } else {
-                const q = parseFloat(newDet.qty || newDet.liters);
-                const up = parseFloat(newDet.unitPrice);
-                if (!isNaN(q) && !isNaN(up) && q > 0 && up > 0) {
-                    newPrice = Math.round(q * up).toString();
-                } else if (!isNaN(up) && up > 0) {
-                    newPrice = up.toString();
-                }
-            }
-
-
-            return {
-                ...prev,
-                [key]: unlinkIfRenamed({ ...prev[key], details: newDet, price: newPrice }, field)
-            };
-        });
+        setServices(prev => ({
+            ...prev,
+            [key]: applyServiceDetail(prev[key], field, value, key === 'additives' || key === 'cleaners' || key === 'wipers' || key === 'tires'),
+        }));
     };
 
     const handleServiceDetailBlur = (key: string, field: string, value: string) => {
@@ -1068,11 +788,13 @@ export default function SectorReception({
         setStep(3); 
     };
 
+    // «حفظ فقط» and «حفظ وطباعة / مسودة» keep the order «مفتوح» (reception may still edit it).
     const handleSaveDraft = async () => saveWorkOrder('تم الاستلام', null, false);
     const handleSaveOnly = async () => saveWorkOrder('تم الاستلام', null, true);
     // Hand the car over to the workshop floor as "received" — the timer does NOT start here.
     // The supervisor starts the service (and sets its estimated time) from ساحة الورشة.
-    const handleStartWorkOrder = async () => saveWorkOrder('تم الاستلام', null, false);
+    // «تسليم للورشة»: save, then hand it over (opened → awaiting_supervisor) in the same go.
+    const handleStartWorkOrder = async () => saveWorkOrder('تم الاستلام', null, false, true);
 
     /**
      * The client row for this card, creating one only when the number is genuinely new.
@@ -1130,17 +852,30 @@ export default function SectorReception({
         return billedLines(ex.services, ex.customServices) !== billedLines(services, customServices) ? CLOSED_LINES_MSG : null;
     };
 
-    const saveWorkOrder = async (status: 'تم الاستلام' | 'قيد العمل', startTime: string | null, skipStep3 = false) => {
+    // After saving with «تسليم للورشة»: a supervisor receives the order himself; anyone else picks
+    // the supervisor. Only an order still «مفتوح» is handed over.
+    const handOverAfterSave = async (reportId: string, orderBranchId: string | null, roleNow: string | null) => {
+        const { data: row } = await supabase.from('inspection_reports').select('workflow_stage').eq('id', reportId).maybeSingle();
+        if (row?.workflow_stage !== 'opened') return;
+        if (roleNow === 'Supervisor') {
+            const { error: tErr } = await transitionOrder(reportId, 'preparing');
+            if (tErr) showError("تم الحفظ", `لكن تعذّر استلامه: ${tErr}`);
+            return;
+        }
+        setHandoverTarget({ id: reportId, branchId: orderBranchId });
+    };
+
+    const saveWorkOrder = async (status: 'تم الاستلام' | 'قيد العمل', startTime: string | null, skipStep3 = false, handover = false) => {
         setLoading(true); setError(null);
         try {
             // Engine size is mandatory. Step 1 already asks for it; this covers any other way in.
             if (!engineSize.trim()) throw new Error('حجم المحرك مطلوب. ارجع إلى بيانات السيارة وأدخله.');
             const discountIssue = discountProblem(parseFloat(discount) || 0, grossOfLines(services, customServices), discountCap);
             if (discountIssue) throw new Error(discountIssue);
-            let branchId = null, employeeId = null;
+            let branchId = null, employeeId = null, employeeRoleNow: string | null = null;
             if (user?.id) {
-                const { data: emp } = await supabase.from('employees').select('id, branch_id').eq('auth_id', user.id).maybeSingle();
-                if (emp) { employeeId = emp.id; branchId = emp.branch_id; }
+                const { data: emp } = await supabase.from('employees').select('id, branch_id, role').eq('auth_id', user.id).maybeSingle();
+                if (emp) { employeeId = emp.id; branchId = emp.branch_id; employeeRoleNow = emp.role; }
             }
 
             // A closed invoice is checked BEFORE anything is written, so a refused edit leaves the
@@ -1368,6 +1103,7 @@ export default function SectorReception({
                     return;
                 }
 
+                if (handover) await handOverAfterSave(editReportId, finalBranchId, employeeRoleNow);
                 const { data: rd } = await supabase.from('inspection_reports').select('report_number').eq('id', editReportId).single();
                 setCreatedWorkOrderId(editReportId);
                 if (rd) setReportNumber(rd.report_number);
@@ -1383,6 +1119,9 @@ export default function SectorReception({
                     order_type: isSale ? 'sale' : 'maintenance',
                     contract_id: contractId || null,
                     status, total_price: parseFloat(totalPrice || "0"),
+                    // Stage «مفتوح»: still reception's to edit, until it is handed to a supervisor.
+                    // opened_by is stamped by the database (wo_stage_sync).
+                    workflow_stage: 'opened',
                     notes, bay_number: bayNumber, start_time: startTime,
                     selected_services: [paperPayload],
                     estimated_duration: calculatedDuration,
@@ -1391,6 +1130,14 @@ export default function SectorReception({
 
             if (re) throw re;
             if (rd) syncOrderToGoogleSheets(rd.id); // fire-and-forget Google Sheets sync
+
+            // A supervisor who opens the order receives it himself (opened → preparing, he is its supervisor).
+            if (rd && employeeRoleNow === 'Supervisor') {
+                const { error: tErr } = await transitionOrder(rd.id, 'preparing');
+                if (tErr) showError("تم إنشاء الأمر", `لكن تعذّر استلامه: ${tErr}`);
+            } else if (rd && handover) {
+                setHandoverTarget({ id: rd.id, branchId: finalBranchId });
+            }
 
             if (skipStep3) {
                 showSuccess("تم الحفظ", "تم إنشاء أمر العمل بنجاح.");
@@ -1422,7 +1169,7 @@ export default function SectorReception({
         setSelectedBranchId(newBranchId || "");
         setReceptionistName(employees.find(e => e.id === employeeId)?.name || ""); setSelectedTechnicianId(""); setAssignedTechnician("");
         setTotalPrice(""); setDiscount(""); setAmountReceived(""); setClosedInvoice(false);
-        setCreatedWorkOrderId(null); setReportNumber(null); setSelectedClientId(null); setEditReportId(null);
+        setCreatedWorkOrderId(null); setHandoverTarget(null); setReportNumber(null); setSelectedClientId(null); setEditReportId(null);
         setEditVehicleId(null); setExtrasTotal(0); setLoadedEstimate(null);
         setStep(1);
         // Clear the edit param but stay in the contract, like SaleForm's "new sale".
@@ -1800,94 +1547,11 @@ export default function SectorReception({
                                                             {/* Expandable detail fields when يحتاج تغيير is selected */}
                                                             {entry.status === "يحتاج تغيير" && (svc.detailFields.length > 0 || svc.key === 'tires') && (
                                                                 <div className="flex flex-wrap gap-2 px-4 pb-3 pr-10 border-t border-border/50 pt-3">
-                                                                    {(svc.key === 'tires' || svc.key === 'wipers') ? (
-                                                                        <div className="flex flex-col gap-2 w-full">
-                                                                            {(Object.keys(entry.details).filter(k => k.startsWith('prod_')).length === 0 ? ['prod_1'] : Object.keys(entry.details).filter(k => k.startsWith('prod_'))).map((k, i) => {
-                                                                                const suf = k.replace('prod_', '');
-                                                                                const priceKey = `price_${suf}`, qtyKey = `qty_${suf}`, noteKey = `notes_${suf}`;
-                                                                                return (
-                                                                                    <div key={k} className="flex flex-wrap items-center gap-2">
-                                                                                        <input type="text" placeholder={`${svc.key === 'tires' ? 'اسم الإطار' : 'اسم المادة'} ${i + 1}`} className="input-field text-xs py-1.5 flex-1 min-w-[120px]" value={entry.details[k] || ""} onChange={e => setServiceDetail(svc.key, k, e.target.value)} />
-                                                                                        <input type="text" inputMode="numeric" placeholder="العدد" dir="ltr" className="input-field text-xs py-1.5 flex-1 min-w-[80px] text-center" value={entry.details[qtyKey] || ""} onChange={e => setServiceDetail(svc.key, qtyKey, decimalsOnly(e.target.value))} />
-                                                                                        <input type="text" inputMode="numeric" placeholder="سعر الوحدة" dir="ltr" className="input-field text-xs py-1.5 flex-1 min-w-[120px] text-left" value={withCommas(entry.details[priceKey] || "")} onChange={e => setServiceDetail(svc.key, priceKey, digitsOnly(e.target.value))} />
-                                                                                        <input type="text" placeholder="ملاحظة" className="input-field text-xs py-1.5 flex-1 min-w-[120px]" value={entry.details[noteKey] || ""} onChange={e => setServiceDetail(svc.key, noteKey, e.target.value)} />
-                                                                                        {i > 0 && (
-                                                                                            <button type="button" onClick={() => { const nd = { ...entry.details }; delete nd[k]; delete nd[priceKey]; delete nd[qtyKey]; delete nd[noteKey]; const sum = sumMultiProduct(nd); setServices(prev => ({ ...prev, [svc.key]: { ...prev[svc.key], details: nd, price: sum > 0 ? String(sum) : "" } })); }} className="text-rose-500 hover:bg-rose-500/10 p-1.5 rounded-lg">✕</button>
-                                                                                        )}
-                                                                                    </div>
-                                                                                );
-                                                                            })}
-                                                                            <button type="button" onClick={() => setServiceDetail(svc.key, `prod_${Date.now()}`, '')} className="text-xs text-rose-500 font-bold border border-rose-500/30 rounded-lg py-1.5 hover:bg-rose-500/10 transition-colors w-max px-3">+ إضافة أخرى</button>
-                                                                        </div>
-                                                                    ) : withPackField([...svc.detailFields, ...priceFields(svc)], entry).map(df0 => {
-                                                                        if ('forField' in df0) {
-                                                                            const f = df0.forField, l = entry.stock?.[f], it = l ? branchStock.byId.get(l.inventory_id) : undefined;
-                                                                            return <PackSelect key={df0.key} className="flex-1 min-w-[120px]" item={it} value={l?.packageUnit || ""}
-                                                                                onChange={u => { if (it) setServices(prev => ({ ...prev, [svc.key]: linkStock(prev[svc.key], f, it, u) })); }} />;
-                                                                        }
-                                                                        const df = df0;
-                                                                        const resolvedListId = df.listId && df.listId !== 'technicianNames' && df.listId !== 'supervisorNames' && df.listId !== 'receptionistNames' && df.listId !== 'bayNumbers' ? "materials" : df.listId;
-                                                                        const fieldKey = svc.key + "_" + df.key;
-                                                                        const isMat = df.key === "brand" || df.key === "type";
-                                                                        // A material is suggested from the branch stock only (no typed-in list).
-                                                                        const suggestions = !isMat && (focusedListId === resolvedListId && focusedFieldKey === fieldKey) ? getFilteredSuggestions() : [];
-                                                                        const hits = isMat && focusedFieldKey === fieldKey ? stockHits(branchStock.items, entry.details[df.key] || "") : [];
-                                                                        return (
-                                                                            <div key={df.key} className="relative flex-1 min-w-[120px]">
-                                                                                <input
-                                                                                    type={df.key === 'unitPrice' || df.key === 'qty' || df.key === 'liters' ? "number" : "text"}
-                                                                                    placeholder={df.label}
-                                                                                readOnly={df.key === "unitPrice" && hasStockLink(entry)}
-                                                                                    className="input-field text-xs py-1.5 w-full"
-                                                                                    value={entry.details[df.key] || ""}
-                                                                                    onChange={e => {
-                                                                                        setServiceDetail(svc.key, df.key, e.target.value);
-                                                                                        if (resolvedListId) setFocusedInputValue(e.target.value);
-                                                                                    }}
-                                                                                    onFocus={() => {
-                                                                                        if (resolvedListId) {
-                                                                                            setFocusedListId(resolvedListId);
-                                                                                            setFocusedFieldKey(fieldKey);
-                                                                                            setFocusedInputValue(entry.details[df.key] || "");
-                                                                                        }
-                                                                                    }}
-                                                                                    onBlur={e => {
-                                                                                        handleServiceDetailBlur(svc.key, df.key, e.target.value);
-                                                                                        setTimeout(() => {
-                                                                                            setFocusedListId(null);
-                                                                                            setFocusedFieldKey(null);
-                                                                                        }, 250);
-                                                                                    }}
-                                                                                />
-                                                                                {isMat && <OutOfStockTag entry={entry} field={df.key} />}
-                                                                                {focusedFieldKey === fieldKey && (suggestions.length > 0 || hits.length > 0) && (
-                                                                                    <div className="suggestion-dropdown scrollbar-thin">
-                                                                                        <StockHitList hits={hits} onPick={it => setServices(prev => ({ ...prev, [svc.key]: linkStock(prev[svc.key], df.key, it) }))} />
-                                                                                        {suggestions.map((item, sidx) => (
-                                                                                            <button
-                                                                                                key={sidx}
-                                                                                                type="button"
-                                                                                                onMouseDown={() => {
-                                                                                                    setServiceDetail(svc.key, df.key, item.name);
-                                                                                                }}
-                                                                                                className="suggestion-item"
-                                                                                            >
-                                                                                                <span className="font-bold truncate text-right flex-1">{item.name}</span>
-                                                                                                <div className="flex items-center gap-1.5 shrink-0" dir="ltr">
-                                                                                                    {item.price && (
-                                                                                                        <span className="suggestion-price">{Number(item.price).toLocaleString()} د.ع</span>
-                                                                                                    )}
-                                                                                                    {item.serial && (
-                                                                                                        <span className="suggestion-serial">{item.serial}</span>
-                                                                                                    )}
-                                                                                                </div>
-                                                                                            </button>
-                                                                                        ))}
-                                                                                    </div>
-                                                                                )}
-                                                                            </div>
-                                                                        );
-                                                                    })}
+                                                                    <ServiceDetailEditor svc={svc} entry={entry} branchStock={branchStock}
+                                                                        multi={svc.key === 'tires' || svc.key === 'wipers' ? "plain" : null}
+                                                                        rowLabel={svc.key === 'tires' ? 'اسم الإطار' : 'اسم المادة'}
+                                                                        onDetail={(field, value) => setServiceDetail(svc.key, field, value)}
+                                                                        onEntry={update => setServices(prev => ({ ...prev, [svc.key]: update(prev[svc.key] || { status: "", details: {}, price: "" }) }))} />
                                                                 </div>
                                                             )}
                                                         </div>
@@ -2388,6 +2052,10 @@ export default function SectorReception({
             )}
 
             {/* ===== SUCCESS SCREEN ===== */}
+            {handoverTarget && (
+                <HandoverDialog open reportId={handoverTarget.id} branchId={handoverTarget.branchId}
+                    onClose={() => setHandoverTarget(null)} />
+            )}
             {step === 3 && createdWorkOrderId && (
                 <div className="glass-card p-10 rounded-3xl border border-emerald-500/30 text-center animate-scale-in">
                     <div className="w-24 h-24 bg-emerald-500/10 rounded-full mx-auto flex items-center justify-center mb-6">
