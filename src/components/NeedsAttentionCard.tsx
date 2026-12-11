@@ -25,7 +25,7 @@ export default function NeedsAttentionCard() {
         type Row = { id: string; status: string | null; workflow_stage: string | null; is_delayed: boolean | null };
         let q = supabase.from("inspection_reports")
             .select("id, status, workflow_stage, is_delayed")
-            .neq("status", "تم الانتهاء").neq("status", "ملغى").neq("status", "ملغي")
+            .neq("status", "تم الانتهاء").neq("status", "ملغى")
             .limit(2000);
         if (employeeBranchId) q = q.eq("branch_id", employeeBranchId);
         q.then(({ data, error }: { data: Row[] | null; error: unknown }) => {
