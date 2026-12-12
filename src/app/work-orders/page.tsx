@@ -4,7 +4,7 @@ import { useBranchFilter } from "@/lib/useBranchFilter";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
-import { Wrench, ShieldAlert, Shield, ArrowLeft, Car, Activity, Loader2, Gauge, Search } from "lucide-react";
+import { Wrench, ShieldAlert, Shield, ArrowLeft, Car, Activity, Loader2, Gauge, Search, MonitorPlay } from "lucide-react";
 import Link from "next/link";
 
 type WorkOrderList = {
@@ -172,6 +172,9 @@ export default function WorkOrdersListPage() {
                                 </select>
                             </div>
                         )}
+                        <Link href="/work-orders/floor" className="flex items-center gap-2 whitespace-nowrap px-4 py-2 rounded-xl bg-card border border-border hover:border-blue-500/50 text-sm font-bold text-foreground transition-colors" title="عرض الورشة على شاشة كاملة (تلفزيون)">
+                            <MonitorPlay size={18} className="text-blue-400" /> شاشة الورشة
+                        </Link>
                         <Link href="/reception?new=1" className="btn-primary flex items-center gap-2 whitespace-nowrap px-6 py-2">
                             <span>+</span> أمر عمل جديد
                         </Link>
