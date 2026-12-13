@@ -7,14 +7,19 @@
 // is live, not decorative. When nothing is pending the card is not shown at all.
 // Owner / Admin follow the branch picked in the sidebar (all branches when none),
 // as on /work-orders; everyone else stays on their own branch.
+// «التبليغات» (20261242) come first, urgent ones in red on top, with «اطّلعت» and the progress of a
+// sales goal; the card stays while any announcement is active. Owner / Admin get «تبليغ جديد» here
+// (a slim strip with just the button when nothing else is pending).
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, ArrowLeft, ArrowLeftRight, Package, Receipt, TriangleAlert, Wrench } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowLeftRight, Megaphone, Package, Receipt, TriangleAlert, Wrench } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { enNum } from "@/lib/attendance";
 import { useBranchFilter } from "@/lib/useBranchFilter";
 import { auditHref, awaitingAccounting, canOpenAudit } from "@/lib/awaitingAccounting";
+import AnnouncementList, { useMyAnnouncements } from "@/components/announcements/AnnouncementList";
+import AnnouncementDialog from "@/components/announcements/AnnouncementDialog";
 
 type Item = { icon: React.ReactNode; title: string; count: number; href: string; tone: string; countInTitle?: boolean };
 
@@ -33,6 +38,8 @@ export default function NeedsAttentionCard() {
     const branchId = isBranchAdmin ? (selectedBranchId || null) : employeeBranchId;
     // Bumped by realtime changes to inspection_reports: the counts reload without a refresh.
     const [tick, setTick] = useState(0);
+    const anns = useMyAnnouncements(!!employeeRole, tick);
+    const [creating, setCreating] = useState(false);
     useEffect(() => {
         if (!employeeRole) return;
         let t: ReturnType<typeof setTimeout> | null = null;
@@ -119,22 +126,45 @@ export default function NeedsAttentionCard() {
     if (!employeeRole) return null;
     if (!items) return null;
 
-    // Nothing pending: no card and no empty space.
-    if (items.length === 0) return null;
+    const newButton = isBranchAdmin && (
+        <button type="button" onClick={() => setCreating(true)}
+            className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1.5 shrink-0">
+            <Megaphone size={14} /> تبليغ جديد</button>
+    );
+    const dialog = isBranchAdmin && <AnnouncementDialog open={creating} onClose={() => setCreating(false)} onSaved={anns.reload} />;
+
+    // Nothing pending and no announcement: no card. Owner / Admin keep a slim strip with the button.
+    if (items.length === 0 && anns.list.length === 0) {
+        if (!isBranchAdmin) return null;
+        return <>
+            <div className="glass-card rounded-2xl border border-border px-4 py-3 flex items-center justify-between gap-3" dir="rtl">
+                <span className="text-sm text-muted-foreground flex items-center gap-2"><AlertCircle size={16} className="text-emerald-500" />ماكو شي يحتاج انتباهك</span>
+                {newButton}
+            </div>
+            {dialog}
+        </>;
+    }
 
     const total = items.reduce((s, i) => s + i.count, 0);
+    const unread = anns.list.filter(a => !a.read_at).length;
     return (
-        <div className="glass-card rounded-2xl border border-border p-5" dir="rtl">
-            <div className="flex items-center justify-between mb-4">
+        <div className="glass-card rounded-2xl border border-border p-5 space-y-4" dir="rtl">
+            <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="font-bold text-lg flex items-center gap-2">
-                    <AlertCircle size={20} className="text-amber-400" />
+                    <AlertCircle size={20} className={anns.list.some(a => a.kind === "urgent" && !a.read_at) ? "text-rose-500" : "text-amber-400"} />
                     يحتاج انتباهك الآن
                 </h2>
-                <span className="text-xs text-muted-foreground tabular-nums">
-                    <bdi dir="ltr">{enNum(total)}</bdi> {total === 1 ? "إجراء" : "إجراءات"}
-                </span>
+                <div className="flex items-center gap-3">
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                        {total > 0 && <><bdi dir="ltr">{enNum(total)}</bdi> {total === 1 ? "إجراء" : "إجراءات"}</>}
+                        {total > 0 && unread > 0 && " · "}
+                        {unread > 0 && <><bdi dir="ltr">{enNum(unread)}</bdi> تبليغ ما مقروء</>}
+                    </span>
+                    {newButton}
+                </div>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <AnnouncementList list={anns.list} onChanged={anns.reload} />
+            {items.length > 0 && <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {items.map((it, i) => (
                     <Link key={i} href={it.href} className={`flex items-center gap-3 p-3 rounded-xl border transition-colors ${it.tone}`}>
                         <span className="shrink-0">{it.icon}</span>
@@ -143,7 +173,8 @@ export default function NeedsAttentionCard() {
                         <ArrowLeft size={16} className="opacity-60 shrink-0" />
                     </Link>
                 ))}
-            </div>
+            </div>}
+            {dialog}
         </div>
     );
 }

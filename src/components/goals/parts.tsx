@@ -4,8 +4,8 @@
 // Numbers use 0-9 (enNum). A bonus the owner did not show is «؟»: its number never
 // reaches the browser (my_goals / my_account_summary leave it out).
 import { BadgePercent, CheckCircle2 } from "lucide-react";
-import { enNum } from "@/lib/attendance";
-import { dmy, pctText, serviceName, type MyGoal } from "@/lib/goals";
+import { baghdadDay, enNum } from "@/lib/attendance";
+import { dec1, dm, dmy, pctText, serviceName, toneOf, type DailyTask, type MyGoal, type QuarterMark } from "@/lib/goals";
 
 export const bonusText = (bonus: number | null | undefined, hidden: boolean) => (hidden || bonus == null ? "؟" : `${enNum(bonus)} د.ع`);
 
@@ -81,3 +81,62 @@ export function GoalLine({ x }: { x: MyGoal }) {
 /** The 3 nearest to done: highest progress among those not reached yet. */
 export const nearestGoals = (goals: MyGoal[], n = 3) =>
     goals.filter(g => !g.reached).sort((a, b) => Number(b.pct) - Number(a.pct)).slice(0, n);
+
+const TONE_TEXT = { red: "text-rose-500", amber: "text-amber-500", green: "text-emerald-500" } as const;
+
+/** «مهامي»: one service's day. A ring of done today / required today (the smart figure, which makes
+ *  up for short days), red under 50%, amber, green at 100%; under it «تراكمي الشهر X / Y». */
+export function DailyRing({ t }: { t: DailyTask }) {
+    const pct = Number(t.pct) || 0, tone = toneOf(pct);
+    const monthPct = t.target_month ? Math.min(100, (Number(t.done_month) / Number(t.target_month)) * 100) : 0;
+    return (
+        <div className={`glass-card p-4 rounded-2xl border flex flex-col items-center gap-3 ${tone === "green" ? "border-emerald-500/40" : "border-border"}`}>
+            <p className="font-bold text-foreground text-center text-sm leading-tight min-h-[2.25rem] flex items-center">{serviceName(t.service_key, t.title)}</p>
+            <ProgressRing value={pct} size={112} stroke={10} tone={TONE_TEXT[tone]}>
+                <span className="text-2xl font-bold text-foreground tabular-nums"><bdi dir="ltr">{enNum(t.done_today)}/{enNum(t.smart_target)}</bdi></span>
+                <span className="text-[11px] text-muted-foreground">اليوم</span>
+            </ProgressRing>
+            {Number(t.smart_target) !== Math.ceil(Number(t.daily_target)) && (
+                <p className="text-[11px] text-muted-foreground text-center">المعدل <bdi dir="ltr">{dec1(t.daily_target)}</bdi> باليوم{Number(t.smart_target) > Number(t.daily_target) ? "، زاد حتى تعوّض" : ""}</p>
+            )}
+            <div className="w-full space-y-1">
+                <div className="flex justify-between text-[11px] text-muted-foreground"><span>تراكمي الشهر</span><bdi dir="ltr" className="tabular-nums">{enNum(t.done_month)} / {enNum(t.target_month)}</bdi></div>
+                <div className="h-1.5 rounded-full bg-muted overflow-hidden" dir="ltr"><div className={`h-full rounded-full ${monthPct >= 100 ? "bg-emerald-500" : "bg-cyan-500"}`} style={{ width: `${monthPct}%` }} /></div>
+            </div>
+        </div>
+    );
+}
+
+/** «أهدافي»: the month on one bar. The light layer is where you should be by today (expected),
+ *  the strong one where you are (actual), with the 25/50/75/100 marks and the day each is due. */
+export function TwoLineProgress({ target, expected, actual, marks, big }: { target: number; expected: number; actual: number; marks?: QuarterMark[]; big?: boolean }) {
+    const t = Math.max(1, Number(target) || 0);
+    const e = Math.min(100, (Number(expected) / t) * 100), a = Math.min(100, (Number(actual) / t) * 100);
+    const ahead = Number(actual) >= Number(expected);
+    const today = baghdadDay();
+    return (
+        <div className="space-y-1" dir="ltr">
+            <div className={`relative ${big ? "h-5" : "h-3.5"} rounded-full bg-muted overflow-hidden`}>
+                <div className={`absolute inset-y-0 left-0 rounded-full ${ahead ? "bg-emerald-500/25" : "bg-rose-500/25"}`} style={{ width: `${e}%` }} title="المفروض لحد اليوم" />
+                <div className={`absolute left-0 rounded-full ${big ? "inset-y-1" : "inset-y-[3px]"} ${a >= 100 ? "bg-emerald-500" : ahead ? "bg-emerald-600" : "bg-rose-500"}`} style={{ width: `${a}%` }} title="الحقيقي" />
+                {(marks || []).filter(m => m.pct < 100).map(m => <div key={m.pct} className="absolute inset-y-0 w-px bg-foreground/40" style={{ left: `${m.pct}%` }} />)}
+            </div>
+            {marks && marks.length > 0 && <div className="relative h-8 text-[10px] text-muted-foreground tabular-nums">
+                {marks.map(m => {
+                    const passed = m.date < today, hit = Number(actual) >= Number(m.value);
+                    return <div key={m.pct} className={`absolute top-0 flex flex-col ${m.pct === 100 ? "items-end" : "items-center -translate-x-1/2"}`} style={m.pct === 100 ? { right: 0 } : { left: `${m.pct}%` }}>
+                        <span className={`font-bold ${hit ? "text-emerald-500" : passed ? "text-rose-500" : ""}`}>{m.pct}%</span>
+                        <span>{dm(m.date)}</span>
+                    </div>;
+                })}
+            </div>}
+        </div>
+    );
+}
+
+/** «متقدّم بـ X» / «متأخر بـ X» / «على المطلوب بالضبط». */
+export function aheadText(actual: number, expected: number) {
+    const d = Math.round((Number(actual) - Number(expected)) * 10) / 10;
+    if (d === 0) return { text: "أنت على المطلوب بالضبط", tone: "text-emerald-500" };
+    return d > 0 ? { text: `أنت متقدّم عن المطلوب بـ ${dec1(d)}`, tone: "text-emerald-500" } : { text: `أنت متأخر عن المطلوب بـ ${dec1(-d)}`, tone: "text-rose-500" };
+}

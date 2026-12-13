@@ -7,9 +7,26 @@ export type MyGoal = {
     target: number; achieved: number; pct: number; reached: boolean;
     /** Only when the owner chose to show it; otherwise null and hidden = true. */
     bonus: number | null; hidden: boolean;
+    /** 20261242: the daily figure, where the employee should be by today, and the quarter marks. */
+    daily_target?: number | null; expected?: number; actual?: number; quarter_marks?: QuarterMark[];
 };
+/** 25/50/75/100% of the month's target and the day each is due (end of the 7th, 15th, 23rd, last day). */
+export type QuarterMark = { pct: number; date: string; value: number };
+export type MonthTotal = { target: number; expected: number; actual: number; quarter_marks: QuarterMark[] };
 /** discount_from: the first Baghdad day (YYYY-MM-DD) whose orders count in the discount share. */
-export type MyGoals = { month: string; discount_pct: number; discount_limit: number; discount_from?: string | null; bonus_cancelled: boolean; goals: MyGoal[] };
+export type MyGoals = {
+    month: string; discount_pct: number; discount_limit: number; discount_from?: string | null; bonus_cancelled: boolean; goals: MyGoal[];
+    /** 20261242 */
+    total?: MonthTotal; workdays?: number; workdays_elapsed?: number;
+};
+
+/** «مهامي»: one service's day (my_daily_tasks). smart_target makes up for short days. */
+export type DailyTask = {
+    id: string; service_key: string; title: string;
+    daily_target: number; smart_target: number; done_today: number;
+    done_month: number; target_month: number; pct: number;
+};
+export type MyDaily = { day: string; month: string; friday: boolean; workdays_left: number; tasks: DailyTask[] };
 
 export type AccountSummary = {
     month: string; orders: number; services: number; sales: number;
@@ -25,12 +42,16 @@ export type AdminGoal = {
     bonus_amount: number | null; bonus_visible: boolean; bonus_earned: number;
     /** 20261238: the colleagues' average with no growth (growth_pct 0), and the share of the month for a mid-month joiner. */
     new_staff?: boolean; month_share?: number | null;
+    /** 20261242 */
+    daily_target?: number | null; expected?: number; actual?: number;
 };
 export type OverviewRow = {
     employee_id: string; name: string; role: string; branch_id: string | null; branch: string | null;
     month: string; orders: number; discount: number; grand_total: number; net_total: number;
     discount_pct: number; discount_limit: number; discount_from?: string | null; bonus_cancelled: boolean;
     goals: AdminGoal[]; bonus_due: number;
+    /** 20261242 */
+    total?: MonthTotal; workdays?: number; workdays_elapsed?: number;
 };
 
 /** The Arabic name of a service, as reception shows it. */
@@ -57,3 +78,10 @@ export const pctText = (n: number) => `${(Math.round(Number(n || 0) * 10) / 10).
 export const dmy = (d: string) => { const [y, m, day] = d.slice(0, 10).split("-").map(Number); return `${day}/${m}/${y}`; };
 /** The discount start, when it falls inside the given month («2026-12-01»). */
 export const fromInMonth = (from: string | null | undefined, month: string) => (from && from.slice(0, 7) === month.slice(0, 7) ? from : null);
+
+/** One decimal at most, 0-9 digits: 2.6, 3, 0.5. */
+export const dec1 = (n: number | null | undefined) => (Math.round(Number(n || 0) * 10) / 10).toLocaleString("en-US", { maximumFractionDigits: 1 });
+/** «13/12» from «2026-12-13». */
+export const dm = (d: string) => { const [, m, day] = d.slice(0, 10).split("-").map(Number); return `${day}/${m}`; };
+/** Red under 50%, amber up to 99%, green at 100%. */
+export const toneOf = (pct: number) => (pct >= 100 ? "green" : pct >= 50 ? "amber" : "red") as "green" | "amber" | "red";

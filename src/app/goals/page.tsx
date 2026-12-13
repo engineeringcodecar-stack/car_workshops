@@ -1,15 +1,18 @@
 "use client";
 
-// «المهام الشهرية» (Owner and Admin; the per-service goals): pick a month → «توليد المهام» (drafts from the last 3 full months
-// × 1.3) → edit the goal, bonus and «إظهار المكافأة» → «نشر». «المتابعة»: every employee's month,
-// from goals_overview (achieved, discount, bonus due). Everything goes through the goals_* functions.
+// «المهام الشهرية» (Owner and Admin; the per-service goals): pick a month → «توليد المهام» (drafts: last
+// month's daily average × (1 + «نسبة الزيادة») = the daily task, × this month's working days = the
+// month's target) → edit the goal, bonus and «إظهار المكافأة» → «نشر». «المتابعة»: every employee's
+// month from goals_overview: actual against where they should be by today, discount, bonus due.
+// Everything goes through the goals_* functions. Working days: every day but Friday (Baghdad).
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CalendarClock, CheckCircle2, Loader2, Trash2, Undo2, RefreshCw, Save, Send, Sparkles, Target } from "lucide-react";
 import { useAuth } from "@/lib/AuthProvider";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
-import { arNum, attendanceMissing, dbMessage, rpc } from "@/lib/attendance";
+import { enNum, attendanceMissing, dbMessage, rpc } from "@/lib/attendance";
 import { supabase } from "@/lib/supabase";
-import { dmy, monthLabel, pctText, recentMonths, serviceName, thisMonth, type OverviewRow } from "@/lib/goals";
+import { dec1, dmy, monthLabel, pctText, recentMonths, serviceName, thisMonth, type OverviewRow } from "@/lib/goals";
+import { aheadText, TwoLineProgress } from "@/components/goals/parts";
 
 type Edit = { target: string; bonus: string; visible: boolean };
 // «موظف جديد» (goal from colleagues' average) and «جزء من الشهر» (joined inside the month).
@@ -18,7 +21,7 @@ function StaffMarks({ g }: { g: OverviewRow["goals"][number] }) {
     if (!g.new_staff && share >= 1) return null;
     return <span className="inline-flex flex-wrap gap-1 ms-2 align-middle">
         {g.new_staff && <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/10 text-sky-500 border border-sky-500/30" title="المطلوب من معدل زملائه، بدون زيادة">موظف جديد</span>}
-        {share < 1 && <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-violet-500/10 text-violet-500 border border-violet-500/30" title={`المطلوب مصغّر لـ ${arNum(Math.round(share * 100))}٪ من الشهر`}>جزء من الشهر</span>}
+        {share < 1 && <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-violet-500/10 text-violet-500 border border-violet-500/30" title={`المطلوب مصغّر لـ ${enNum(Math.round(share * 100))}% من الشهر`}>جزء من الشهر</span>}
     </span>;
 }
 const ROLE_AR: Record<string, string> = { Receptionist: "استقبال", Supervisor: "مشرف" };
@@ -85,14 +88,14 @@ export default function GoalsAdminPage() {
         return true;
     };
     const generate = async () => {
-        const ok = await showConfirm("توليد المهام", `يحسب مهام ${monthLabel(month)} من معدل آخر 3 أشهر كاملة × 1.3. المسودات تتحدث، والخدمات المحذوفة ما ترجع، والمنشورة ما تتغير.`, "توليد");
+        const ok = await showConfirm("توليد المهام", `يحسب مهام ${monthLabel(month)}: المعدل اليومي بالشهر الماضي × (1 + نسبة الزيادة) = المهمة اليومية، × أيام العمل بالشهر = الهدف الشهري. المسودات تتحدث، والخدمات المحذوفة ما ترجع، والمنشورة ما تتغير.`, "توليد");
         if (!ok) return;
         if (!(await saveAll())) return;
         setBusy("generate");
         const { data, error } = await rpc("goals_generate", { p_month: month });
         setBusy("");
         if (error) { showError("ما تولدت المهام", dbMessage(error)); return; }
-        showSuccess("تولدت المهام", `جديدة ${arNum(data?.created || 0)}، محدّثة ${arNum(data?.updated || 0)}، منشورة بقت ${arNum(data?.published_kept || 0)}، محذوفة ${arNum(data?.removed_drafts || 0)}${data?.new_staff ? `، موظفين جدد ${arNum(data.new_staff)}` : ""}`);
+        showSuccess("تولدت المهام", `${data?.workdays ? `أيام العمل ${enNum(data.workdays)}، الزيادة ${enNum(data.growth_pct ?? 0)}%. ` : ""}جديدة ${enNum(data?.created || 0)}، محدّثة ${enNum(data?.updated || 0)}، منشورة بقت ${enNum(data?.published_kept || 0)}، محذوفة ${enNum(data?.removed_drafts || 0)}${data?.new_staff ? `، موظفين جدد ${enNum(data.new_staff)}` : ""}`);
         load();
     };
     // Delete from the draft: the line (or the service for everyone) goes, and «توليد المهام» leaves it out.
@@ -108,7 +111,7 @@ export default function GoalsAdminPage() {
         dropLocal(new Set([g.id])); setExcluded(n => n + 1);
     };
     const deleteService = async (key: string, title: string, ids: string[]) => {
-        const ok = await showConfirm("حذف المهمة كلها", `حذف «${serviceName(key, title)}» من مسودة ${arNum(ids.length)} موظفين؟`, "حذف");
+        const ok = await showConfirm("حذف المهمة كلها", `حذف «${serviceName(key, title)}» من مسودة ${enNum(ids.length)} موظفين؟`, "حذف");
         if (!ok) return;
         const { error } = await rpc("goals_delete_service_drafts", { p_month: month, p_service_key: key });
         if (error) { showError("ما انحذفت", dbMessage(error)); return; }
@@ -121,18 +124,18 @@ export default function GoalsAdminPage() {
         const { data, error } = await rpc("goals_restore_excluded", { p_month: month });
         if (error) { showError("ما رجعت", dbMessage(error)); return; }
         setExcluded(0);
-        showSuccess("رجعت", `${arNum(Number(data) || 0)} محذوف. اضغط «توليد المهام» حتى تنضاف للمسودة.`);
+        showSuccess("رجعت", `${enNum(Number(data) || 0)} محذوف. اضغط «توليد المهام» حتى تنضاف للمسودة.`);
     };
     const save = async () => { if (await saveAll()) { showSuccess("انحفظ", "انحفظت التعديلات."); load(); } };
     const publish = async () => {
-        const ok = await showConfirm("نشر المهام", `ينشر ${arNum(drafts)} مهمة لـ ${monthLabel(month)}، ويشوفها الموظفين بـ«مهامي» و«أهدافي».`, "نشر");
+        const ok = await showConfirm("نشر المهام", `ينشر ${enNum(drafts)} مهمة لـ ${monthLabel(month)}، ويشوفها الموظفين بـ«مهامي» و«أهدافي».`, "نشر");
         if (!ok) return;
         if (!(await saveAll())) return;
         setBusy("publish");
         const { data, error } = await rpc("goals_publish", { p_month: month });
         setBusy("");
         if (error) { showError("ما انتشرت", dbMessage(error)); return; }
-        showSuccess("انتشرت", `${arNum(Number(data) || 0)} مهمة.`);
+        showSuccess("انتشرت", `${enNum(Number(data) || 0)} مهمة.`);
         load();
     };
 
@@ -145,7 +148,7 @@ export default function GoalsAdminPage() {
             <div className="flex items-center gap-4">
                 <div className="w-14 h-14 rounded-2xl bg-rose-500/10 text-rose-500 flex items-center justify-center"><Target size={28} /></div>
                 <div><h1 className="text-2xl md:text-3xl font-bold font-display">المهام الشهرية</h1>
-                    <p className="text-muted-foreground text-sm">{missing ? "المهام الشهرية مو مفعّلة على القاعدة بعد." : `${arNum(goals.length)} مهمة · ${arNum(drafts)} مسودة`}</p></div>
+                    <p className="text-muted-foreground text-sm">{missing ? "المهام الشهرية مو مفعّلة على القاعدة بعد." : `${enNum(goals.length)} مهمة · ${enNum(drafts)} مسودة`}</p></div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
                 <select value={month} onChange={e => setMonth(e.target.value)} className="px-3 py-2 rounded-xl bg-card border border-border text-base">
@@ -156,7 +159,10 @@ export default function GoalsAdminPage() {
         </header>
 
         {!missing && <>
-            <DiscountFrom onSaved={load} />
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                <DiscountFrom onSaved={load} />
+                <GrowthPct />
+            </div>
             <div className="flex gap-2">
                 {([["plan", "المسودة والمكافآت"], ["track", "المتابعة"]] as const).map(([k, l]) => (
                     <button key={k} type="button" onClick={() => setTab(k)}
@@ -169,19 +175,19 @@ export default function GoalsAdminPage() {
                     <button type="button" onClick={generate} disabled={busy !== ""} className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold flex items-center gap-2 disabled:opacity-50">
                         {busy === "generate" ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />} توليد المهام</button>
                     <button type="button" onClick={save} disabled={busy !== "" || !dirty} className="px-4 py-2.5 rounded-xl bg-muted border border-border text-sm font-bold flex items-center gap-2 disabled:opacity-50">
-                        {busy === "save" ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} حفظ التعديلات {dirty ? `(${arNum(dirty)})` : ""}</button>
+                        {busy === "save" ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} حفظ التعديلات {dirty ? `(${enNum(dirty)})` : ""}</button>
                     <button type="button" onClick={publish} disabled={busy !== "" || !drafts} className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold flex items-center gap-2 disabled:opacity-50">
-                        {busy === "publish" ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />} نشر {drafts ? `(${arNum(drafts)})` : ""}</button>
+                        {busy === "publish" ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />} نشر {drafts ? `(${enNum(drafts)})` : ""}</button>
                     <button type="button" onClick={restore} disabled={busy !== "" || !excluded} className="px-4 py-2.5 rounded-xl bg-muted border border-border text-sm font-bold flex items-center gap-2 disabled:opacity-50">
-                        <Undo2 size={16} /> إرجاع المحذوفات {excluded ? `(${arNum(excluded)})` : ""}</button>
+                        <Undo2 size={16} /> إرجاع المحذوفات {excluded ? `(${enNum(excluded)})` : ""}</button>
                     {groups.length > 1 && <select value={filter} onChange={e => setFilter(e.target.value)} className="px-3 py-2 rounded-xl bg-card border border-border text-sm ms-auto" aria-label="الخدمة">
-                        <option value="">كل الخدمات ({arNum(groups.length)})</option>
-                        {groups.map(gr => <option key={gr.key} value={gr.key}>{serviceName(gr.key, gr.title)} ({arNum(gr.items.length)})</option>)}
+                        <option value="">كل الخدمات ({enNum(groups.length)})</option>
+                        {groups.map(gr => <option key={gr.key} value={gr.key}>{serviceName(gr.key, gr.title)} ({enNum(gr.items.length)})</option>)}
                     </select>}
                 </div>
                 {published && drafts > 0 && (
                     <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/40 flex flex-wrap items-center justify-between gap-3">
-                        <p className="flex items-center gap-2 text-sm font-bold text-amber-500"><AlertTriangle size={18} /> اكو مهام جديدة ما منشورة ({arNum(drafts)})</p>
+                        <p className="flex items-center gap-2 text-sm font-bold text-amber-500"><AlertTriangle size={18} /> اكو مهام جديدة ما منشورة ({enNum(drafts)})</p>
                         <button type="button" onClick={publish} disabled={busy !== ""} className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold flex items-center gap-2 disabled:opacity-50">
                             {busy === "publish" ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />} نشر</button>
                     </div>
@@ -190,16 +196,16 @@ export default function GoalsAdminPage() {
                     {goals.length === 0 ? <p className="p-6 text-sm text-muted-foreground">ماكو مهام لهذا الشهر. اضغط «توليد المهام».</p> : (
                         <table className="w-full text-sm">
                             <thead><tr className="text-muted-foreground text-xs border-b border-border">
-                                <th className="p-3 text-right">الموظف</th><th className="p-3 text-right">المعدل</th>
+                                <th className="p-3 text-right">الموظف</th><th className="p-3 text-right" title="معدله اليومي بالشهر الماضي">المعدل</th><th className="p-3 text-right" title="المهمة اليومية">اليومي</th>
                                 <th className="p-3 text-right">المطلوب</th><th className="p-3 text-right">المكافأة (د.ع)</th><th className="p-3 text-right">إظهار المكافأة</th><th className="p-3 text-right">الحالة</th><th className="p-3" />
                             </tr></thead>
                             {shown.map(gr => {
                                 const draftIds = gr.items.filter(x => x.g.status === "draft").map(x => x.g.id);
                                 return <tbody key={gr.key}>
                                     <tr className="bg-muted/40 border-b border-border">
-                                        <td colSpan={7} className="p-3">
+                                        <td colSpan={8} className="p-3">
                                             <div className="flex flex-wrap items-center justify-between gap-2">
-                                                <p className="font-bold text-foreground">{serviceName(gr.key, gr.title)} <span className="text-xs font-normal text-muted-foreground">· {arNum(gr.items.length)} موظف{draftIds.length && draftIds.length < gr.items.length ? ` · ${arNum(draftIds.length)} مسودة` : ""}</span></p>
+                                                <p className="font-bold text-foreground">{serviceName(gr.key, gr.title)} <span className="text-xs font-normal text-muted-foreground">· {enNum(gr.items.length)} موظف{draftIds.length && draftIds.length < gr.items.length ? ` · ${enNum(draftIds.length)} مسودة` : ""}</span></p>
                                                 {draftIds.length > 0 && <button type="button" onClick={() => deleteService(gr.key, gr.title, draftIds)} disabled={busy !== ""}
                                                     className="px-3 py-1.5 rounded-lg text-xs font-bold text-rose-500 border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 flex items-center gap-1 disabled:opacity-50"><Trash2 size={13} /> حذف المهمة كلها</button>}
                                             </div>
@@ -211,6 +217,7 @@ export default function GoalsAdminPage() {
                                             <tr key={g.id} className={`border-b border-border/50 ${edits[g.id] ? "bg-blue-500/5" : ""}`}>
                                                 <td className="p-3"><p className="font-bold">{row.name}<StaffMarks g={g} /></p><p className="text-[11px] text-muted-foreground">{ROLE_AR[row.role] || row.role}{row.branch ? ` · ${row.branch}` : ""}</p></td>
                                                 <td className="p-3 tabular-nums">{g.base_avg == null ? "—" : Number(g.base_avg).toFixed(2)}</td>
+                                                <td className="p-3 tabular-nums font-bold">{g.daily_target == null ? "—" : dec1(g.daily_target)}</td>
                                                 <td className="p-3"><input inputMode="numeric" value={e.target} onChange={ev => setEdit(g.id, g, { target: ev.target.value.replace(/[^\d]/g, "") })} className={inputCls} /></td>
                                                 <td className="p-3"><input inputMode="numeric" value={e.bonus} placeholder="—" onChange={ev => setEdit(g.id, g, { bonus: ev.target.value.replace(/[^\d]/g, "") })} className={`${inputCls} w-28`} /></td>
                                                 <td className="p-3"><label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={e.visible} onChange={ev => setEdit(g.id, g, { visible: ev.target.checked })} className="w-4 h-4 accent-emerald-500" />{e.visible ? "يشوفها" : "«؟»"}</label></td>
@@ -227,7 +234,7 @@ export default function GoalsAdminPage() {
                         </table>
                     )}
                 </section>
-                <p className="text-xs text-muted-foreground">المطلوب = معدل آخر 3 أشهر كاملة × 1.3 مقرّب للأعلى (أقل شي 1). الخدمة اللي معدلها صفر ما إلها مهمة. «حذف» يشيل الخدمة من المسودة وما ترجع بإعادة التوليد إلا بـ«إرجاع المحذوفات». الموظف اللي عمره أقل من 3 أشهر ينقسم معدله على أشهره الكاملة. «موظف جديد»: ما عنده مبيعات بأشهر كاملة، فمطلوبه معدل زملائه (نفس الفرع والدور) بدون زيادة. «جزء من الشهر»: انضم بنص الشهر، فمطلوبه مصغّر على الأيام الباقية. المكافأة ما توصل للموظف إلا إذا علّمت «إظهار المكافأة».</p>
+                <p className="text-xs text-muted-foreground">«المعدل» = ما باعه بالشهر الماضي ÷ أيام العمل بالشهر الماضي. «اليومي» = المعدل × (1 + نسبة الزيادة)، مقرّب لمرتبة عشرية. «المطلوب» = اليومي × أيام العمل بهذا الشهر مقرّب للأعلى (أقل شي 1). أيام العمل = كل الأيام عدا الجمعة. الخدمة اللي ما باع منها بالشهر الماضي ما إلها مهمة. تعديل «المطلوب» يعيد حساب «اليومي». «حذف» يشيل الخدمة من المسودة وما ترجع بإعادة التوليد إلا بـ«إرجاع المحذوفات». «موظف جديد»: ما اشتغل الشهر الماضي كامل، فمعدله معدل زملائه (نفس الفرع والدور) بدون زيادة. «جزء من الشهر»: انضم بنص الشهر، فمطلوبه على أيام العمل الباقية. المكافأة ما توصل للموظف إلا إذا علّمت «إظهار المكافأة».</p>
             </> : (
                 <section className="space-y-3">
                     {rows.length === 0 && <p className="glass-card p-6 rounded-2xl text-sm text-muted-foreground">ماكو موظفين بهذا الشهر.</p>}
@@ -235,13 +242,14 @@ export default function GoalsAdminPage() {
                         return (
                             <div key={r.employee_id} className="glass-card p-4 rounded-2xl space-y-3">
                                 <div className="flex flex-wrap items-center justify-between gap-3">
-                                    <div><p className="font-bold">{r.name}</p><p className="text-xs text-muted-foreground">{ROLE_AR[r.role] || r.role}{r.branch ? ` · ${r.branch}` : ""} · {arNum(r.orders)} أمر</p></div>
+                                    <div><p className="font-bold">{r.name}</p><p className="text-xs text-muted-foreground">{ROLE_AR[r.role] || r.role}{r.branch ? ` · ${r.branch}` : ""} · {enNum(r.orders)} أمر</p></div>
                                     <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
                                         <span className="px-2 py-1 rounded-lg border bg-muted/40 text-foreground border-border">
                                             الخصم <bdi dir="ltr">{pctText(r.discount_pct)}</bdi></span>
-                                        <span className="px-2 py-1 rounded-lg bg-amber-500/10 text-amber-500 border border-amber-500/30">المستحق {arNum(r.bonus_due)} د.ع</span>
+                                        <span className="px-2 py-1 rounded-lg bg-amber-500/10 text-amber-500 border border-amber-500/30">المستحق {enNum(r.bonus_due)} د.ع</span>
                                     </div>
                                 </div>
+                                {r.total && r.total.target > 0 && <EmployeeTotal t={r.total} />}
                                 {r.goals.length === 0 ? <p className="text-xs text-muted-foreground">ماكو مهام.</p> : (
                                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                                         {r.goals.map(g => (
@@ -250,9 +258,11 @@ export default function GoalsAdminPage() {
                                                     <span className="font-bold">{serviceName(g.service_key, g.title)}<StaffMarks g={g} /></span>
                                                     {g.status === "draft" ? <span className="text-[10px] text-amber-500">مسودة</span> : g.reached ? <CheckCircle2 size={14} className="text-emerald-500" /> : null}
                                                 </div>
-                                                <p className="text-sm mt-1">{arNum(g.achieved)} / {arNum(g.target)} <span className="text-xs text-muted-foreground">({arNum(Math.round(g.pct))}٪)</span></p>
-                                                <div className="h-1.5 mt-1.5 rounded-full bg-muted overflow-hidden" dir="ltr"><div className={`h-full ${g.reached ? "bg-emerald-500" : "bg-rose-500"}`} style={{ width: `${Math.min(100, g.pct)}%` }} /></div>
-                                                <p className="text-[11px] text-muted-foreground mt-1">المكافأة: {g.bonus_amount == null ? "غير محددة" : `${arNum(g.bonus_amount)} د.ع`}{g.bonus_visible ? " (ظاهرة)" : " (مخفية)"}</p>
+                                                <p className="text-sm mt-1">{enNum(g.achieved)} / {enNum(g.target)} <span className="text-xs text-muted-foreground">({enNum(Math.round(g.pct))}%)</span></p>
+                                                {g.expected != null
+                                                    ? <div className="mt-1.5"><TwoLineProgress target={g.target} expected={Number(g.expected)} actual={Number(g.actual ?? g.achieved)} /><p className="text-[11px] text-muted-foreground">المفروض لحد اليوم <bdi dir="ltr" className="tabular-nums">{dec1(g.expected)}</bdi>{g.daily_target != null && <> · اليومي <bdi dir="ltr" className="tabular-nums">{dec1(g.daily_target)}</bdi></>}</p></div>
+                                                    : <div className="h-1.5 mt-1.5 rounded-full bg-muted overflow-hidden" dir="ltr"><div className={`h-full ${g.reached ? "bg-emerald-500" : "bg-rose-500"}`} style={{ width: `${Math.min(100, g.pct)}%` }} /></div>}
+                                                <p className="text-[11px] text-muted-foreground mt-1">المكافأة: {g.bonus_amount == null ? "غير محددة" : `${enNum(g.bonus_amount)} د.ع`}{g.bonus_visible ? " (ظاهرة)" : " (مخفية)"}</p>
                                             </div>
                                         ))}
                                     </div>
@@ -299,6 +309,57 @@ function DiscountFrom({ onSaved }: { onSaved: () => void }) {
                 className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold flex items-center gap-2 disabled:opacity-50">
                 {busy ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} حفظ</button>
             <p className="text-xs text-muted-foreground basis-full">الخصومات قبل هذا اليوم (بتوقيت بغداد) ما تنحسب بنسبة الخصم. عدد الأوامر والمبيعات تبقى على الشهر كامل.</p>
+        </section>
+    );
+}
+
+// All of an employee's services together in «المتابعة»: actual against where they should be by today.
+function EmployeeTotal({ t }: { t: NonNullable<OverviewRow["total"]> }) {
+    const a = aheadText(t.actual, t.expected);
+    return <div className="p-3 rounded-xl bg-muted/30 border border-border space-y-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-bold">المجموع <bdi dir="ltr" className="tabular-nums">{enNum(t.actual)} / {enNum(t.target)}</bdi> · المفروض لحد اليوم <bdi dir="ltr" className="tabular-nums">{dec1(t.expected)}</bdi></span>
+            <span className={`font-bold ${a.tone}`}>{a.text.replace("أنت ", "")}</span>
+        </div>
+        <TwoLineProgress target={t.target} expected={t.expected} actual={t.actual} marks={t.quarter_marks} />
+    </div>;
+}
+
+// «نسبة الزيادة %» (goal_settings.growth_pct): the daily task = last month's daily average × (1 + this).
+// It counts at the next «توليد المهام»; published tasks stay as they are.
+function GrowthPct() {
+    const [saved, setSaved] = useState<number | null>(null);
+    const [value, setValue] = useState("");
+    const [busy, setBusy] = useState(false);
+    useEffect(() => {
+        (supabase as any).from("goal_settings").select("growth_pct").maybeSingle().then(({ data }: { data: { growth_pct: number } | null }) => {
+            if (data?.growth_pct != null) { setSaved(Number(data.growth_pct)); setValue(String(Number(data.growth_pct))); }
+        });
+    }, []);
+    const n = Number(value);
+    const valid = value !== "" && n >= 0 && n <= 500;
+    const save = async () => {
+        if (!valid) { showError("تحقق من النسبة", "النسبة من 0 إلى 500."); return; }
+        const ok = await showConfirm("نسبة الزيادة", `المهمة اليومية = المعدل اليومي بالشهر الماضي × ${dec1(1 + n / 100)}. تنحسب من «توليد المهام» الجاي، والمنشور ما يتغير.`, "حفظ");
+        if (!ok) return;
+        setBusy(true);
+        const { data, error } = await rpc("goal_settings_set", { p_growth_pct: n });
+        setBusy(false);
+        if (error) { showError("ما انحفظ", dbMessage(error)); return; }
+        const v = Number(data?.growth_pct ?? n);
+        setSaved(v); setValue(String(v));
+        showSuccess("انحفظ", `نسبة الزيادة ${dec1(v)}%.`);
+    };
+    return (
+        <section className="glass-card p-4 rounded-2xl flex flex-wrap items-center gap-3">
+            <Sparkles size={18} className="text-rose-500" />
+            <label htmlFor="growth-pct" className="text-sm font-bold">نسبة الزيادة %</label>
+            <input id="growth-pct" inputMode="decimal" value={value} onChange={e => setValue(e.target.value.replace(/[^\d.]/g, ""))} dir="ltr"
+                className={`${inputCls} w-20`} />
+            <button type="button" onClick={save} disabled={busy || !valid || n === saved}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold flex items-center gap-2 disabled:opacity-50">
+                {busy ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} حفظ</button>
+            <p className="text-xs text-muted-foreground basis-full">المهمة اليومية = المعدل اليومي بالشهر الماضي × (1 + النسبة). مثلاً 20 باليوم بنسبة 25% تصير 25. تنحسب بـ«توليد المهام» الجاي.</p>
         </section>
     );
 }

@@ -32,6 +32,7 @@ import {
     PackageSearch,
     Search,
     HandCoins,
+    Megaphone,
 } from "lucide-react";
 import GlobalSearch from "./GlobalSearch";
 import ThemeToggle from "./ThemeToggle";
@@ -196,6 +197,7 @@ export function Sidebar() {
                 { href: "/hr/employees", label: "الموظفون", icon: <UserCircle size={20} />, roles: ["Owner", "Admin"] },
                 // «الدوام» hidden from the menu (shifts come from the fingerprint device); /attendance stays for the owner by link.
                 { href: "/goals", label: "المهام الشهرية", icon: <Target size={20} />, roles: ["Owner", "Admin"] },
+                { href: "/announcements", label: "التبليغات", icon: <Megaphone size={20} />, roles: ["Owner", "Admin"] },
                 { href: "/oversight", label: "الرقابة الإدارية", icon: <ShieldAlert size={20} />, roles: ["Owner", "Admin", "BranchManager"] },
                 // { href: "/whatsapp", label: "ربط الواتساب والجدوى", icon: <MessageSquare size={20} /> },
                 { href: "/settings", label: "الإعدادات", icon: <Settings size={20} /> },
@@ -259,6 +261,8 @@ export function Sidebar() {
             if (item.href === '/attendance') return false;
             // «الأهداف» (goals and bonuses for everyone): Owner and Admin only.
             if (item.href === '/goals') return false;
+            // «التبليغات» (writing to everyone): Owner and Admin only.
+            if (item.href === '/announcements') return false;
             // A branch manager always has the accounts, plan and sales pages of their branch.
             if (employeeRole === 'BranchManager' && ['/settings', '/sales-plan', '/sales-reports', '/oversight'].includes(item.href)) return true;
             // الرقابة الإدارية: branch managers always; anyone else only when the tab is ticked

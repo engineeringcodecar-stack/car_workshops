@@ -1,16 +1,17 @@
 "use client";
 
-// «أهدافي»: the month at a glance. «حققت X من Y مهمة شهرية» with a ring, the discount bar (with
-// «يُحسب من …»), the bonus due («؟» or the number, as my_account_summary gives it) and the 3 monthly
-// tasks nearest to done, with a link to all of them in «مهامي ← الشهرية». The monthly task cards
-// moved to «مهامي», «ملخص حسابي» to «حسابي الشخصي ← ملخص الشهر». Numbers use 0-9.
+// «أهدافي»: the monthly target, the running total of the daily tasks in «مهامي». «حققت X من Y مهمة
+// شهرية» with a ring and the bonus due («؟» or the number, as my_account_summary gives it); then
+// «أنت متقدّم/متأخر عن المطلوب بـ X» with the month on a two-layer bar (where you should be by today,
+// light; where you are, strong; 25/50/75/100 marks with their days), the discount bar, and the same
+// bar for every service. «ملخص حسابي» is in «حسابي الشخصي ← ملخص الشهر». Numbers use 0-9.
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Loader2, Target, Wallet } from "lucide-react";
 import { useAuth } from "@/lib/AuthProvider";
 import { attendanceMissing, dbMessage, enNum, rpc } from "@/lib/attendance";
-import { fromInMonth, monthLabel, thisMonth, type AccountSummary, type MyGoals } from "@/lib/goals";
-import { bonusText, DiscountBar, GoalLine, nearestGoals, ProgressRing } from "@/components/goals/parts";
+import { dec1, fromInMonth, monthLabel, serviceName, thisMonth, type AccountSummary, type MyGoal, type MyGoals } from "@/lib/goals";
+import { aheadText, bonusText, DiscountBar, ProgressRing, TwoLineProgress } from "@/components/goals/parts";
 
 export default function MyGoalsPage() {
     const { employeeId, loading: authLoading } = useAuth();
@@ -37,7 +38,6 @@ export default function MyGoalsPage() {
 
     const list = goals?.goals || [];
     const total = list.length, reached = list.filter(x => x.reached).length;
-    const near = nearestGoals(list);
 
     return <main className="min-h-screen p-5 md:p-8 font-ibm" dir="rtl"><div className="max-w-3xl mx-auto space-y-5">
         <header className="glass-card p-6 rounded-2xl flex items-center gap-4">
@@ -48,6 +48,8 @@ export default function MyGoalsPage() {
 
         {error && <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-500 text-sm font-bold">{error}</div>}
         {!missing && (loading ? <div className="flex justify-center py-10"><Loader2 className="animate-spin text-muted-foreground" /></div> : goals && <>
+            {total > 0 && goals.total && <TotalCard g={goals} />}
+
             <section className="glass-card p-6 rounded-2xl flex flex-col sm:flex-row items-center gap-6">
                 <ProgressRing value={total ? (reached / total) * 100 : 0} size={148} stroke={12} tone={total && reached === total ? "text-emerald-500" : "text-rose-500"}>
                     <span className="text-3xl font-bold text-foreground tabular-nums"><bdi dir="ltr">{enNum(reached)}/{enNum(total)}</bdi></span>
@@ -67,15 +69,64 @@ export default function MyGoalsPage() {
 
             <DiscountBar pct={Number(goals.discount_pct)} from={fromInMonth(goals.discount_from, goals.month || thisMonth())} />
 
-            {total > 0 && <section className="glass-card p-5 rounded-2xl space-y-4">
+            {total > 0 && <section className="space-y-3">
                 <div className="flex items-center justify-between gap-3">
-                    <h2 className="font-bold text-foreground">أقرب المهام للتحقيق</h2>
-                    <Link href="/my/tasks?tab=monthly" className="text-sm font-bold text-rose-500 flex items-center gap-1">كل المهام <ArrowLeft size={16} /></Link>
+                    <h2 className="font-bold text-foreground">لكل خدمة</h2>
+                    <Link href="/my/tasks" className="text-sm font-bold text-rose-500 flex items-center gap-1">مهام اليوم <ArrowLeft size={16} /></Link>
                 </div>
-                {near.length === 0
-                    ? <p className="text-sm text-emerald-500 font-bold">حققت كل مهامك الشهرية</p>
-                    : near.map(x => <GoalLine key={x.id} x={x} />)}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {list.map(x => <ServiceGoal key={x.id} x={x} />)}
+                </div>
             </section>}
         </>)}
     </div></main>;
+}
+
+/** All services together: ahead/behind, and the two-layer bar with the quarter marks. */
+function TotalCard({ g }: { g: MyGoals }) {
+    const t = g.total!, a = aheadText(t.actual, t.expected);
+    return <section className="glass-card p-5 rounded-2xl space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+            <p className={`text-lg md:text-xl font-bold ${a.tone}`}>{a.text}</p>
+            <p className="text-xs text-muted-foreground">يوم العمل <bdi dir="ltr" className="tabular-nums">{enNum(g.workdays_elapsed || 0)}/{enNum(g.workdays || 0)}</bdi></p>
+        </div>
+        <div className="grid grid-cols-3 gap-2 text-center">
+            <Figure label="المنجز" value={enNum(t.actual)} strong />
+            <Figure label="المفروض لحد اليوم" value={dec1(t.expected)} />
+            <Figure label="هدف الشهر" value={enNum(t.target)} />
+        </div>
+        <TwoLineProgress target={t.target} expected={t.expected} actual={t.actual} marks={t.quarter_marks} big />
+        <Legend />
+    </section>;
+}
+
+function Figure({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+    return <div className="rounded-xl bg-muted/40 p-2">
+        <p className={`text-xl font-bold tabular-nums ${strong ? "text-foreground" : "text-muted-foreground"}`}><bdi dir="ltr">{value}</bdi></p>
+        <p className="text-[11px] text-muted-foreground">{label}</p>
+    </div>;
+}
+
+function Legend() {
+    return <div className="flex flex-wrap gap-4 text-[11px] text-muted-foreground">
+        <span className="flex items-center gap-1.5"><span className="w-3 h-2 rounded-full bg-emerald-600" />الحقيقي</span>
+        <span className="flex items-center gap-1.5"><span className="w-3 h-2 rounded-full bg-emerald-500/25 border border-emerald-500/40" />المفروض لحد اليوم</span>
+    </div>;
+}
+
+/** One service: done / month target, the daily figure, ahead/behind, the bar and the bonus. */
+function ServiceGoal({ x }: { x: MyGoal }) {
+    const actual = Number(x.actual ?? x.achieved), expected = Number(x.expected ?? 0), a = aheadText(actual, expected);
+    return <div className={`glass-card p-4 rounded-2xl space-y-3 border ${x.reached ? "border-emerald-500/40" : "border-border"}`}>
+        <div className="flex items-start justify-between gap-2">
+            <p className="font-bold text-foreground">{serviceName(x.service_key, x.title)}</p>
+            <span className="text-xl font-bold tabular-nums text-foreground shrink-0"><bdi dir="ltr">{enNum(actual)} / {enNum(x.target)}</bdi></span>
+        </div>
+        <TwoLineProgress target={x.target} expected={expected} actual={actual} marks={x.quarter_marks} />
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className={`font-bold ${a.tone}`}>{a.text.replace("أنت ", "")}</span>
+            {x.daily_target != null && <span className="text-muted-foreground">اليومي <bdi dir="ltr" className="tabular-nums">{dec1(x.daily_target)}</bdi></span>}
+            <span className="font-bold text-amber-500">المكافأة: {bonusText(x.bonus, x.hidden)}</span>
+        </div>
+    </div>;
 }
