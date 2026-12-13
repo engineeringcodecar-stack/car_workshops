@@ -37,7 +37,6 @@ export default function MyGoalsPage() {
 
     const list = goals?.goals || [];
     const total = list.length, reached = list.filter(x => x.reached).length;
-    const cancelled = !!goals?.bonus_cancelled;
     const near = nearestGoals(list);
 
     return <main className="min-h-screen p-5 md:p-8 font-ibm" dir="rtl"><div className="max-w-3xl mx-auto space-y-5">
@@ -61,12 +60,12 @@ export default function MyGoalsPage() {
                     <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30">
                         <Wallet size={16} className="text-amber-500" />
                         <span className="text-sm text-muted-foreground">المكافأة المستحقة</span>
-                        <span className={`text-lg font-bold tabular-nums ${cancelled ? "text-muted-foreground line-through" : "text-amber-500"}`}>{bonusText(summary?.bonus, summary ? summary.bonus_hidden : true)}</span>
+                        <span className="text-lg font-bold tabular-nums text-amber-500">{bonusText(summary?.bonus, summary ? summary.bonus_hidden : true)}</span>
                     </div>
                 </div>
             </section>
 
-            <DiscountBar pct={Number(goals.discount_pct)} limit={Number(goals.discount_limit || 5)} cancelled={cancelled} from={fromInMonth(goals.discount_from, goals.month || thisMonth())} />
+            <DiscountBar pct={Number(goals.discount_pct)} from={fromInMonth(goals.discount_from, goals.month || thisMonth())} />
 
             {total > 0 && <section className="glass-card p-5 rounded-2xl space-y-4">
                 <div className="flex items-center justify-between gap-3">

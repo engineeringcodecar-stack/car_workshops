@@ -50,11 +50,10 @@ export default function AccountSummaryView() {
                 {tile("المهام الشهرية المحققة", <bdi dir="ltr">{enNum(s.goals_reached)} / {enNum(s.goals_total)}</bdi>)}
                 <div className="glass-card p-4 rounded-2xl space-y-1">
                     <p className="text-xs text-muted-foreground flex items-center gap-1"><Wallet size={12} /> المكافآت</p>
-                    <p className={`text-xl font-bold tabular-nums ${s.bonus_cancelled ? "text-muted-foreground line-through" : "text-amber-500"}`}>{bonusText(s.bonus, s.bonus_hidden)}</p>
-                    {s.bonus_cancelled && <p className="text-xs font-bold text-rose-500">ملغاة لهذا الشهر</p>}
+                    <p className="text-xl font-bold tabular-nums text-amber-500">{bonusText(s.bonus, s.bonus_hidden)}</p>
                 </div>
             </div>
-            <DiscountBar pct={Number(s.discount_pct)} limit={Number(s.discount_limit || 5)} cancelled={s.bonus_cancelled} from={fromInMonth(s.discount_from, s.month || month)} />
+            <DiscountBar pct={Number(s.discount_pct)} from={fromInMonth(s.discount_from, s.month || month)} />
         </>}
     </div>;
 }

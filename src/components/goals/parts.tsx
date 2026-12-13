@@ -1,26 +1,26 @@
 "use client";
 
 // Pieces shared by «أهدافي», «مهامي ← الشهرية», «حسابي ← ملخص الشهر» and the dashboard cards.
-// Numbers use 0-9 (enNum), as on «دوامي». A bonus the owner did not show is «؟»: its number never
+// Numbers use 0-9 (enNum). A bonus the owner did not show is «؟»: its number never
 // reaches the browser (my_goals / my_account_summary leave it out).
-import { AlertTriangle, BadgePercent, CheckCircle2 } from "lucide-react";
+import { BadgePercent, CheckCircle2 } from "lucide-react";
 import { enNum } from "@/lib/attendance";
 import { dmy, pctText, serviceName, type MyGoal } from "@/lib/goals";
 
 export const bonusText = (bonus: number | null | undefined, hidden: boolean) => (hidden || bonus == null ? "؟" : `${enNum(bonus)} د.ع`);
 
-/** «خصمك هذا الشهر 2.1% من 5.0%», green or red; «يُحسب من …» when the start falls in the month shown. */
-export function DiscountBar({ pct, limit, cancelled, from, compact }: { pct: number; limit: number; cancelled: boolean; from?: string | null; compact?: boolean }) {
-    const over = cancelled || pct > limit;
+/** «خصمك هذا الشهر 2.1%», for information only: the discount no longer cancels bonuses (20261240).
+ *  Neutral colours, no limit shown. The bar is scaled to 10% (full at 10% or more).
+ *  «يُحسب من …» when the start falls in the month shown. */
+export function DiscountBar({ pct, from, compact }: { pct: number; from?: string | null; compact?: boolean }) {
     return (
-        <div className={`${compact ? "p-3 rounded-xl" : "p-4 rounded-2xl"} border space-y-2 ${over ? "bg-rose-500/10 border-rose-500/40" : "bg-emerald-500/10 border-emerald-500/30"}`}>
-            <p className={`flex items-center gap-2 ${compact ? "text-xs" : "text-sm"} font-bold ${over ? "text-rose-500" : "text-emerald-500"}`}>
-                <BadgePercent size={compact ? 15 : 18} /> خصمك هذا الشهر <bdi dir="ltr">{pctText(pct)}</bdi> من <bdi dir="ltr">{pctText(limit)}</bdi>
+        <div className={`${compact ? "p-3 rounded-xl" : "p-4 rounded-2xl"} border space-y-2 bg-muted/30 border-border`}>
+            <p className={`flex items-center gap-2 ${compact ? "text-xs" : "text-sm"} font-bold text-foreground`}>
+                <BadgePercent size={compact ? 15 : 18} className="text-muted-foreground" /> خصمك هذا الشهر <bdi dir="ltr">{pctText(pct)}</bdi>
             </p>
             <div className="h-2 rounded-full bg-background/60 overflow-hidden" dir="ltr">
-                <div className={`h-full rounded-full ${over ? "bg-rose-500" : "bg-emerald-500"}`} style={{ width: `${Math.min(100, (pct / (limit || 5)) * 100)}%` }} />
+                <div className="h-full rounded-full bg-slate-400" style={{ width: `${Math.min(100, Math.max(0, pct) * 10)}%` }} />
             </div>
-            {over && <p className={`flex items-center gap-2 ${compact ? "text-xs" : "text-sm"} font-bold text-rose-500`}><AlertTriangle size={compact ? 14 : 16} /> المكافآت ملغاة لهذا الشهر</p>}
             {from && <p className="text-xs text-muted-foreground">يُحسب من <bdi dir="ltr">{dmy(from)}</bdi></p>}
         </div>
     );
@@ -42,7 +42,7 @@ export function ProgressRing({ value, size = 120, stroke = 10, children, tone = 
 }
 
 /** One monthly task: done / required, a bar, and the bonus («؟» or the number). */
-export function GoalCard({ x, cancelled }: { x: MyGoal; cancelled: boolean }) {
+export function GoalCard({ x }: { x: MyGoal }) {
     const pct = Math.min(100, Number(x.pct) || 0);
     return (
         <div className={`glass-card p-4 rounded-2xl space-y-3 border ${x.reached ? "border-emerald-500/40" : "border-border"}`}>
@@ -56,7 +56,7 @@ export function GoalCard({ x, cancelled }: { x: MyGoal; cancelled: boolean }) {
             </div>
             <div className="flex items-center justify-between text-xs">
                 <span className="text-muted-foreground tabular-nums"><bdi dir="ltr">{pctText(Number(x.pct))}</bdi></span>
-                <span className={`font-bold ${cancelled ? "text-muted-foreground line-through" : "text-amber-500"}`}>المكافأة: {bonusText(x.bonus, x.hidden)}</span>
+                <span className="font-bold text-amber-500">المكافأة: {bonusText(x.bonus, x.hidden)}</span>
             </div>
         </div>
     );

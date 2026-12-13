@@ -5,11 +5,12 @@
 // latest open orders) + «مهامي» (today's daily tasks done of how many, the open ones, and for staff
 // the 3 monthly tasks nearest to done). Full-width row beneath: «الأهداف الشهرية» — reception and
 // supervisors see their own progress (ring, discount, bonus «؟»); owner and admin see the overview
-// (how many past 50%, how many lost their bonus to the discount). Other roles see «مهامي» alone.
+// (how many past 50%). Other roles see «مهامي» alone.
 // Numbers use 0-9.
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, ArrowLeft, BadgePercent, Clock, ListTodo, Target, TrendingUp, Wallet, Wrench, Receipt } from "lucide-react";
+import { AlertTriangle, ArrowLeft, BadgePercent, Clock, ListTodo, Target, Timer, TrendingUp, Wallet, Wrench, Receipt } from "lucide-react";
+import { orderTimer, timerTone } from "@/lib/orderTimer";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { enNum, rpc } from "@/lib/attendance";
@@ -48,13 +49,20 @@ function WorkOrdersCard() {
     const { employeeBranchId } = useAuth();
     type Row = { id: string; report_number: number; status: string; is_delayed: boolean | null; created_at: string;
         workflow_stage?: string | null;
+        start_time?: string | null; elapsed_time?: number | null; estimated_duration?: number | null;
         vehicles: { make: string; model: string; plate_number: string; clients?: { name: string } | { name: string }[] | null } | null };
     const [rows, setRows] = useState<Row[] | null>(null);
     const [chip, setChip] = useState<ChipKey | null>(null);
+    // One clock for the whole card (one setInterval), as on /work-orders; every order's timer reads it.
+    const [now, setNow] = useState(() => Date.now());
+    useEffect(() => {
+        const id = setInterval(() => setNow(Date.now()), 1000);
+        return () => clearInterval(id);
+    }, []);
     useEffect(() => {
         // Pull both open orders and awaiting-accounting ones in one shot so every chip has its count.
         let q = supabase.from("inspection_reports")
-            .select("id, report_number, status, is_delayed, workflow_stage, created_at, vehicles(make, model, plate_number, clients(name))")
+            .select("id, report_number, status, is_delayed, workflow_stage, created_at, start_time, elapsed_time, estimated_duration, vehicles(make, model, plate_number, clients(name))")
             .neq("status", "ملغى")
             .or("order_type.is.null,order_type.neq.sale")
             .order("created_at", { ascending: false })
@@ -159,6 +167,8 @@ function WorkOrdersCard() {
                         {recent.map(o => {
                             const s = stKind(o);
                             const name = clientName(o);
+                            // Same countdown and overdue colour as the /work-orders cards (src/lib/orderTimer.ts).
+                            const t = orderTimer(o, now);
                             return <Link key={o.id} href={`/work-orders/${o.id}`} className={`relative aspect-square rounded-2xl bg-card/50 border ${s.ring} p-3 flex flex-col justify-between overflow-hidden transition-colors hover:bg-card`}>
                                 <div className="flex items-start justify-between gap-1">
                                     <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${s.accent}`}>
@@ -170,6 +180,8 @@ function WorkOrdersCard() {
                                     <p className="text-sm font-bold text-foreground truncate leading-tight">{o.vehicles ? `${o.vehicles.make} ${o.vehicles.model}` : "—"}</p>
                                     <p className="text-xs text-muted-foreground font-mono truncate mt-0.5">{o.vehicles?.plate_number || "—"}</p>
                                     {name && <p className="text-xs text-muted-foreground truncate mt-0.5">{name}</p>}
+                                    {t.hasEstimate && <p className={`text-sm font-black font-mono tabular-nums mt-1 flex items-center gap-1 ${timerTone(t.isTimerDanger)}`} title={o.status === "قيد العمل" ? "الوقت المتبقي" : "الوقت المقدّر"}>
+                                        <Timer size={13} className="shrink-0" /><bdi dir="ltr">{t.display}</bdi></p>}
                                 </div>
                                 <div className="flex items-center justify-between text-[11px] text-muted-foreground tabular-nums font-mono border-t border-border/60 pt-1.5">
                                     <bdi dir="ltr">#{enNum(o.report_number)}</bdi>
@@ -213,7 +225,6 @@ function GoalsCard() {
         });
     }, []);
     const total = g?.goals.length || 0, reached = g?.goals.filter(x => x.reached).length || 0;
-    const over = !!g && (g.bonus_cancelled || Number(g.discount_pct) > Number(g.discount_limit || 5));
     return <Link href="/my/goals" className={cardCls}>
         <Head icon={<Target size={20} className="text-rose-500" />} title="الأهداف الشهرية" />
         {off ? <Empty>المهام الشهرية مو مفعّلة بعد</Empty> : !g ? <Empty>…</Empty> : total === 0 ? <Empty>ما انحددت مهام هذا الشهر بعد</Empty> :
@@ -223,11 +234,11 @@ function GoalsCard() {
                 </ProgressRing>
                 <div className="flex-1 min-w-0 space-y-2">
                     <p className="font-bold text-foreground">حققت <bdi dir="ltr" className="tabular-nums">{enNum(reached)}</bdi> من <bdi dir="ltr" className="tabular-nums">{enNum(total)}</bdi> مهمة شهرية</p>
-                    <p className={`text-sm font-bold flex items-center gap-1.5 ${over ? "text-rose-500" : "text-emerald-500"}`}>
-                        {over ? <AlertTriangle size={15} /> : <BadgePercent size={15} />} الخصم <bdi dir="ltr">{pctText(Number(g.discount_pct))}</bdi> من <bdi dir="ltr">{pctText(Number(g.discount_limit || 5))}</bdi>
+                    <p className="text-sm font-bold flex items-center gap-1.5 text-muted-foreground">
+                        <BadgePercent size={15} /> الخصم <bdi dir="ltr">{pctText(Number(g.discount_pct))}</bdi>
                     </p>
                     <p className="text-sm flex items-center gap-1.5"><Wallet size={15} className="text-amber-500" /><span className="text-muted-foreground">المكافأة</span>
-                        <span className={`font-bold tabular-nums ${over ? "text-muted-foreground line-through" : "text-amber-500"}`}>{bonusText(s?.bonus, s ? s.bonus_hidden : true)}</span></p>
+                        <span className="font-bold tabular-nums text-amber-500">{bonusText(s?.bonus, s ? s.bonus_hidden : true)}</span></p>
                 </div>
             </div>}
     </Link>;
@@ -290,18 +301,13 @@ function TrackCard() {
     }, []);
     const withGoals = (rows || []).map(r => ({ ...r, goals: r.goals.filter(g => g.status === "published") })).filter(r => r.goals.length > 0);
     const past50 = withGoals.filter(r => overallPct(r.goals) > 50).length;
-    const cancelled = (rows || []).filter(r => r.bonus_cancelled).length;
     return <Link href="/goals?tab=track" className={cardCls}>
         <Head icon={<Target size={20} className="text-rose-500" />} title="الأهداف الشهرية" />
         {off ? <Empty>المهام الشهرية مو مفعّلة بعد</Empty> : !rows ? <Empty>…</Empty> : withGoals.length === 0 ? <Empty>ما انحددت مهام هذا الشهر بعد</Empty> :
-            <div className="flex-1 grid grid-cols-2 gap-3 content-start">
+            <div className="flex-1 grid grid-cols-1 gap-3 content-start">
                 <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
                     <p className="text-xs text-muted-foreground flex items-center gap-1"><TrendingUp size={13} /> حققوا أكثر من <bdi dir="ltr">50%</bdi></p>
                     <p className="text-2xl font-bold text-emerald-500 tabular-nums mt-1"><bdi dir="ltr">{enNum(past50)} / {enNum(withGoals.length)}</bdi></p>
-                </div>
-                <div className={`p-3 rounded-xl border ${cancelled ? "bg-rose-500/10 border-rose-500/20" : "bg-muted/40 border-border"}`}>
-                    <p className="text-xs text-muted-foreground flex items-center gap-1"><AlertTriangle size={13} /> مكافآتهم ملغاة بسبب الخصم</p>
-                    <p className={`text-2xl font-bold tabular-nums mt-1 ${cancelled ? "text-rose-500" : "text-foreground"}`}>{enNum(cancelled)}</p>
                 </div>
             </div>}
     </Link>;

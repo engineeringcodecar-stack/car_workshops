@@ -3,20 +3,43 @@
 // The home page's action-oriented header: a role-aware list of what the current
 // account must act on now, each item linking straight to the screen where that
 // action is taken. Counts come from inspection_reports (filtered by the active
-// branch when one is picked), so the list is live, not decorative — and when
-// nothing is pending the card says so.
+// branch when one is picked) and follow inspection_reports in realtime, so the list
+// is live, not decorative. When nothing is pending the card is not shown at all.
+// Owner / Admin follow the branch picked in the sidebar (all branches when none),
+// as on /work-orders; everyone else stays on their own branch.
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, ArrowLeft, ArrowLeftRight, Check, Package, Receipt, TriangleAlert, Wrench } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowLeftRight, Package, Receipt, TriangleAlert, Wrench } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { enNum } from "@/lib/attendance";
+import { useBranchFilter } from "@/lib/useBranchFilter";
 
-type Item = { icon: React.ReactNode; title: string; count: number; href: string; tone: string };
+type Item = { icon: React.ReactNode; title: string; count: number; href: string; tone: string; countInTitle?: boolean };
+
+/** «أمر عمل واحد يحتاج إنهاء المحاسبة» / «لديك 3 أوامر عمل تحتاج إنهاء المحاسبة». */
+export const accountingTitle = (n: number) =>
+    n === 1 ? "أمر عمل واحد يحتاج إنهاء المحاسبة" : `لديك ${enNum(n)} أوامر عمل تحتاج إنهاء المحاسبة`;
 
 export default function NeedsAttentionCard() {
     const { employeeRole, employeeBranchId } = useAuth();
     const [items, setItems] = useState<Item[] | null>(null);
+    const [selectedBranchId] = useBranchFilter(); // the sidebar's branch ("" = all)
+    const isBranchAdmin = employeeRole === "Owner" || employeeRole === "Admin";
+    const branchId = isBranchAdmin ? (selectedBranchId || null) : employeeBranchId;
+    // Bumped by realtime changes to inspection_reports: the counts reload without a refresh.
+    const [tick, setTick] = useState(0);
+    useEffect(() => {
+        if (!employeeRole) return;
+        let t: ReturnType<typeof setTimeout> | null = null;
+        const channel = supabase.channel("needs_attention_realtime")
+            .on("postgres_changes", { event: "*", schema: "public", table: "inspection_reports" }, () => {
+                if (t) clearTimeout(t);
+                t = setTimeout(() => setTick(n => n + 1), 500); // a burst of events → one reload
+            })
+            .subscribe();
+        return () => { if (t) clearTimeout(t); supabase.removeChannel(channel); };
+    }, [employeeRole]);
 
     useEffect(() => {
         if (!employeeRole) return;
@@ -25,9 +48,12 @@ export default function NeedsAttentionCard() {
         type Row = { id: string; status: string | null; workflow_stage: string | null; is_delayed: boolean | null };
         let q = supabase.from("inspection_reports")
             .select("id, status, workflow_stage, is_delayed")
-            .neq("status", "تم الانتهاء").neq("status", "ملغى")
+            .neq("status", "ملغى")
+            // Open orders, plus finished ones still waiting for accounting: an order in
+            // awaiting_accounting carries the status «تم الانتهاء» (20261234), so it must not be cut.
+            .or('status.neq."تم الانتهاء",workflow_stage.eq.awaiting_accounting')
             .limit(2000);
-        if (employeeBranchId) q = q.eq("branch_id", employeeBranchId);
+        if (branchId) q = q.eq("branch_id", branchId);
         q.then(({ data, error }: { data: Row[] | null; error: unknown }) => {
             if (cancelled) return;
             if (error) { setItems([]); return; }
@@ -46,10 +72,11 @@ export default function NeedsAttentionCard() {
                     count: toHandover, href: "/work-orders",
                     tone: "text-amber-400 bg-amber-500/10 border-amber-500/20 hover:bg-amber-500/15",
                 });
+                // Finished by the supervisor, waiting for reception to close the accounts.
                 const toInvoice = inStage("awaiting_accounting");
                 if (toInvoice > 0) list.push({
-                    icon: <Receipt size={18} />, title: "فواتير بانتظار المحاسبة والإغلاق",
-                    count: toInvoice, href: "/audit",
+                    icon: <Receipt size={18} />, title: accountingTitle(toInvoice), countInTitle: true,
+                    count: toInvoice, href: "/work-orders?status=awaiting_accounting",
                     tone: "text-indigo-400 bg-indigo-500/10 border-indigo-500/20 hover:bg-indigo-500/15",
                 });
             }
@@ -69,7 +96,7 @@ export default function NeedsAttentionCard() {
                 });
             }
 
-            const delayed = rows.filter(r => r.status === "متأخر" || r.is_delayed).length;
+            const delayed = rows.filter(r => r.status !== "تم الانتهاء" && (r.status === "متأخر" || r.is_delayed)).length;
             if (delayed > 0) list.push({
                 icon: <TriangleAlert size={18} />, title: "أوامر متأخرة عن الوقت المقدَّر",
                 count: delayed, href: "/work-orders",
@@ -80,24 +107,13 @@ export default function NeedsAttentionCard() {
         });
 
         return () => { cancelled = true; };
-    }, [employeeRole, employeeBranchId]);
+    }, [employeeRole, branchId, tick]);
 
     if (!employeeRole) return null;
     if (!items) return null;
 
-    if (items.length === 0) {
-        return (
-            <div className="glass-card rounded-2xl border border-emerald-500/20 p-5 bg-emerald-500/5 flex items-center gap-3" dir="rtl">
-                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
-                    <Check size={20} />
-                </div>
-                <div className="min-w-0">
-                    <h3 className="font-bold text-foreground">كل شي تحت السيطرة</h3>
-                    <p className="text-sm text-muted-foreground">ما في إجراءات معلّقة تحتاج انتباهك الآن.</p>
-                </div>
-            </div>
-        );
-    }
+    // Nothing pending: no card and no empty space.
+    if (items.length === 0) return null;
 
     const total = items.reduce((s, i) => s + i.count, 0);
     return (
@@ -116,7 +132,7 @@ export default function NeedsAttentionCard() {
                     <Link key={i} href={it.href} className={`flex items-center gap-3 p-3 rounded-xl border transition-colors ${it.tone}`}>
                         <span className="shrink-0">{it.icon}</span>
                         <span className="flex-1 font-bold text-sm">{it.title}</span>
-                        <span className="font-bold text-xl tabular-nums shrink-0"><bdi dir="ltr">{enNum(it.count)}</bdi></span>
+                        {!it.countInTitle && <span className="font-bold text-xl tabular-nums shrink-0"><bdi dir="ltr">{enNum(it.count)}</bdi></span>}
                         <ArrowLeft size={16} className="opacity-60 shrink-0" />
                     </Link>
                 ))}

@@ -30,10 +30,10 @@ export default function MonthlyTasks() {
     if (!g) return null;
     return <div className="space-y-4">
         <p className="text-sm text-muted-foreground">{monthLabel(g.month || thisMonth())}</p>
-        <DiscountBar pct={Number(g.discount_pct)} limit={Number(g.discount_limit || 5)} cancelled={g.bonus_cancelled} from={fromInMonth(g.discount_from, g.month || thisMonth())} />
+        <DiscountBar pct={Number(g.discount_pct)} from={fromInMonth(g.discount_from, g.month || thisMonth())} />
         {g.goals.length === 0 && <div className="glass-card p-6 rounded-2xl text-sm text-muted-foreground">ما انحددت مهام هذا الشهر بعد.</div>}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {g.goals.map(x => <GoalCard key={x.id} x={x} cancelled={g.bonus_cancelled} />)}
+            {g.goals.map(x => <GoalCard key={x.id} x={x} />)}
         </div>
     </div>;
 }

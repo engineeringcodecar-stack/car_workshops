@@ -1,5 +1,6 @@
 "use client";
 
+import { orderTimer, timerTone } from "@/lib/orderTimer";
 import StageBadge from "@/components/StageBadge";
 import { NextStepButton } from "@/components/WorkOrderStepDialogs";
 import { useBranchFilter } from "@/lib/useBranchFilter";
@@ -284,26 +285,8 @@ function WorkOrdersListPageInner() {
                 ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-5">
                         {filteredOrders.map(order => {
-                            let currentLiveSeconds = (order.elapsed_time || 0) * 60;
-                            if (order.status === 'قيد العمل' && order.start_time) {
-                                const startMs = new Date(order.start_time).getTime();
-                                currentLiveSeconds += Math.floor((now - startMs) / 1000);
-                            }
-                            
-                            // An order saved without an estimated time has no countdown (it showed NaN:NaN).
-                            const hasEstimate = Number(order.estimated_duration) > 0;
-                            const totalEstimatedSeconds = hasEstimate ? Number(order.estimated_duration) * 60 : 0;
-                            const remainingSeconds = totalEstimatedSeconds - currentLiveSeconds;
-                            const isTimerDanger = hasEstimate && remainingSeconds <= 0;
-                            
-                            const absRemaining = Math.abs(remainingSeconds);
-                            const fmtHMS = (total: number) => {
-                                const s = Math.max(0, Math.floor(total));
-                                const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
-                                const pad = (n: number) => n.toString().padStart(2, '0');
-                                return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${pad(m)}:${pad(sec)}`;
-                            };
-                            const timeString = fmtHMS(absRemaining);
+                            // Shared with the home page's «ساحة الورشة» card (src/lib/orderTimer.ts).
+                            const { hasEstimate, isTimerDanger, display: timerText } = orderTimer(order, now);
                             // Only what the order actually has; whatever is not set yet goes on one quiet line.
                             const odo = order.odometer_reading ? `${order.odometer_reading.toLocaleString()} ${order.odometer_unit === 'mi' ? 'ميل' : 'كم'}` : '';
                             const facts = [
@@ -365,12 +348,8 @@ function WorkOrdersListPageInner() {
                                     <div className="space-y-3 mb-6">
                                         {hasEstimate ? <div className="flex flex-col items-center justify-center p-4 rounded-xl bg-background/50 border border-border">
                                             <span className="text-sm text-muted-foreground mb-1">الوقت المتبقي</span>
-                                            <div className={`text-4xl font-black font-mono tracking-wider ${isTimerDanger ? 'text-rose-500' : 'text-emerald-500'}`}>
-                                                {order.status === 'قيد العمل' ? (
-                                                    !hasEstimate ? '—' : remainingSeconds > 0 ? timeString : `-${timeString}`
-                                                ) : (
-                                                    order.estimated_duration > 0 ? fmtHMS(order.estimated_duration * 60) : '—'
-                                                )}
+                                            <div className={`text-4xl font-black font-mono tracking-wider ${timerTone(isTimerDanger)}`}>
+                                                {timerText}
                                             </div>
                                         </div> : <p className="text-xs text-muted-foreground">بدون وقت مقدّر للعمل.</p>}
                                         {/* Delay Warning */}

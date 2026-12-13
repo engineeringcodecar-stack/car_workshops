@@ -232,15 +232,13 @@ export default function GoalsAdminPage() {
                 <section className="space-y-3">
                     {rows.length === 0 && <p className="glass-card p-6 rounded-2xl text-sm text-muted-foreground">ماكو موظفين بهذا الشهر.</p>}
                     {rows.map(r => {
-                        const over = r.bonus_cancelled;
                         return (
                             <div key={r.employee_id} className="glass-card p-4 rounded-2xl space-y-3">
                                 <div className="flex flex-wrap items-center justify-between gap-3">
                                     <div><p className="font-bold">{r.name}</p><p className="text-xs text-muted-foreground">{ROLE_AR[r.role] || r.role}{r.branch ? ` · ${r.branch}` : ""} · {arNum(r.orders)} أمر</p></div>
                                     <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
-                                        <span className={`px-2 py-1 rounded-lg border ${over ? "bg-rose-500/10 text-rose-500 border-rose-500/30" : "bg-emerald-500/10 text-emerald-500 border-emerald-500/30"}`}>
+                                        <span className="px-2 py-1 rounded-lg border bg-muted/40 text-foreground border-border">
                                             الخصم <bdi dir="ltr">{pctText(r.discount_pct)}</bdi></span>
-                                        {over && <span className="px-2 py-1 rounded-lg bg-rose-500/10 text-rose-500 border border-rose-500/30 flex items-center gap-1"><AlertTriangle size={12} /> المكافآت ملغاة</span>}
                                         <span className="px-2 py-1 rounded-lg bg-amber-500/10 text-amber-500 border border-amber-500/30">المستحق {arNum(r.bonus_due)} د.ع</span>
                                     </div>
                                 </div>
@@ -280,7 +278,7 @@ function DiscountFrom({ onSaved }: { onSaved: () => void }) {
     }, []);
     const save = async () => {
         if (!value) { showError("حدد التاريخ", "اختار تاريخ بداية حساب الخصم."); return; }
-        const ok = await showConfirm("حساب الخصم", `الخصومات من ${dmy(value)} وطالع بس تنحسب بنسبة الخصم وإلغاء المكافآت. اللي قبلها ما تنحسب على أحد.`, "حفظ");
+        const ok = await showConfirm("حساب الخصم", `الخصومات من ${dmy(value)} وطالع بس تنحسب بنسبة الخصم. اللي قبلها ما تنحسب على أحد.`, "حفظ");
         if (!ok) return;
         setBusy(true);
         const { data, error } = await rpc("goal_settings_set", { p_discount_from: value });
@@ -300,7 +298,7 @@ function DiscountFrom({ onSaved }: { onSaved: () => void }) {
             <button type="button" onClick={save} disabled={busy || !value || value === saved}
                 className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold flex items-center gap-2 disabled:opacity-50">
                 {busy ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} حفظ</button>
-            <p className="text-xs text-muted-foreground basis-full">الخصومات قبل هذا اليوم (بتوقيت بغداد) ما تنحسب بنسبة الخصم ولا تلغي المكافآت. عدد الأوامر والمبيعات تبقى على الشهر كامل.</p>
+            <p className="text-xs text-muted-foreground basis-full">الخصومات قبل هذا اليوم (بتوقيت بغداد) ما تنحسب بنسبة الخصم. عدد الأوامر والمبيعات تبقى على الشهر كامل.</p>
         </section>
     );
 }
