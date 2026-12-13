@@ -1,7 +1,7 @@
 "use client";
 
 import { orderTimer, timerTone } from "@/lib/orderTimer";
-import { awaitingAccounting } from "@/lib/awaitingAccounting";
+import { auditHref, awaitingAccounting, canOpenAudit } from "@/lib/awaitingAccounting";
 import StageBadge from "@/components/StageBadge";
 import { NextStepButton } from "@/components/WorkOrderStepDialogs";
 import { useBranchFilter } from "@/lib/useBranchFilter";
@@ -38,7 +38,9 @@ type WorkOrderList = {
 };
 
 function WorkOrdersListPageInner() {
-    const { employeeRole, employeeBranchId, permissionWorkOrders, loading: authLoading } = useAuth();
+    const auth = useAuth();
+    const { employeeRole, employeeBranchId, permissionWorkOrders, loading: authLoading } = auth;
+    const canAudit = canOpenAudit(auth);
     const searchParams = useSearchParams();
     const [orders, setOrders] = useState<WorkOrderList[]>([]);
     const [loading, setLoading] = useState(true);
@@ -277,6 +279,15 @@ function WorkOrdersListPageInner() {
                         </button>
                     )}
                 </div>
+
+                {/* «بانتظار المحاسبة» is shown here for reference; the accounting itself is done on /audit. */}
+                {statusFilter === "awaiting_accounting" && canAudit && (
+                    <div className="flex justify-end">
+                        <Link href={auditHref({ branchId: activeBranchId })} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold text-indigo-400 bg-indigo-500/10 border border-indigo-500/30 hover:bg-indigo-500/20 transition-colors">
+                            افتح التدقيق والمحاسبة <ArrowLeft size={15} />
+                        </Link>
+                    </div>
+                )}
 
                 {loading ? (
                     <div className="flex justify-center p-20"><div className="w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" /></div>

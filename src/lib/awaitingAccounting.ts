@@ -27,3 +27,25 @@ export const awaitingAccounting = <Q extends { eq: any; neq: any; or: any; is: a
     pendingAccountingBase(q).is(AUDIT_EXCLUDED_PATH, null);
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
+
+// ── Where «بانتظار المحاسبة» leads: /audit (التدقيق والمحاسبة) ─────────────────────────
+// /audit reads ?branch= (Owner / Admin: switches to that branch, as the sidebar picker does)
+// and ?order= (opens that invoice's details and scrolls to it).
+
+/** /audit, on a branch and/or an order. */
+export const auditHref = ({ branchId, orderId }: { branchId?: string | null; orderId?: string | null } = {}) => {
+    const q = new URLSearchParams();
+    if (branchId) q.set("branch", branchId);
+    if (orderId) q.set("order", orderId);
+    const s = q.toString();
+    return s ? `/audit?${s}` : "/audit";
+};
+
+/** May this account open /audit? The same rule as the sidebar's «التدقيق والمحاسبة» tab. */
+export const canOpenAudit = (a: { employeeRole: string | null; allowedPages: string[] | null; permissionWorkOrders: boolean | null; permissionReception: boolean | null }) => {
+    const role = a.employeeRole;
+    if (!role || role === "Technician") return false;
+    if (role === "Owner" || role === "Admin") return true;
+    if (Array.isArray(a.allowedPages)) return a.allowedPages.includes("audit");
+    return role === "Supervisor" || role === "BranchManager" || !!a.permissionWorkOrders || !!a.permissionReception;
+};

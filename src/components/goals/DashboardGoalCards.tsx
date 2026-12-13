@@ -11,7 +11,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, ArrowLeft, BadgePercent, Clock, ListTodo, Target, TrendingUp, Wallet, Wrench, Receipt } from "lucide-react";
 import { orderTimer, timerTone } from "@/lib/orderTimer";
-import { awaitingAccounting } from "@/lib/awaitingAccounting";
+import { auditHref, awaitingAccounting, canOpenAudit } from "@/lib/awaitingAccounting";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { enNum, rpc } from "@/lib/attendance";
@@ -48,7 +48,10 @@ export default function DashboardGoalCards() {
 type ChipKey = "today" | "waiting" | "in_progress" | "delayed" | "awaiting_accounting";
 const ROW_COLS = "id, report_number, status, order_type, is_delayed, workflow_stage, created_at, completed_at, start_time, elapsed_time, estimated_duration, vehicles(make, model, plate_number, clients(name))";
 function WorkOrdersCard() {
-    const { employeeBranchId } = useAuth();
+    const auth = useAuth();
+    const { employeeBranchId } = auth;
+    // «بانتظار المحاسبة» leads to /audit (on this card's branch); without /audit, to the order itself.
+    const canAudit = canOpenAudit(auth);
     type Row = { id: string; report_number: number; status: string; is_delayed: boolean | null; created_at: string;
         workflow_stage?: string | null; order_type?: string | null;
         start_time?: string | null; elapsed_time?: number | null; estimated_duration?: number | null;
@@ -132,7 +135,7 @@ function WorkOrdersCard() {
     return <div className="glass-card rounded-2xl border border-border p-4 md:p-5 min-w-0 h-full flex flex-col">
         <div className="flex items-center justify-between mb-4">
             <h2 className="font-bold text-lg flex items-center gap-2"><Wrench size={22} className="text-amber-400" />ساحة الورشة</h2>
-            <Link href="/work-orders" className="text-muted-foreground hover:text-rose-400 transition-colors flex items-center gap-1 text-xs">
+            <Link href={chip === "awaiting_accounting" && canAudit ? auditHref({ branchId: employeeBranchId }) : "/work-orders"} className="text-muted-foreground hover:text-rose-400 transition-colors flex items-center gap-1 text-xs">
                 الكل <ArrowLeft size={14} />
             </Link>
         </div>
@@ -178,7 +181,8 @@ function WorkOrdersCard() {
                             const t = orderTimer(o, now);
                             const live = !o.acc && o.status === "قيد العمل" && t.hasEstimate;
                             const late = !o.acc && (isDelayed(o) || (live && t.isTimerDanger));
-                            return <Link key={o.id} href={`/work-orders/${o.id}`} title={s.label}
+                            const href = o.acc && canAudit ? auditHref({ branchId: employeeBranchId, orderId: o.id }) : `/work-orders/${o.id}`;
+                            return <Link key={o.id} href={href} title={s.label}
                                 className={`relative block rounded-xl bg-card/50 border ${late ? "border-rose-500/60 ring-1 ring-rose-500/20" : "border-border"} py-2.5 pr-4 pl-3 overflow-hidden transition-colors hover:bg-card`}>
                                 <span aria-hidden className={`absolute right-0 inset-y-0 w-[3px] ${s.stripe}`} />
                                 <div className="flex items-center justify-between gap-3">

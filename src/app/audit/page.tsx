@@ -75,6 +75,32 @@ export default function AuditPage() {
     // overwrite the state written by a newer fetch (latest-wins).
     const fetchToken = useRef(0);
 
+    // Deep links from «بانتظار المحاسبة» (home page, «يحتاج انتباهك», /work-orders):
+    // ?branch=<id> picks that branch (Owner / Admin, as the branch picker does; others stay on
+    // their own branch) and ?order=<id> opens that invoice and scrolls to it, once.
+    const [focusOrderId, setFocusOrderId] = useState<string | null>(null);
+    const [highlightId, setHighlightId] = useState<string | null>(null);
+    useEffect(() => {
+        if (authLoading) return;
+        const q = new URLSearchParams(window.location.search);
+        const b = q.get('branch');
+        if (b && (employeeRole === 'Owner' || employeeRole === 'Admin') && b !== selectedBranchId) setSelectedBranchId(b);
+        const o = q.get('order');
+        if (o) setFocusOrderId(o); // eslint-disable-line react-hooks/set-state-in-effect -- reads the address once
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the account is known
+    }, [authLoading]);
+    useEffect(() => {
+        if (!focusOrderId || !pendingOrders.some(o => o.id === focusOrderId)) return;
+        setTab('pending'); // eslint-disable-line react-hooks/set-state-in-effect -- one-time deep link
+        setShowDeleted(false);
+        setExpanded(focusOrderId);
+        setHighlightId(focusOrderId);
+        setFocusOrderId(null);
+        const id = focusOrderId;
+        setTimeout(() => document.getElementById(`audit-order-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 150);
+        setTimeout(() => setHighlightId(h => (h === id ? null : h)), 4000);
+    }, [focusOrderId, pendingOrders]);
+
     useEffect(() => {
         const fetchBranches = async () => {
             const { data } = await supabase.from('branches').select('id, name');
@@ -571,7 +597,7 @@ export default function AuditPage() {
                         const discountRoom = discountCap === null ? null : Math.max(0, Math.floor(grand * discountCap / 100) - recDiscount);
                         const open = expanded === o.id;
                         return (
-                            <div key={o.id} className="glass-card rounded-2xl border border-border overflow-hidden">
+                            <div key={o.id} id={`audit-order-${o.id}`} className={`glass-card rounded-2xl border overflow-hidden transition-shadow ${highlightId === o.id ? 'border-indigo-500 ring-2 ring-indigo-500/40' : 'border-border'}`}>
                                 {/* Row header */}
                                 <div className="p-4 flex flex-wrap items-center gap-4">
                                     <div className="flex flex-col gap-1 shrink-0">

@@ -14,7 +14,7 @@ import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { enNum } from "@/lib/attendance";
 import { useBranchFilter } from "@/lib/useBranchFilter";
-import { awaitingAccounting } from "@/lib/awaitingAccounting";
+import { auditHref, awaitingAccounting, canOpenAudit } from "@/lib/awaitingAccounting";
 
 type Item = { icon: React.ReactNode; title: string; count: number; href: string; tone: string; countInTitle?: boolean };
 
@@ -23,7 +23,10 @@ export const accountingTitle = (n: number) =>
     n === 1 ? "أمر عمل واحد يحتاج إنهاء المحاسبة" : `لديك ${enNum(n)} أوامر عمل تحتاج إنهاء المحاسبة`;
 
 export default function NeedsAttentionCard() {
-    const { employeeRole, employeeBranchId } = useAuth();
+    const auth = useAuth();
+    const { employeeRole, employeeBranchId } = auth;
+    // «بانتظار المحاسبة» leads to /audit; an account without /audit gets the work-orders filter.
+    const canAudit = canOpenAudit(auth);
     const [items, setItems] = useState<Item[] | null>(null);
     const [selectedBranchId] = useBranchFilter(); // the sidebar's branch ("" = all)
     const isBranchAdmin = employeeRole === "Owner" || employeeRole === "Admin";
@@ -80,7 +83,7 @@ export default function NeedsAttentionCard() {
                 const toInvoice = accCount;
                 if (toInvoice > 0) list.push({
                     icon: <Receipt size={18} />, title: accountingTitle(toInvoice), countInTitle: true,
-                    count: toInvoice, href: "/work-orders?status=awaiting_accounting",
+                    count: toInvoice, href: canAudit ? auditHref({ branchId }) : "/work-orders?status=awaiting_accounting",
                     tone: "text-indigo-400 bg-indigo-500/10 border-indigo-500/20 hover:bg-indigo-500/15",
                 });
             }
@@ -111,7 +114,7 @@ export default function NeedsAttentionCard() {
         });
 
         return () => { cancelled = true; };
-    }, [employeeRole, branchId, tick]);
+    }, [employeeRole, branchId, tick, canAudit]);
 
     if (!employeeRole) return null;
     if (!items) return null;
