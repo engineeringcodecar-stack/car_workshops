@@ -11,7 +11,6 @@ import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { Wrench, ShieldAlert, Shield, ArrowLeft, Car, Activity, Loader2, Gauge, Search, Clock, ListTodo, AlertTriangle, Receipt, X } from "lucide-react";
 import Link from "next/link";
-import { DateRangeFilter, dayBoundsBaghdad } from "@/components/shared/DateRangeFilter";
 
 type StatusFilter = "all" | "today" | "waiting" | "in_progress" | "delayed" | "awaiting_accounting";
 
@@ -53,9 +52,9 @@ function WorkOrdersListPageInner() {
     const [selectedBranchId, setSelectedBranchId] = useBranchFilter(); // the sidebar's branch
     const [branchReady, setBranchReady] = useState(false);
     const [searchTerm, setSearchTerm] = useState("");
-    // From/to date range (YYYY-MM-DD, Baghdad local) — empty means "no bound".
-    const [dateFrom, setDateFrom] = useState("");
-    const [dateTo, setDateTo] = useState("");
+    // No date filter here: the floor is the day's work, so every open order shows whatever its
+    // date (waiting, in progress, delayed), «اليوم» is a status chip, and «بانتظار المحاسبة»
+    // is exactly /audit's pending list. ?from= / ?to= in the address are ignored.
     // Status chip: الكل / اليوم / الانتظار / قيد العمل / متأخرة / بانتظار المحاسبة.
     // Seeded from the ?status= URL param so the home card's chips pre-select one.
     const paramStatus = (searchParams.get("status") || "all") as StatusFilter;
@@ -132,7 +131,7 @@ function WorkOrdersListPageInner() {
             if (realtimeTimer.current) clearTimeout(realtimeTimer.current);
             supabase.removeChannel(channel);
         };
-    }, [employeeBranchId, employeeRole, selectedBranchId, branchReady, authLoading, isAuthorized, dateFrom, dateTo, statusFilter]);
+    }, [employeeBranchId, employeeRole, selectedBranchId, branchReady, authLoading, isAuthorized, statusFilter]);
 
 
 
@@ -161,11 +160,6 @@ function WorkOrdersListPageInner() {
         if (activeBranchId) {
             query = query.eq('branch_id', activeBranchId);
         }
-
-        // Date range (Baghdad-local day boundaries). `.lt` on the day-after keeps the "to" day inclusive.
-        const { fromIso, toIso } = dayBoundsBaghdad(dateFrom, dateTo);
-        if (fromIso) query = query.gte('created_at', fromIso);
-        if (toIso) query = query.lt('created_at', toIso);
 
         const { data } = await query;
         if (data) setOrders(data as any);
@@ -240,16 +234,6 @@ function WorkOrdersListPageInner() {
                         style={{ paddingRight: '3rem' }}
                     />
                 </div>
-
-                {/* Date range */}
-                <DateRangeFilter from={dateFrom} to={dateTo}
-                    onChange={(f, t) => { setDateFrom(f); setDateTo(t); }}
-                    label="تاريخ فتح الأمر" />
-                {(dateFrom || dateTo) && (
-                    <p className="text-xs text-muted-foreground -mt-4">
-                        عرض الأوامر المفتوحة ضمن المدة المحددة فقط.
-                    </p>
-                )}
 
                 {/* Status chips — the home card deep-links here with ?status= so these also
                     read as what the user just clicked. Toggling one is instant (no refetch
