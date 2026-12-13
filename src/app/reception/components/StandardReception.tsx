@@ -1,5 +1,6 @@
 "use client";
 
+import { CreditBadge } from "@/components/credit/CreditBadge";
 import { billedLines } from "@/lib/closedInvoice";
 import { HandoverDialog } from "@/components/WorkOrderStageButtons";
 import { transitionOrder } from "@/lib/workflow";
@@ -1315,6 +1316,7 @@ export default function StandardReception({
                     <div className="glass-card p-6 rounded-2xl border border-rose-900/20">
                         <h2 className="text-xl font-bold text-foreground mb-6 flex items-center gap-2 border-b border-rose-500/20 pb-4">
                             <UserPlus className="text-rose-400" size={24} /> بيانات العميل
+                            <CreditBadge clientId={selectedClientId} className="mr-auto" />
                         </h2>
                         <div className="space-y-4">
                             <div className="space-y-2 relative">

@@ -111,11 +111,28 @@ export default function ReportsPage() {
                     return q.order('created_at', { ascending: false }).range(from, to);
                 };
 
+                // «الآجل» (migration 20261241): a client's payment is income on the day it is
+                // received, in the branch that received it. The credit part of an invoice is not
+                // income until then (an invoice only ever counts its amountReceived). Before the
+                // migration the table is missing and this part is simply empty.
+                const buildQ3 = (from: number, to: number) => {
+                    let q = (supabase as any).from('client_ledger')
+                        .select('id, amount, method, entry_at, note, client:clients(name)')
+                        .eq('kind', 'payment').is('voided_at', null);
+                    if (employeeBranchId) q = q.eq('branch_id', employeeBranchId);
+                    if (!fetchWithoutDates) {
+                        if (dateRange.start) q = q.gte('entry_at', iraqDayStart(dateRange.start));
+                        if (dateRange.end) q = q.lte('entry_at', iraqDayEnd(dateRange.end));
+                    }
+                    return q.order('entry_at', { ascending: false }).range(from, to);
+                };
+
                 // pos_sales has no branch_id, so a single-branch report can't attribute them —
                 // they only belong in the كل الفروع view.
-                const [rows1, rows2] = await Promise.all([
+                const [rows1, rows2, rows3] = await Promise.all([
                     fetchAllPages(buildQ1),
                     employeeBranchId ? Promise.resolve([]) : fetchAllPages(buildQ2),
+                    fetchAllPages(buildQ3).catch(() => []),
                 ]);
 
                 const mergedRevenue = [];
@@ -145,6 +162,20 @@ export default function ReportsPage() {
                     total_price: Number(r.total_amount || 0),
                     received: Number(r.total_amount || 0),
                     created_at: r.created_at
+                })));
+
+                const METHOD: Record<string, string> = { cash: 'نقد', card: 'بطاقة', transfer: 'تحويل' };
+                mergedRevenue.push(...rows3.map((r: any) => ({
+                    id: 'PAY-' + String(r.id).slice(0, 8),
+                    type: 'تسديد آجل',
+                    client: r.client?.name || 'عميل مجهول',
+                    details: `دفع: ${METHOD[r.method] || r.method}${r.note ? ` · ${r.note}` : ''}`,
+                    status: 'مكتمل',
+                    // The invoice's net was already counted when it was accounted: the payment
+                    // adds to what was collected only, never to the net a second time.
+                    total_price: 0,
+                    received: Math.abs(Number(r.amount) || 0),
+                    created_at: r.entry_at,
                 })));
 
                 // Sort merged by newest
@@ -514,6 +545,11 @@ export default function ReportsPage() {
                                         <span className="text-emerald-500 font-black font-mono text-2xl bg-emerald-500/10 px-4 py-1 rounded-xl border border-emerald-500/20">
                                             {reportData.reduce((acc, row) => acc + (Number(row.received) || 0), 0).toLocaleString("en-US")} <span className="text-sm">د.ع</span>
                                         </span>
+                                        {reportData.some(row => row.type === 'تسديد آجل') && (
+                                            <span className="text-xs text-muted-foreground">
+                                                منها تسديد آجل {reportData.filter(row => row.type === 'تسديد آجل').reduce((acc, row) => acc + (Number(row.received) || 0), 0).toLocaleString("en-US")} د.ع
+                                            </span>
+                                        )}
                                     </span>
                                 )}
                                 {activeTab === 'work-orders' && (
