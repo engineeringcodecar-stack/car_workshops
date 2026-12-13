@@ -86,12 +86,12 @@ export default function AuditPage() {
         const b = q.get('branch');
         if (b && (employeeRole === 'Owner' || employeeRole === 'Admin') && b !== selectedBranchId) setSelectedBranchId(b);
         const o = q.get('order');
-        if (o) setFocusOrderId(o); // eslint-disable-line react-hooks/set-state-in-effect -- reads the address once
+        if (o) setFocusOrderId(o);
         // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the account is known
     }, [authLoading]);
     useEffect(() => {
         if (!focusOrderId || !pendingOrders.some(o => o.id === focusOrderId)) return;
-        setTab('pending'); // eslint-disable-line react-hooks/set-state-in-effect -- one-time deep link
+        setTab('pending');
         setShowDeleted(false);
         setExpanded(focusOrderId);
         setHighlightId(focusOrderId);
