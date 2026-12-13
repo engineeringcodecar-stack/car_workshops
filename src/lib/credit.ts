@@ -83,3 +83,38 @@ export async function paymentsBetween(fromIso: string, toIso: string, branchId: 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return (data || []).map((r: any) => ({ ...r, amount: Math.abs(Number(r.amount) || 0) }));
 }
+
+/** Money the client paid onto invoices that were later voided and not replaced (the work order
+ *  has no live credit line any more): the payments are FIFO-allocated as they happened, a voided
+ *  invoice taking payments only until it was voided. One row per such work order. */
+export function paidOnVoidedInvoices(entries: LedgerEntry[]): { report_id: string; report_number: number | null; paid: number }[] {
+    type Debt = { e: LedgerEntry; left: number; paid: number; until: number };
+    const t = (iso: string | null) => (iso ? new Date(iso).getTime() : Infinity);
+    const debts: Debt[] = entries
+        .filter(e => e.amount > 0 && e.kind !== "payment")
+        .map(e => ({ e, left: e.amount, paid: 0, until: t(e.voided_at) }))
+        .sort((a, b) => t(a.e.entry_at) - t(b.e.entry_at));
+    const credits = entries
+        .filter(e => e.amount < 0 && !e.voided_at)
+        .sort((a, b) => t(a.entry_at) - t(b.entry_at));
+    for (const c of credits) {
+        let amt = -c.amount;
+        const at = t(c.entry_at);
+        for (const d of debts) {
+            if (amt <= 0) break;
+            if (t(d.e.entry_at) > at || d.until <= at || d.left <= 0) continue;
+            const x = Math.min(amt, d.left);
+            d.left -= x; d.paid += x; amt -= x;
+        }
+    }
+    const live = new Set(entries.filter(e => e.kind === "invoice" && !e.voided_at && e.report_id).map(e => e.report_id));
+    const out = new Map<string, { report_id: string; report_number: number | null; paid: number }>();
+    for (const d of debts) {
+        const r = d.e.report_id;
+        if (d.e.kind !== "invoice" || !d.e.voided_at || !r || live.has(r) || d.paid <= 0) continue;
+        const row = out.get(r) || { report_id: r, report_number: d.e.report_number, paid: 0 };
+        row.paid += d.paid;
+        out.set(r, row);
+    }
+    return [...out.values()];
+}

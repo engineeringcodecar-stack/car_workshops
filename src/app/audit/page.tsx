@@ -421,7 +421,9 @@ export default function AuditPage() {
                     ...(recDiscount > 0 ? { receptionDiscount: String(recDiscount) } : {}),
                     amountReceived: String(received),
                     // Only an ordinary client's invoice is set here; a contract's is left as it was.
-                    ...(creditAllowed(o) ? { amountOwedByClient: String(owed) } : {}),
+                    // «نقد كامل» always writes 0, so an old invoice carrying a stale amount is fixed
+                    // when it is closed. A contract's invoice is left as it was.
+                    ...(!o.contract_id ? { amountOwedByClient: String(owed) } : {}),
                     accounted: true,
                     // Actual moment of accounting — the daily "closed" view filters on this.
                     accountedAt: new Date().toISOString(),
@@ -647,6 +649,9 @@ export default function AuditPage() {
                         const cid = clientIdOf(o);
                         const priorDebt = cid ? (balances[cid] || 0) : 0;
                         const mode = modeOf(o);
+                        // The credit on a closed invoice, as the database counts it: never more than
+                        // what is unpaid (net − received), whatever an old amountOwedByClient says.
+                        const owedShown = Math.max(0, Math.min(num(p.amountOwedByClient), grand - num(p.discount) - num(p.amountReceived)));
                         const partialBad = mode === 'partial' && (num(inp.received) <= 0 || num(inp.received) >= net);
                         return (
                             <div key={o.id} id={`audit-order-${o.id}`} className={`glass-card rounded-2xl border overflow-hidden transition-shadow ${highlightId === o.id ? 'border-indigo-500 ring-2 ring-indigo-500/40' : 'border-border'}`}>
@@ -683,9 +688,9 @@ export default function AuditPage() {
                                                 عليه آجل سابق {priorDebt.toLocaleString('en-US')} د.ع
                                             </span>
                                         )}
-                                        {accounted && num(p.amountOwedByClient) > 0 && !o.contract_id && (
+                                        {accounted && owedShown > 0 && !o.contract_id && (
                                             <span className="shrink-0 text-xs font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30">
-                                                آجل {num(p.amountOwedByClient).toLocaleString('en-US')} د.ع
+                                                آجل {owedShown.toLocaleString('en-US')} د.ع
                                             </span>
                                         )}
                                     </div>
@@ -741,7 +746,7 @@ export default function AuditPage() {
                                                     <Row label={o.order_type === 'sale' ? 'وقت البيع' : 'وقت المحاسبة'} value={fmtDateTime(o.order_type === 'sale' ? o.created_at : (p.accountedAt || o.completed_at))} />
                                                     <Row label="الخصم" value={`${num(p.discount).toLocaleString('en-US')} د.ع`} />
                                                     <Row label="الواصل" value={`${num(p.amountReceived).toLocaleString('en-US')} د.ع`} />
-                                                    {!o.contract_id && num(p.amountOwedByClient) > 0 && <Row label="آجل على الزبون" value={`${num(p.amountOwedByClient).toLocaleString('en-US')} د.ع`} />}
+                                                    {!o.contract_id && owedShown > 0 && <Row label="آجل على الزبون" value={`${owedShown.toLocaleString('en-US')} د.ع`} />}
                                                     <Row label="الصافي" value={`${(grand - num(p.discount)).toLocaleString('en-US')} د.ع`} strong />
                                                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-border/40">
                                                         <div className="flex items-center gap-2 text-emerald-400 text-sm font-bold"><CheckCircle2 size={16} /> تمت المحاسبة والإغلاق</div>

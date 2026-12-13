@@ -14,7 +14,7 @@ import { StatTile } from "@/components/shared/StatTile";
 import { showError, showSuccess } from "@/lib/alerts";
 import { withCommas, digitsOnly } from "@/lib/format";
 import {
-    addAdjustment, addPayment, clientAccount, voidEntry, iqd, dmyhmBaghdad, dmyBaghdad,
+    addAdjustment, addPayment, clientAccount, voidEntry, iqd, dmyhmBaghdad, dmyBaghdad, paidOnVoidedInvoices,
     KIND_AR, METHOD_AR, type ClientAccount as Account, type CreditMethod, type LedgerEntry,
 } from "@/lib/credit";
 
@@ -132,14 +132,16 @@ export function ClientAccount({ clientId, clientName, clientPhone }: { clientId:
     const entries = (acc?.entries || []).filter(e => showVoided || !e.voided_at);
     const open = acc?.open || [];
     const voidedCount = (acc?.entries || []).filter(e => e.voided_at).length;
+    const paidVoided = paidOnVoidedInvoices(acc?.entries || []);
 
     return (
         <div className="space-y-5">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <StatTile icon={<Wallet size={18} />} tone="text-rose-400 bg-rose-500/10" title="الرصيد (عليه)"
+                <StatTile icon={<Wallet size={18} />} tone={balance < 0 ? "text-emerald-400 bg-emerald-500/10" : "text-rose-400 bg-rose-500/10"}
+                    title={balance < 0 ? "رصيد للزبون" : "الرصيد (عليه)"}
                     valueClass={balance > 0 ? "text-rose-400" : balance < 0 ? "text-emerald-400" : "text-foreground"}
-                    value={<span dir="ltr">{iqd(balance)}</span>}
-                    hint={balance < 0 ? "رصيد للزبون (دافع أكثر)." : balance === 0 ? "ما عليه شي." : undefined} />
+                    value={<span dir="ltr">{iqd(Math.abs(balance))}</span>}
+                    hint={balance < 0 ? `رصيد للزبون ${iqd(-balance)}: دافع أكثر من اللي عليه.` : balance === 0 ? "ما عليه شي." : undefined} />
                 <StatTile icon={<FileText size={18} />} tone="text-amber-400 bg-amber-500/10" title="فواتير غير مسددة" value={open.length}
                     hint={open[0] ? `أقدمها ${dmyBaghdad(open[0].entry_at)}` : undefined} />
                 <div className="glass-card rounded-2xl border border-border p-4 flex flex-col gap-2 justify-center">
@@ -157,6 +159,19 @@ export function ClientAccount({ clientId, clientName, clientPhone }: { clientId:
                     {!canPay && !isManager && <p className="text-xs text-muted-foreground text-center">تسجيل الدفعات يحتاج صلاحية «يغلق ويحاسب الفاتورة».</p>}
                 </div>
             </div>
+
+            {paidVoided.length > 0 && (
+                <div role="alert" className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm space-y-1">
+                    <p className="font-bold text-amber-400">الزبون دافع مبالغ على فاتورة ملغاة</p>
+                    {paidVoided.map(v => (
+                        <p key={v.report_id} className="text-xs">
+                            دافع <b dir="ltr">{iqd(v.paid)}</b> على الأمر{" "}
+                            <Link href={`/work-orders/${v.report_id}`} className="font-mono font-bold text-blue-400 hover:underline">#{v.report_number ?? "—"}</Link>
+                            {" "}وفاتورته الآجلة انلغت. راجع الحساب: رجّع المبلغ للزبون أو سوِّ تسوية.
+                        </p>
+                    ))}
+                </div>
+            )}
 
             {open.length > 0 && (
                 <div className="glass-card rounded-2xl border border-border overflow-hidden">

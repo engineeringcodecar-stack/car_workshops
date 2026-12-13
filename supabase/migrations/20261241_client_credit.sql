@@ -126,6 +126,14 @@ RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
     p JSONB := NEW.selected_services -> 0 -> 'pricing';
     v_owed NUMERIC := public.credit_num(p ->> 'amountOwedByClient');
+    -- What is really left unpaid on the invoice: its net (grandTotal − discount, or total_price —
+    -- the net after closing — when grandTotal is missing) minus what was received. The credit is
+    -- never more than that, whatever amountOwedByClient says: an old field holding the full total
+    -- on an invoice received in full (#93) wrote a phantom debt.
+    v_net NUMERIC := CASE WHEN NULLIF(btrim(COALESCE(p ->> 'grandTotal', '')), '') IS NOT NULL
+                          THEN public.credit_num(p ->> 'grandTotal') - public.credit_num(p ->> 'discount')
+                          ELSE COALESCE(NEW.total_price, 0)::numeric END;
+    v_unpaid NUMERIC := GREATEST(0, v_net - public.credit_num(p ->> 'amountReceived'));
     v_want NUMERIC := 0;
     v_client UUID;
     v_at TIMESTAMPTZ;
@@ -137,7 +145,7 @@ BEGIN
        AND NEW.status::text <> 'ملغى'
        AND COALESCE(NEW.order_type::text, '') <> 'sale'
        AND v_owed > 0 THEN
-        v_want := v_owed;
+        v_want := GREATEST(0, LEAST(v_owed, v_unpaid));
     END IF;
     SELECT v.client_id INTO v_client FROM public.vehicles v WHERE v.id = NEW.vehicle_id;
     SELECT * INTO cur FROM public.client_ledger
@@ -161,6 +169,7 @@ BEGIN
             WHEN v_want = 0 AND COALESCE(p ->> 'accounted', '') <> 'true' THEN 'أُلغيت محاسبة الفاتورة'
             WHEN v_want = 0 AND COALESCE(p ->> 'auditExcluded', '') = 'true' THEN 'حُذفت الفاتورة من التدقيق'
             WHEN v_want = 0 AND NEW.status::text = 'ملغى' THEN 'أُلغي أمر العمل'
+            WHEN v_want = 0 AND v_owed > 0 THEN 'الفاتورة مستلمة كاملة'
             WHEN v_want = 0 THEN 'صار المبلغ الآجل صفر'
             WHEN cur.client_id IS DISTINCT FROM v_client THEN 'تغيّر زبون السيارة'
             ELSE 'تغيّر المبلغ الآجل من ' || cur.amount::text || ' إلى ' || v_want::text
