@@ -31,7 +31,6 @@ import {
     ShieldAlert,
     PackageSearch,
     Search,
-    Clock,
 } from "lucide-react";
 import GlobalSearch from "./GlobalSearch";
 import ThemeToggle from "./ThemeToggle";
@@ -106,7 +105,7 @@ export function Sidebar() {
     // طلبات قطع الغيار: only while the active branch is the spare-parts branch (with no branch
     // picked, an admin sees it when such a branch exists).
     // Inside the spare-parts branch the menu is the branch's own short list (Abbas's design):
-    // لوحة التحكم، البيع والاستقبال، طلبات قطع الغيار، المخزن، الفواتير، الإعدادات (+ حسابي).
+    // الرئيسية، البيع والاستقبال، طلبات قطع الغيار، المخزن، الفواتير، الإعدادات (+ حسابي).
     const inPartsBranch = !!employeeBranchId && isPartsBranchName(branches.find(b => b.id === employeeBranchId)?.name);
     const partsTabVisible = employeeBranchId
         ? isPartsBranchName(branches.find(b => b.id === employeeBranchId)?.name)
@@ -192,7 +191,7 @@ export function Sidebar() {
             title: "الإدارة",
             items: [
                 { href: "/hr/employees", label: "الموظفون", icon: <UserCircle size={20} />, roles: ["Owner", "Admin"] },
-                { href: "/attendance", label: "الدوام", icon: <Clock size={20} />, roles: ["Owner", "Admin"] },
+                // «الدوام» hidden from the menu (shifts come from the fingerprint device); /attendance stays for the owner by link.
                 { href: "/goals", label: "المهام الشهرية", icon: <Target size={20} />, roles: ["Owner", "Admin"] },
                 { href: "/oversight", label: "الرقابة الإدارية", icon: <ShieldAlert size={20} />, roles: ["Owner", "Admin", "BranchManager"] },
                 // { href: "/whatsapp", label: "ربط الواتساب والجدوى", icon: <MessageSquare size={20} /> },

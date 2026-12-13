@@ -61,7 +61,7 @@ const FIELDS: Record<string, string> = {
     sell_price: "سعر البيع", special_price: "السعر الخاص", price_wholesale: "سعر الجملة", price_unit1: "سعر التعبئة 1",
     price_unit2: "سعر التعبئة 2", price_unit3: "سعر التعبئة 3", name: "الاسم", phone: "الهاتف", username: "اسم المستخدم",
     role: "الدور", branch_id: "الفرع", allowed_pages: "التبويبات", amount: "المبلغ", paid_at: "تاريخ الدفع", is_active: "فعّال",
-    target_amount: "هدف المبيعات", target_qty: "الهدف", permission_dashboard: "صلاحية لوحة التحكم",
+    target_amount: "هدف المبيعات", target_qty: "الهدف", permission_dashboard: "صلاحية الرئيسية",
     permission_reception: "صلاحية الاستقبال", permission_work_orders: "صلاحية ساحة الورشة", permission_customers: "صلاحية العملاء",
     permission_reports: "صلاحية التقارير", permission_employees: "صلاحية إدارة الموظفين", permission_inventory_prices: "صلاحية أسعار الشراء",
     report_number: "رقم الأمر", order_type: "النوع", created_at: "تاريخ الإنشاء", completed_at: "تاريخ الانتهاء", notes: "ملاحظات",

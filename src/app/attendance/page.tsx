@@ -29,7 +29,7 @@ const inputCls = "w-full px-3 py-2.5 rounded-xl bg-background border border-bord
 
 export default function AttendancePage() {
     const { employeeRole, loading: authLoading } = useAuth();
-    const isManager = employeeRole === "Owner" || employeeRole === "Admin";
+    const isManager = employeeRole === "Owner"; // reached by link only now; the owner only
     const [tab, setTab] = useState<"now" | "shifts">("now");
     const [emps, setEmps] = useState<Emp[]>([]);
     const [branches, setBranches] = useState<Branch[]>([]);
@@ -100,7 +100,7 @@ export default function AttendancePage() {
     const shownTotals = totals.filter(t => !fEmp || t.employee_id === fEmp).sort((a, b) => empName(a.employee_id).localeCompare(empName(b.employee_id), "ar"));
 
     if (authLoading) return <div className="min-h-screen flex items-center justify-center"><Loader2 className="animate-spin text-muted-foreground" /></div>;
-    if (!isManager) return <div className="min-h-screen flex items-center justify-center" dir="rtl"><div className="glass-card p-8 rounded-2xl text-center">هذي الصفحة للمالك والمدير بس.</div></div>;
+    if (!isManager) return <div className="min-h-screen flex items-center justify-center" dir="rtl"><div className="glass-card p-8 rounded-2xl text-center">هذي الصفحة للمالك بس.</div></div>;
 
     return <main className="min-h-screen p-4 md:p-8 font-ibm" dir="rtl"><div className="max-w-6xl mx-auto space-y-5">
         <header className="glass-card p-6 rounded-2xl flex flex-wrap items-center justify-between gap-4">

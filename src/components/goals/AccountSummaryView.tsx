@@ -1,10 +1,11 @@
 "use client";
 
 // «ملخص الشهر» (in «حسابي الشخصي»): the employee's month in figures, from my_account_summary.
+// No shift-hours tile: shifts come from the fingerprint device now.
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, Wallet } from "lucide-react";
 import { useAuth } from "@/lib/AuthProvider";
-import { attendanceMissing, dbMessage, enHours, enNum, rpc } from "@/lib/attendance";
+import { attendanceMissing, dbMessage, enNum, rpc } from "@/lib/attendance";
 import { fromInMonth, monthLabel, recentMonths, thisMonth, type AccountSummary } from "@/lib/goals";
 import { bonusText, DiscountBar } from "@/components/goals/parts";
 
@@ -46,7 +47,6 @@ export default function AccountSummaryView() {
                 {tile("عدد أوامري", enNum(s.orders))}
                 {tile("عدد خدماتي", enNum(s.services))}
                 {tile("مجموع مبيعاتي", `${enNum(s.sales)} د.ع`)}
-                {tile("ساعات الدوام", enHours(Number(s.attendance_hours)), `${enNum(s.attendance_amount)} د.ع · ${enNum(s.attendance_days)} يوم`)}
                 {tile("المهام الشهرية المحققة", <bdi dir="ltr">{enNum(s.goals_reached)} / {enNum(s.goals_total)}</bdi>)}
                 <div className="glass-card p-4 rounded-2xl space-y-1">
                     <p className="text-xs text-muted-foreground flex items-center gap-1"><Wallet size={12} /> المكافآت</p>

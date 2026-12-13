@@ -17,6 +17,10 @@ import PermissionTree from "./PermissionTree";
 import BranchGeo from "@/components/attendance/BranchGeo";
 import { useCan } from "@/lib/useCan";
 
+// «وقت نهاية الدوام التلقائي» hidden: shifts come from the fingerprint device now. Nothing is saved
+// while the field is hidden (the save only runs when the value was changed).
+const SHOW_SHIFT_AUTO_END = false;
+
 export default function SettingsPage() {
     const { t } = useLanguage();
     const { employeeRole, employeeId, employeeBranchId, loading: authLoading, permissionEmployees } = useAuth();
@@ -918,7 +922,7 @@ export default function SettingsPage() {
                                     <input type="text" inputMode="decimal" dir="ltr" value={formData.max_discount_percent} onChange={e => setFormData({ ...formData, max_discount_percent: e.target.value.replace(/[^\d.]/g, "") })} placeholder="بدون حد" className="input-field w-28 text-center text-sm" />
                                     <span className="text-muted-foreground basis-full">فارغ = بدون حد خاص (لا يتجاوز مجموع الفاتورة). المالك ومدير النظام بدون حد.</span>
                                 </label>}
-                                {isAdmin && shiftEnd && <label className="flex flex-wrap items-center gap-2 bg-emerald-500/5 p-3 rounded-xl border border-emerald-500/20 text-xs">
+                                {SHOW_SHIFT_AUTO_END && isAdmin && shiftEnd && <label className="flex flex-wrap items-center gap-2 bg-emerald-500/5 p-3 rounded-xl border border-emerald-500/20 text-xs">
                                     <span className="text-foreground font-medium">وقت نهاية الدوام التلقائي</span>
                                     <input type="time" dir="ltr" value={shiftEnd.value} onChange={e => setShiftEnd({ ...shiftEnd, value: e.target.value })} className="input-field w-32 text-center text-sm" />
                                     {shiftEnd.value && <button type="button" onClick={() => setShiftEnd({ ...shiftEnd, value: "" })} className="text-rose-500 font-bold">بدون</button>}

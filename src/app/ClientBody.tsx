@@ -10,7 +10,7 @@ import GlobalRealtimeProvider from "@/components/GlobalRealtimeProvider";
 import AssistantWidget from "@/components/AssistantWidget";
 import EscapeCloser from "@/components/EscapeCloser";
 import SandboxBanner from "@/components/SandboxBanner";
-import ShiftGate, { ShiftStrip } from "@/components/attendance/ShiftGate";
+// «دوامي» is off (shifts come from the fingerprint device): ShiftGate / ShiftStrip are no longer mounted.
 
 export default function ClientBody({
     children,
@@ -58,17 +58,14 @@ export default function ClientBody({
                 <AuthProvider>
                     <GlobalRealtimeProvider>
                         {banner}
-                        <ShiftGate disabled={isLoginPage}>
-                            <div className={`min-h-screen pattern-bg font-ibm text-foreground print:bg-white print:text-black ${isLoginPage ? "flex flex-col items-center justify-center p-4 bg-background" : ""}`} style={{ paddingTop: 28 }}>
-                                {!isLoginPage && <Sidebar />}
-                                <main className={isLoginPage ? "w-full max-w-md" : "min-h-screen transition-all duration-300 lg:pr-[var(--sidebar-w,16rem)] pt-16 lg:pt-0 print:pr-0 print:pt-0"}>
-                                    {!isLoginPage && <ShiftStrip />}
-                                    {children}
-                                </main>
-                                {!isLoginPage && <AssistantWidget />}
-                                <EscapeCloser />
-                            </div>
-                        </ShiftGate>
+                        <div className={`min-h-screen pattern-bg font-ibm text-foreground print:bg-white print:text-black ${isLoginPage ? "flex flex-col items-center justify-center p-4 bg-background" : ""}`} style={{ paddingTop: 28 }}>
+                            {!isLoginPage && <Sidebar />}
+                            <main className={isLoginPage ? "w-full max-w-md" : "min-h-screen transition-all duration-300 lg:pr-[var(--sidebar-w,16rem)] pt-16 lg:pt-0 print:pr-0 print:pt-0"}>
+                                {children}
+                            </main>
+                            {!isLoginPage && <AssistantWidget />}
+                            <EscapeCloser />
+                        </div>
                     </GlobalRealtimeProvider>
                 </AuthProvider>
             </CurrencyProvider>

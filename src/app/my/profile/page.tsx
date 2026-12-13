@@ -1,25 +1,24 @@
 "use client";
 
-// «حسابي الشخصي»: «بياناتي» (the employee's own page, as /employees/[id] shows it), «دوامي» (was
-// /my/shift) and «ملخص الشهر» (was «ملخص حسابي» in «أهدافي»). The id comes from the session, never
-// from the address. ?tab=shift / ?tab=summary opens a tab directly.
+// «حسابي الشخصي»: «بياناتي» (the employee's own page, as /employees/[id] shows it) and «ملخص الشهر»
+// (was «ملخص حسابي» in «أهدافي»). The id comes from the session, never from the address.
+// ?tab=summary opens that tab directly; ?tab=shift (old «دوامي» links) falls back to «بياناتي».
 import { useEffect, useState } from "react";
-import { BarChart3, Clock, Loader2, UserRound } from "lucide-react";
+import { BarChart3, Loader2, UserRound } from "lucide-react";
 import { useAuth } from "@/lib/AuthProvider";
 import EmployeeProfileView from "@/components/employees/EmployeeProfileView";
-import MyShiftView from "@/components/attendance/MyShiftView";
 import AccountSummaryView from "@/components/goals/AccountSummaryView";
 
-type Tab = "info" | "shift" | "summary";
+type Tab = "info" | "summary";
 const TABS: [Tab, string, React.ReactNode][] = [
     ["info", "بياناتي", <UserRound key="i" size={16} />],
-    ["shift", "دوامي", <Clock key="s" size={16} />],
+    // «دوامي» hidden: shifts come from the fingerprint device. MyShiftView stays in the repo.
     ["summary", "ملخص الشهر", <BarChart3 key="m" size={16} />],
 ];
 const tabFromUrl = (): Tab => {
     if (typeof window === "undefined") return "info";
     const t = new URLSearchParams(window.location.search).get("tab");
-    return t === "shift" || t === "summary" ? t : "info";
+    return t === "summary" ? t : "info";
 };
 
 export default function MyProfilePage() {
@@ -44,7 +43,6 @@ export default function MyProfilePage() {
             ))}
         </div>
         {tab === "info" && <EmployeeProfileView id={employeeId} embedded />}
-        {tab === "shift" && <MyShiftView />}
         {tab === "summary" && <AccountSummaryView />}
     </div></main>;
 }
