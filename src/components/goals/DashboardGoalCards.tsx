@@ -9,8 +9,9 @@
 // Numbers use 0-9.
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, ArrowLeft, BadgePercent, Clock, ListTodo, Target, Timer, TrendingUp, Wallet, Wrench, Receipt } from "lucide-react";
+import { AlertTriangle, ArrowLeft, BadgePercent, Clock, ListTodo, Target, TrendingUp, Wallet, Wrench, Receipt } from "lucide-react";
 import { orderTimer, timerTone } from "@/lib/orderTimer";
+import { awaitingAccounting } from "@/lib/awaitingAccounting";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { enNum, rpc } from "@/lib/attendance";
@@ -45,13 +46,16 @@ export default function DashboardGoalCards() {
 
 /** Summary card for «ساحة الورشة»: open-order counts and the latest open orders. Clicks through. */
 type ChipKey = "today" | "waiting" | "in_progress" | "delayed" | "awaiting_accounting";
+const ROW_COLS = "id, report_number, status, order_type, is_delayed, workflow_stage, created_at, completed_at, start_time, elapsed_time, estimated_duration, vehicles(make, model, plate_number, clients(name))";
 function WorkOrdersCard() {
     const { employeeBranchId } = useAuth();
     type Row = { id: string; report_number: number; status: string; is_delayed: boolean | null; created_at: string;
-        workflow_stage?: string | null;
+        workflow_stage?: string | null; order_type?: string | null;
         start_time?: string | null; elapsed_time?: number | null; estimated_duration?: number | null;
-        vehicles: { make: string; model: string; plate_number: string; clients?: { name: string } | { name: string }[] | null } | null };
+        vehicles: { make: string; model: string; plate_number: string; clients?: { name: string } | { name: string }[] | null } | null;
+        acc?: boolean };
     const [rows, setRows] = useState<Row[] | null>(null);
+    const [accCount, setAccCount] = useState(0);
     const [chip, setChip] = useState<ChipKey | null>(null);
     // One clock for the whole card (one setInterval), as on /work-orders; every order's timer reads it.
     const [now, setNow] = useState(() => Date.now());
@@ -60,57 +64,58 @@ function WorkOrdersCard() {
         return () => clearInterval(id);
     }, []);
     useEffect(() => {
-        // Pull both open orders and awaiting-accounting ones in one shot so every chip has its count.
-        let q = supabase.from("inspection_reports")
-            .select("id, report_number, status, is_delayed, workflow_stage, created_at, start_time, elapsed_time, estimated_duration, vehicles(make, model, plate_number, clients(name))")
-            .neq("status", "ملغى")
+        // Open orders, and — separately — «بانتظار المحاسبة» exactly as /audit lists it
+        // (src/lib/awaitingAccounting.ts), with its full count.
+        let open = supabase.from("inspection_reports").select(ROW_COLS)
+            .in("status", ["تم الاستلام", "قيد العمل", "متأخر"])
             .or("order_type.is.null,order_type.neq.sale")
             .order("created_at", { ascending: false })
             .limit(300);
-        if (employeeBranchId) q = q.eq("branch_id", employeeBranchId);
+        let acc = awaitingAccounting(supabase.from("inspection_reports").select(ROW_COLS, { count: "exact" }))
+            .order("completed_at", { ascending: false })
+            .limit(30);
+        if (employeeBranchId) { open = open.eq("branch_id", employeeBranchId); acc = acc.eq("branch_id", employeeBranchId); }
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the join shape is wider than the few fields we read
-        (q as any).then(({ data: list, error }: { data: any[] | null; error: unknown }) => {
-            if (error) { setRows([]); return; }
-            setRows((list || []) as Row[]);
+        Promise.all([open as any, acc as any]).then(([o, a]: { data: any[] | null; error: unknown; count?: number | null }[]) => {
+            if (o.error) { setRows([]); return; }
+            setRows([...(o.data || []), ...(a.error ? [] : (a.data || []).map(r => ({ ...r, acc: true })))] as Row[]);
+            setAccCount(a.error ? 0 : (a.count ?? (a.data || []).length));
         });
     }, [employeeBranchId]);
     const since = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); })();
-    const openStatuses = new Set(["تم الاستلام", "قيد العمل", "متأخر"]);
     const all = rows || [];
-    const open = all.filter(r => openStatuses.has(r.status));
+    const open = all.filter(r => !r.acc);
+    const isDelayed = (r: Row) => r.status === "متأخر" || !!r.is_delayed;
     const counts = {
         today: open.filter(r => new Date(r.created_at).getTime() >= since).length,
         waiting: open.filter(r => r.status === "تم الاستلام").length,
         in_progress: open.filter(r => r.status === "قيد العمل").length,
-        delayed: open.filter(r => r.status === "متأخر" || r.is_delayed).length,
-        awaiting_accounting: all.filter(r => r.workflow_stage === "awaiting_accounting").length,
+        delayed: open.filter(isDelayed).length,
+        awaiting_accounting: accCount,
     };
     const matchesChip = (r: Row) => {
-        if (!chip) return openStatuses.has(r.status);
-        if (chip === "today") return openStatuses.has(r.status) && new Date(r.created_at).getTime() >= since;
+        if (chip === "awaiting_accounting") return !!r.acc;
+        if (r.acc) return false;
+        if (!chip) return true;
+        if (chip === "today") return new Date(r.created_at).getTime() >= since;
         if (chip === "waiting") return r.status === "تم الاستلام";
         if (chip === "in_progress") return r.status === "قيد العمل";
-        if (chip === "delayed") return r.status === "متأخر" || !!r.is_delayed;
-        if (chip === "awaiting_accounting") return r.workflow_stage === "awaiting_accounting";
+        if (chip === "delayed") return isDelayed(r);
         return true;
     };
     const recent = all.filter(matchesChip).slice(0, 6);
-    const stKind = (r: Row) => r.is_delayed || r.status === "متأخر"
-        ? { label: "متأخرة", color: "text-rose-400 bg-rose-500/10 border-rose-500/20", ring: "border-rose-500/30", accent: "text-rose-400 bg-rose-500/10" }
-        : r.status === "قيد العمل"
-            ? { label: "قيد العمل", color: "text-emerald-400 bg-emerald-500/10 border-emerald-500/20", ring: "border-emerald-500/30", accent: "text-emerald-400 bg-emerald-500/10" }
-            : r.workflow_stage === "awaiting_accounting"
-                ? { label: "بانتظار المحاسبة", color: "text-indigo-400 bg-indigo-500/10 border-indigo-500/20", ring: "border-indigo-500/30", accent: "text-indigo-400 bg-indigo-500/10" }
-                : { label: "انتظار", color: "text-amber-400 bg-amber-500/10 border-amber-500/20", ring: "border-amber-500/30", accent: "text-amber-400 bg-amber-500/10" };
-    const timeOf = (iso: string) => {
+    // The status, as the 3px stripe on the card's right edge (same colours as the chips / the system).
+    const stKind = (r: Row) => r.acc
+        ? { label: "بانتظار المحاسبة", stripe: "bg-indigo-500" }
+        : isDelayed(r) ? { label: "متأخرة", stripe: "bg-rose-500" }
+            : r.status === "قيد العمل" ? { label: "قيد العمل", stripe: "bg-emerald-500" }
+                : { label: "انتظار", stripe: "bg-amber-500" };
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const hourOf = (iso: string) => { const d = new Date(iso); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+    // Bottom line — today: the time only; another day: the date and the time.
+    const openedAt = (iso: string) => {
         const d = new Date(iso);
-        const pad = (n: number) => String(n).padStart(2, "0");
-        return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-    };
-    const dayOfOpen = (iso: string) => {
-        const d = new Date(iso);
-        const pad = (n: number) => String(n).padStart(2, "0");
-        return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
+        return d.getTime() >= since ? hourOf(iso) : `${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${hourOf(iso)}`;
     };
     const clientName = (r: Row) => {
         const c = r.vehicles?.clients;
@@ -163,29 +168,34 @@ function WorkOrdersCard() {
                 {recent.length === 0 ? (
                     <p className="text-sm text-muted-foreground text-center py-6">ماكو أوامر ضمن هذا الفلتر</p>
                 ) : (
-                    <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-3">
                         {recent.map(o => {
                             const s = stKind(o);
                             const name = clientName(o);
-                            // Same countdown and overdue colour as the /work-orders cards (src/lib/orderTimer.ts).
+                            const plate = o.vehicles?.plate_number?.trim();
+                            // The live countdown, same as the /work-orders cards (src/lib/orderTimer.ts); it only
+                            // runs while the order is in progress — otherwise the opening hour takes its place.
                             const t = orderTimer(o, now);
-                            return <Link key={o.id} href={`/work-orders/${o.id}`} className={`relative aspect-square rounded-2xl bg-card/50 border ${s.ring} p-3 flex flex-col justify-between overflow-hidden transition-colors hover:bg-card`}>
-                                <div className="flex items-start justify-between gap-1">
-                                    <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${s.accent}`}>
-                                        <Wrench size={18} />
+                            const live = !o.acc && o.status === "قيد العمل" && t.hasEstimate;
+                            const late = !o.acc && (isDelayed(o) || (live && t.isTimerDanger));
+                            return <Link key={o.id} href={`/work-orders/${o.id}`} title={s.label}
+                                className={`relative block rounded-xl bg-card/50 border ${late ? "border-rose-500/60 ring-1 ring-rose-500/20" : "border-border"} py-2.5 pr-4 pl-3 overflow-hidden transition-colors hover:bg-card`}>
+                                <span aria-hidden className={`absolute right-0 inset-y-0 w-[3px] ${s.stripe}`} />
+                                <div className="flex items-center justify-between gap-3">
+                                    <div className="min-w-0 flex-1">
+                                        <div className="flex items-center gap-1.5 min-w-0">
+                                            <p className="text-sm font-bold text-foreground truncate min-w-0">{o.vehicles ? `${o.vehicles.make} ${o.vehicles.model}` : "—"}</p>
+                                            {plate && <span className="shrink-0 max-w-[55%] truncate text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-muted/60 border border-border text-muted-foreground"><bdi dir="ltr">{plate}</bdi></span>}
+                                        </div>
+                                        {name && <p className="text-xs text-muted-foreground truncate mt-0.5">{name}</p>}
                                     </div>
-                                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border whitespace-nowrap ${s.color}`}>{s.label}</span>
+                                    {live
+                                        ? <bdi dir="ltr" className={`shrink-0 text-xl font-black font-mono tabular-nums ${timerTone(t.isTimerDanger)}`}>{t.display}</bdi>
+                                        : <bdi dir="ltr" className="shrink-0 text-base font-bold font-mono tabular-nums text-muted-foreground" title="وقت الفتح">{hourOf(o.created_at)}</bdi>}
                                 </div>
-                                <div className="min-w-0">
-                                    <p className="text-sm font-bold text-foreground truncate leading-tight">{o.vehicles ? `${o.vehicles.make} ${o.vehicles.model}` : "—"}</p>
-                                    <p className="text-xs text-muted-foreground font-mono truncate mt-0.5">{o.vehicles?.plate_number || "—"}</p>
-                                    {name && <p className="text-xs text-muted-foreground truncate mt-0.5">{name}</p>}
-                                    {t.hasEstimate && <p className={`text-sm font-black font-mono tabular-nums mt-1 flex items-center gap-1 ${timerTone(t.isTimerDanger)}`} title={o.status === "قيد العمل" ? "الوقت المتبقي" : "الوقت المقدّر"}>
-                                        <Timer size={13} className="shrink-0" /><bdi dir="ltr">{t.display}</bdi></p>}
-                                </div>
-                                <div className="flex items-center justify-between text-[11px] text-muted-foreground tabular-nums font-mono border-t border-border/60 pt-1.5">
+                                <div className="flex items-center justify-between text-[11px] text-muted-foreground tabular-nums font-mono mt-1.5">
                                     <bdi dir="ltr">#{enNum(o.report_number)}</bdi>
-                                    <bdi dir="ltr" title="وقت الفتح"><Clock size={10} className="inline ml-0.5" />{dayOfOpen(o.created_at)} {timeOf(o.created_at)}</bdi>
+                                    <bdi dir="ltr" title="وقت الفتح"><Clock size={10} className="inline ml-0.5" />{openedAt(o.created_at)}</bdi>
                                 </div>
                             </Link>;
                         })}

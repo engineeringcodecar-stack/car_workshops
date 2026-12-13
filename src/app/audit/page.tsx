@@ -14,6 +14,7 @@ import {
     ClipboardCheck, Loader2, Car, User, Receipt, ChevronDown, ChevronUp,
     CheckCircle2, Wallet, Percent, HandCoins, Plus, Printer, Trash2, Clock, RotateCcw,
 } from "lucide-react";
+import { AUDIT_EXCLUDED_PATH, pendingAccountingBase } from "@/lib/awaitingAccounting";
 import { StatTile } from "@/components/shared/StatTile";
 
 type Order = any;
@@ -96,15 +97,13 @@ export default function AuditPage() {
             // Removed-from-audit rows stay unaccounted forever, so they are fetched separately:
             // mixed in, they piled up past Supabase's 1000-row cap and pushed the oldest REAL
             // pending invoices off the list. Real pending rows are paged in full.
-            const EXCL = 'selected_services->0->pricing->>auditExcluded';
+            // Shared with the home page, «يحتاج انتباهك» and /work-orders (src/lib/awaitingAccounting.ts).
+            const EXCL = AUDIT_EXCLUDED_PATH;
             const pendingQuery = () => {
-                let q = supabase.from('inspection_reports')
+                let q = pendingAccountingBase(supabase.from('inspection_reports')
                     .select(`id, report_number, status, order_type, created_at, completed_at, total_price, odometer_reading, selected_services, branch_id, contract_id, contract:contracts(name), vehicles(make, model, plate_number, clients(name, phone)), branches(name), receptionist:receptionist_id(name)`)
-                    .eq('status', 'تم الانتهاء')
-                    .neq('order_type', 'sale')
-                    // Not yet accounted = accounted is missing (NULL, a freshly finished order) OR not 'true'.
-                    // A plain .not(...eq.true) would drop NULL rows, so newly finished orders never showed here.
-                    .or('selected_services->0->pricing->>accounted.is.null,selected_services->0->pricing->>accounted.neq.true');
+                    // status 'تم الانتهاء', not a sale, accounted NULL or not 'true' (pendingAccountingBase).
+                    );
                 if (activeBranchId) q = q.eq('branch_id', activeBranchId);
                 return q;
             };
@@ -113,7 +112,7 @@ export default function AuditPage() {
                 const rows: Order[] = [];
                 for (let from = 0; from < 100000; from += PAGE) {
                     // auditExcluded is only ever set to true or removed, so "absent" = not excluded.
-                    const { data, error } = await pendingQuery().is(EXCL, null)
+                    const { data, error } = await pendingQuery().is(EXCL, null) // = awaitingAccounting()
                         .order('completed_at', { ascending: false }).order('id').range(from, from + PAGE - 1);
                     if (error) return { data: null, error };
                     rows.push(...(data || []));

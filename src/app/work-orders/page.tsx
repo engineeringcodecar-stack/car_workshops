@@ -1,6 +1,7 @@
 "use client";
 
 import { orderTimer, timerTone } from "@/lib/orderTimer";
+import { awaitingAccounting } from "@/lib/awaitingAccounting";
 import StageBadge from "@/components/StageBadge";
 import { NextStepButton } from "@/components/WorkOrderStepDialogs";
 import { useBranchFilter } from "@/lib/useBranchFilter";
@@ -137,16 +138,17 @@ function WorkOrdersListPageInner() {
         let query = supabase
             .from('inspection_reports')
             .select(`id, report_number, status, workflow_stage, branch_id, order_type, created_at, estimated_duration, is_delayed, odometer_reading, odometer_unit, bay_number, start_time, elapsed_time, contract_id, contract:contracts(name), vehicles (make, model, plate_number, clients (name)), selected_services`)
-            // NULL-safe: `<>` is false for NULL, so a plain .neq dropped legacy rows with no order_type.
-            .or('order_type.is.null,order_type.neq.sale')
             .order('created_at', { ascending: false });
 
-        // Narrow by the active chip. "awaiting_accounting" shows finished orders still at
-        // that stage; every other chip works off open orders, so the default view drops
+        // Narrow by the active chip. "awaiting_accounting" is exactly /audit's pending list
+        // (src/lib/awaitingAccounting.ts: finished, not a sale, not accounted, not removed from
+        // the audit); every other chip works off open orders, so the default view drops
         // «تم الانتهاء» and «ملغى».
         if (statusFilter === 'awaiting_accounting') {
-            query = query.eq('workflow_stage', 'awaiting_accounting').neq('status', 'ملغى');
+            query = awaitingAccounting(query);
         } else {
+            // NULL-safe: `<>` is false for NULL, so a plain .neq dropped legacy rows with no order_type.
+            query = query.or('order_type.is.null,order_type.neq.sale');
             query = query.neq('status', 'تم الانتهاء').neq('status', 'ملغى');
             if (statusFilter === 'waiting') query = query.eq('status', 'تم الاستلام');
             else if (statusFilter === 'in_progress') query = query.eq('status', 'قيد العمل');

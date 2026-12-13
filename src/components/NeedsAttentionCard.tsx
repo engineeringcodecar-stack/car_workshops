@@ -14,6 +14,7 @@ import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { enNum } from "@/lib/attendance";
 import { useBranchFilter } from "@/lib/useBranchFilter";
+import { awaitingAccounting } from "@/lib/awaitingAccounting";
 
 type Item = { icon: React.ReactNode; title: string; count: number; href: string; tone: string; countInTitle?: boolean };
 
@@ -48,16 +49,19 @@ export default function NeedsAttentionCard() {
         type Row = { id: string; status: string | null; workflow_stage: string | null; is_delayed: boolean | null };
         let q = supabase.from("inspection_reports")
             .select("id, status, workflow_stage, is_delayed")
-            .neq("status", "ملغى")
-            // Open orders, plus finished ones still waiting for accounting: an order in
-            // awaiting_accounting carries the status «تم الانتهاء» (20261234), so it must not be cut.
-            .or('status.neq."تم الانتهاء",workflow_stage.eq.awaiting_accounting')
+            .neq("status", "تم الانتهاء").neq("status", "ملغى")
             .limit(2000);
         if (branchId) q = q.eq("branch_id", branchId);
-        q.then(({ data, error }: { data: Row[] | null; error: unknown }) => {
+        // «بانتظار المحاسبة»: counted exactly as /audit lists it (src/lib/awaitingAccounting.ts),
+        // not by workflow_stage — an order removed from /audit keeps that stage.
+        let acc = awaitingAccounting(supabase.from("inspection_reports").select("id", { count: "exact", head: true }));
+        if (branchId) acc = acc.eq("branch_id", branchId);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- two builders of different shapes
+        Promise.all([q as any, acc as any]).then(([{ data, error }, accRes]: [{ data: Row[] | null; error: unknown }, { count: number | null; error: unknown }]) => {
             if (cancelled) return;
             if (error) { setItems([]); return; }
             const rows = (data || []) as Row[];
+            const accCount = accRes.error ? 0 : (accRes.count || 0);
             const inStage = (s: string) => rows.filter(r => r.workflow_stage === s).length;
             const list: Item[] = [];
             const role = employeeRole;
@@ -73,7 +77,7 @@ export default function NeedsAttentionCard() {
                     tone: "text-amber-400 bg-amber-500/10 border-amber-500/20 hover:bg-amber-500/15",
                 });
                 // Finished by the supervisor, waiting for reception to close the accounts.
-                const toInvoice = inStage("awaiting_accounting");
+                const toInvoice = accCount;
                 if (toInvoice > 0) list.push({
                     icon: <Receipt size={18} />, title: accountingTitle(toInvoice), countInTitle: true,
                     count: toInvoice, href: "/work-orders?status=awaiting_accounting",
