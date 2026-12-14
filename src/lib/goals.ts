@@ -9,7 +9,12 @@ export type MyGoal = {
     bonus: number | null; hidden: boolean;
     /** 20261242: the daily figure, where the employee should be by today, and the quarter marks. */
     daily_target?: number | null; expected?: number; actual?: number; quarter_marks?: QuarterMark[];
+    /** 20261243: 'branch' = the whole branch's sales count, and every employee of the branch has the same target. */
+    scope?: GoalScope;
 };
+/** 20261243 */
+export type GoalScope = "employee" | "branch";
+export const isBranchGoal = (x: { scope?: GoalScope | string | null }) => x.scope === "branch";
 /** 25/50/75/100% of the month's target and the day each is due (end of the 7th, 15th, 23rd, last day). */
 export type QuarterMark = { pct: number; date: string; value: number };
 export type MonthTotal = { target: number; expected: number; actual: number; quarter_marks: QuarterMark[] };
@@ -25,8 +30,10 @@ export type DailyTask = {
     id: string; service_key: string; title: string;
     daily_target: number; smart_target: number; done_today: number;
     done_month: number; target_month: number; pct: number;
+    scope?: GoalScope;
 };
-export type MyDaily = { day: string; month: string; friday: boolean; workdays_left: number; tasks: DailyTask[] };
+/** friday: always false since 20261244 (every day is a working day). */
+export type MyDaily = { day: string; month: string; friday?: boolean; workdays_left: number; tasks: DailyTask[] };
 
 export type AccountSummary = {
     month: string; orders: number; services: number; sales: number;
@@ -44,6 +51,8 @@ export type AdminGoal = {
     new_staff?: boolean; month_share?: number | null;
     /** 20261242 */
     daily_target?: number | null; expected?: number; actual?: number;
+    /** 20261243 */
+    scope?: GoalScope;
 };
 export type OverviewRow = {
     employee_id: string; name: string; role: string; branch_id: string | null; branch: string | null;

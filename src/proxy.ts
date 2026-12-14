@@ -80,6 +80,6 @@ export function proxy(request: NextRequest) {
 export const config = {
     // Run on every path except Next internals, the favicon and static assets.
     matcher: [
-        "/((?!_next/static|_next/image|favicon.ico|logo.png|robots.txt|sitemap.xml|site/|.*\\.(?:png|jpg|jpeg|gif|svg|ico|pdf)$).*)",
+        "/((?!api/|_next/static|_next/image|favicon.ico|logo.png|robots.txt|sitemap.xml|site/|.*\\.(?:png|jpg|jpeg|gif|svg|ico|pdf)$).*)",
     ],
 };

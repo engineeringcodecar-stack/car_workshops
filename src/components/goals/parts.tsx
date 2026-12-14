@@ -3,9 +3,15 @@
 // Pieces shared by «أهدافي», «مهامي ← الشهرية», «حسابي ← ملخص الشهر» and the dashboard cards.
 // Numbers use 0-9 (enNum). A bonus the owner did not show is «؟»: its number never
 // reaches the browser (my_goals / my_account_summary leave it out).
-import { BadgePercent, CheckCircle2 } from "lucide-react";
+import { BadgePercent, CheckCircle2, Store } from "lucide-react";
 import { baghdadDay, enNum } from "@/lib/attendance";
-import { dec1, dm, dmy, pctText, serviceName, toneOf, type DailyTask, type MyGoal, type QuarterMark } from "@/lib/goals";
+import { dec1, dm, dmy, isBranchGoal, pctText, serviceName, toneOf, type DailyTask, type GoalScope, type MyGoal, type QuarterMark } from "@/lib/goals";
+
+/** «هدف الفرع»: the task counts the whole branch's sales (scope = 'branch', 20261243). */
+export function BranchBadge({ scope, className = "" }: { scope?: GoalScope | string | null; className?: string }) {
+    if (!isBranchGoal({ scope })) return null;
+    return <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-500 text-[11px] font-bold whitespace-nowrap ${className}`}><Store size={12} />هدف الفرع</span>;
+}
 
 export const bonusText = (bonus: number | null | undefined, hidden: boolean) => (hidden || bonus == null ? "؟" : `${enNum(bonus)} د.ع`);
 
@@ -47,7 +53,7 @@ export function GoalCard({ x }: { x: MyGoal }) {
     return (
         <div className={`glass-card p-4 rounded-2xl space-y-3 border ${x.reached ? "border-emerald-500/40" : "border-border"}`}>
             <div className="flex items-start justify-between gap-2">
-                <p className="font-bold text-foreground">{serviceName(x.service_key, x.title)}</p>
+                <p className="font-bold text-foreground">{serviceName(x.service_key, x.title)} <BranchBadge scope={x.scope} /></p>
                 {x.reached && <CheckCircle2 size={18} className="text-emerald-500 shrink-0" />}
             </div>
             <p className="text-2xl font-bold text-foreground tabular-nums"><bdi dir="ltr">{enNum(x.achieved)} / {enNum(x.target)}</bdi></p>
@@ -68,7 +74,7 @@ export function GoalLine({ x }: { x: MyGoal }) {
     return (
         <div className="space-y-1">
             <div className="flex items-center justify-between gap-2 text-sm">
-                <span className="font-bold text-foreground truncate">{serviceName(x.service_key, x.title)}</span>
+                <span className="font-bold text-foreground truncate">{serviceName(x.service_key, x.title)}{isBranchGoal(x) && <span className="text-sky-500 text-xs"> • هدف الفرع</span>}</span>
                 <span className="text-muted-foreground tabular-nums shrink-0"><bdi dir="ltr">{enNum(x.achieved)} / {enNum(x.target)}</bdi></span>
             </div>
             <div className="h-1.5 rounded-full bg-muted overflow-hidden" dir="ltr">
@@ -91,7 +97,10 @@ export function DailyRing({ t }: { t: DailyTask }) {
     const monthPct = t.target_month ? Math.min(100, (Number(t.done_month) / Number(t.target_month)) * 100) : 0;
     return (
         <div className={`glass-card p-4 rounded-2xl border flex flex-col items-center gap-3 ${tone === "green" ? "border-emerald-500/40" : "border-border"}`}>
-            <p className="font-bold text-foreground text-center text-sm leading-tight min-h-[2.25rem] flex items-center">{serviceName(t.service_key, t.title)}</p>
+            <div className="flex flex-col items-center gap-1">
+                <p className="font-bold text-foreground text-center text-sm leading-tight min-h-[2.25rem] flex items-center">{serviceName(t.service_key, t.title)}</p>
+                <BranchBadge scope={t.scope} />
+            </div>
             <ProgressRing value={pct} size={112} stroke={10} tone={TONE_TEXT[tone]}>
                 <span className="text-2xl font-bold text-foreground tabular-nums"><bdi dir="ltr">{enNum(t.done_today)}/{enNum(t.smart_target)}</bdi></span>
                 <span className="text-[11px] text-muted-foreground">اليوم</span>

@@ -10,8 +10,8 @@ import Link from "next/link";
 import { ArrowLeft, Loader2, Target, Wallet } from "lucide-react";
 import { useAuth } from "@/lib/AuthProvider";
 import { attendanceMissing, dbMessage, enNum, rpc } from "@/lib/attendance";
-import { dec1, fromInMonth, monthLabel, serviceName, thisMonth, type AccountSummary, type MyGoal, type MyGoals } from "@/lib/goals";
-import { aheadText, bonusText, DiscountBar, ProgressRing, TwoLineProgress } from "@/components/goals/parts";
+import { dec1, fromInMonth, isBranchGoal, monthLabel, serviceName, thisMonth, type AccountSummary, type MyGoal, type MyGoals } from "@/lib/goals";
+import { aheadText, bonusText, BranchBadge, DiscountBar, ProgressRing, TwoLineProgress } from "@/components/goals/parts";
 
 export default function MyGoalsPage() {
     const { employeeId, loading: authLoading } = useAuth();
@@ -119,12 +119,15 @@ function ServiceGoal({ x }: { x: MyGoal }) {
     const actual = Number(x.actual ?? x.achieved), expected = Number(x.expected ?? 0), a = aheadText(actual, expected);
     return <div className={`glass-card p-4 rounded-2xl space-y-3 border ${x.reached ? "border-emerald-500/40" : "border-border"}`}>
         <div className="flex items-start justify-between gap-2">
-            <p className="font-bold text-foreground">{serviceName(x.service_key, x.title)}</p>
+            <div className="space-y-1">
+                <p className="font-bold text-foreground">{serviceName(x.service_key, x.title)}</p>
+                <BranchBadge scope={x.scope} />
+            </div>
             <span className="text-xl font-bold tabular-nums text-foreground shrink-0"><bdi dir="ltr">{enNum(actual)} / {enNum(x.target)}</bdi></span>
         </div>
         <TwoLineProgress target={x.target} expected={expected} actual={actual} marks={x.quarter_marks} />
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className={`font-bold ${a.tone}`}>{a.text.replace("أنت ", "")}</span>
+            <span className={`font-bold ${a.tone}`}>{isBranchGoal(x) ? a.text.replace("أنت ", "الفرع ") : a.text.replace("أنت ", "")}</span>
             {x.daily_target != null && <span className="text-muted-foreground">اليومي <bdi dir="ltr" className="tabular-nums">{dec1(x.daily_target)}</bdi></span>}
             <span className="font-bold text-amber-500">المكافأة: {bonusText(x.bonus, x.hidden)}</span>
         </div>

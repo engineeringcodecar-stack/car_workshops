@@ -2,7 +2,7 @@
 
 // «مهامي ← مهام اليوم»: one ring per service from my_daily_tasks (20261242). The required figure is
 // the smart one: what is left of the month ÷ the working days left, today included, so a short day
-// is made up over the days after it. Friday is a day off. Refreshes every minute and on focus.
+// is made up over the days after it. Every day is a working day (20261244). Refreshes every minute and on focus.
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, CalendarDays, Loader2 } from "lucide-react";
@@ -44,7 +44,6 @@ export default function DailyTasks() {
         </div>
         {loading ? <div className="flex justify-center py-6"><Loader2 className="animate-spin text-muted-foreground" /></div>
             : error ? <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-500 text-sm font-bold">{error}</div>
-            : d?.friday ? <div className="glass-card p-5 rounded-2xl text-sm text-muted-foreground">اليوم جمعة، عطلة. المهام ترجع باچر.</div>
             : tasks.length === 0 ? <div className="glass-card p-5 rounded-2xl text-sm text-muted-foreground">ما انحددت مهام يومية هذا الشهر بعد.</div>
             : <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">{tasks.map(t => <DailyRing key={t.id} t={t} />)}</div>}
         {tasks.length > 0 && <Link href="/my/goals" className="text-sm font-bold text-cyan-500 inline-flex items-center gap-1">هدفك الشهري <ArrowLeft size={16} /></Link>}
