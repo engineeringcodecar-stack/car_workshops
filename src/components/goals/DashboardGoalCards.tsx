@@ -1,9 +1,10 @@
 "use client";
 
-// The home page's card section, under the title and above the stat tiles. Top row (two equal columns,
-// one under the other on a phone): «ساحة الورشة» (today / waiting / in-progress / delayed and the
-// latest open orders) + «مهامي» (a bar per daily service task from my_daily_tasks, today's tasks done of how many, the open ones, and for staff
-// the 3 monthly tasks nearest to done). Full-width row beneath: «الأهداف الشهرية» — reception and
+// The home page's card section, under the title and above the stat tiles. «ساحة الورشة» across the
+// whole width: the chips (today / waiting / in-progress / delayed / accounting), then «مهام اليوم» (a small
+// card per daily service task from my_daily_tasks: done today / daily_target rounded up; main services
+// first, done ones last, 8 then «عرض الكل»; and the general tasks of the day in one line), then the
+// latest open orders. Beneath: «الأهداف الشهرية» — reception and
 // supervisors see their own progress (ring, discount, bonus «؟»); owner and admin see the overview
 // (how many past 50%). Other roles see «مهامي» alone.
 // Numbers use 0-9.
@@ -15,8 +16,8 @@ import { auditHref, awaitingAccounting, canOpenAudit } from "@/lib/awaitingAccou
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { baghdadDay, enNum, rpc } from "@/lib/attendance";
-import { pctText, thisMonth, type AccountSummary, type MyDaily, type MyGoals, type OverviewRow } from "@/lib/goals";
-import { bonusText, DailyBar, GoalLine, nearestGoals, ProgressRing } from "@/components/goals/parts";
+import { dailyDone, pctText, sortDaily, thisMonth, type AccountSummary, type MyDaily, type MyGoals, type OverviewRow } from "@/lib/goals";
+import { bonusText, DailyTile, ProgressRing } from "@/components/goals/parts";
 import MyTasksPanel from "@/components/MyTasksPanel";
 
 const dayOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -36,10 +37,7 @@ export default function DashboardGoalCards() {
     if (!employeeId) return null;
     if (!staff && !manager) return <MyTasksPanel />;
     return <div className="space-y-3 md:space-y-5" dir="rtl">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-5 items-stretch">
-            <div className="md:col-span-2"><WorkOrdersCard /></div>
-            <div className="md:col-span-1"><TasksCard employeeId={employeeId} staff={staff} /></div>
-        </div>
+        <WorkOrdersCard tasks={<TodayTasks employeeId={employeeId} />} />
         {staff ? <GoalsCard /> : <TrackCard />}
     </div>;
 }
@@ -47,7 +45,7 @@ export default function DashboardGoalCards() {
 /** Summary card for «ساحة الورشة»: open-order counts and the latest open orders. Clicks through. */
 type ChipKey = "today" | "waiting" | "in_progress" | "delayed" | "awaiting_accounting";
 const ROW_COLS = "id, report_number, status, order_type, is_delayed, workflow_stage, created_at, completed_at, start_time, elapsed_time, estimated_duration, vehicles(make, model, plate_number, clients(name))";
-function WorkOrdersCard() {
+function WorkOrdersCard({ tasks }: { tasks?: React.ReactNode }) {
     const auth = useAuth();
     const { employeeBranchId } = auth;
     // «بانتظار المحاسبة» leads to /audit (on this card's branch); without /audit, to the order itself.
@@ -162,6 +160,7 @@ function WorkOrdersCard() {
                     tone="text-indigo-400 bg-indigo-500/10 border-indigo-500/20"
                     activeTone="text-indigo-400 bg-indigo-500/20 border-indigo-500/60 ring-2 ring-indigo-500/30" />
             </div>
+            {tasks}
             <div className="pt-1 border-t border-border/60 space-y-3">
                 <div className="flex items-center justify-between pt-2">
                     <p className="text-xs font-bold text-muted-foreground">{chip ? chipTitle[chip] : "آخر الأوامر المفتوحة"}</p>
@@ -171,7 +170,7 @@ function WorkOrdersCard() {
                 {recent.length === 0 ? (
                     <p className="text-sm text-muted-foreground text-center py-6">ماكو أوامر ضمن هذا الفلتر</p>
                 ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
                         {recent.map(o => {
                             const s = stKind(o);
                             const name = clientName(o);
@@ -258,55 +257,48 @@ function GoalsCard() {
     </Link>;
 }
 
-type DayTask = { id: string; title: string; status: string; source: string | null; auto_target: number | null; auto_done: number | null; auto_unit: string | null };
-function TasksCard({ employeeId, staff }: { employeeId: string; staff: boolean }) {
-    const [tasks, setTasks] = useState<DayTask[] | null>(null);
-    const [g, setG] = useState<MyGoals | null>(null);
+type DayTask = { id: string; status: string };
+/** «مهام اليوم» inside «ساحة الورشة»: the daily service tasks as small cards (2 a row on a phone, 4 on a
+ *  large screen), and the day's general tasks in one line. Nothing when there is neither. */
+function TodayTasks({ employeeId }: { employeeId: string }) {
     const [daily, setDaily] = useState<MyDaily | null>(null);
+    const [general, setGeneral] = useState<DayTask[] | null>(null);
+    const [all, setAll] = useState(false);
     const load = useCallback(async () => {
-        // The daily service tasks (20261242); nothing when the database does not have them.
         rpc("my_daily_tasks", { p_day: baghdadDay() }).then((r: { data: unknown; error: unknown }) => setDaily(r.error ? null : r.data as MyDaily));
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the rpc / employee_tasks are newer than the generated types
         await Promise.resolve((supabase as any).rpc("refresh_my_sales_tasks")).catch(() => null);
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const t = await (supabase as any).from("employee_tasks").select("id,title,status,source,auto_target,auto_done,auto_unit")
-            .eq("employee_id", employeeId).is("deleted_at", null).eq("due_date", dayOf(new Date())).order("created_at", { ascending: false });
-        setTasks((t.data || []) as DayTask[]);
-        if (staff) { const a = await rpc("my_goals", { p_month: thisMonth() }); if (!a.error) setG(a.data as MyGoals); }
-    }, [employeeId, staff]);
+        const t = await (supabase as any).from("employee_tasks").select("id,status")
+            .eq("employee_id", employeeId).is("deleted_at", null).eq("due_date", dayOf(new Date()));
+        setGeneral((t.data || []) as DayTask[]);
+    }, [employeeId]);
     useEffect(() => {
         load(); // eslint-disable-line react-hooks/set-state-in-effect -- loads once the account is known
         const again = () => { load(); };
+        const t = setInterval(again, 60_000);
         window.addEventListener("tasks-changed", again);
-        return () => window.removeEventListener("tasks-changed", again);
+        window.addEventListener("focus", again);
+        return () => { clearInterval(t); window.removeEventListener("tasks-changed", again); window.removeEventListener("focus", again); };
     }, [load]);
 
-    const done = (tasks || []).filter(t => t.status === "مكتملة").length, total = (tasks || []).length;
-    const open = (tasks || []).filter(t => t.status !== "مكتملة").slice(0, 3);
-    const near = g ? nearestGoals(g.goals) : [];
-    return <Link href="/my/tasks" className={cardCls}>
-        <Head icon={<ListTodo size={20} className="text-cyan-400" />} title="مهامي" />
-        <div className="flex-1 space-y-4">
-            {daily && daily.tasks.length > 0 && <div className="space-y-3">{daily.tasks.map(t => <DailyBar key={t.id} t={t} />)}</div>}
-            <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-cyan-500/10 border border-cyan-500/20">
-                <span className="text-sm font-bold text-foreground">اليوم</span>
-                <span className="text-sm text-muted-foreground">{tasks === null ? "…" : total > 0
-                    ? <>منجزة <b className="text-cyan-400 tabular-nums"><bdi dir="ltr">{enNum(done)} / {enNum(total)}</bdi></b></>
-                    : "ماكو مهام يومية اليوم"}</span>
-            </div>
-            {open.length > 0 && <ul className="space-y-1.5">{open.map(t => {
-                const target = Number(t.auto_target || 0), got = Number(t.auto_done || 0);
-                return <li key={t.id} className="flex items-center justify-between gap-2 text-sm">
-                    <span className="truncate">{t.title}</span>
-                    {t.source === "auto" && target > 0 && <span className="text-xs text-muted-foreground tabular-nums shrink-0"><bdi dir="ltr">{enNum(got)} / {enNum(target)}</bdi></span>}
-                </li>;
-            })}</ul>}
-            {staff && (g && g.goals.length > 0
-                ? near.length === 0 ? <p className="text-sm font-bold text-emerald-500">حققت كل مهامك الشهرية</p>
-                    : <div className="space-y-3 pt-1 border-t border-border/60"><p className="text-xs font-bold text-muted-foreground pt-3">الشهرية: الأقرب للتحقيق</p>{near.map(x => <GoalLine key={x.id} x={x} />)}</div>
-                : g && <p className="text-sm text-muted-foreground">ما انحددت مهام هذا الشهر بعد</p>)}
+    const tasks = sortDaily(daily?.tasks || []);
+    const gTotal = general?.length || 0, gDone = (general || []).filter(t => t.status === "مكتملة").length;
+    if (tasks.length === 0 && gTotal === 0) return null;
+    const done = tasks.filter(dailyDone).length;
+    const shown = all ? tasks : tasks.slice(0, 8);
+    return <div className="pt-1 border-t border-border/60 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <p className="text-sm font-bold text-foreground flex items-center gap-2"><ListTodo size={16} className="text-cyan-400" />مهام اليوم
+                {tasks.length > 0 && <span className="text-xs font-normal text-muted-foreground">أنجزت <bdi dir="ltr" className="tabular-nums">{enNum(done)}/{enNum(tasks.length)}</bdi></span>}</p>
+            <Link href="/my/tasks" className="text-muted-foreground hover:text-rose-400 transition-colors flex items-center gap-1 text-xs">
+                مهامي{gTotal > 0 && <> · عامة <bdi dir="ltr" className="tabular-nums">{enNum(gDone)}/{enNum(gTotal)}</bdi></>} <ArrowLeft size={14} />
+            </Link>
         </div>
-    </Link>;
+        {tasks.length > 0 && <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 md:gap-3">{shown.map(t => <DailyTile key={t.id} t={t} />)}</div>}
+        {tasks.length > 8 && <button type="button" onClick={() => setAll(v => !v)}
+            className="text-xs font-bold text-cyan-500 hover:text-cyan-400">{all ? "عرض أقل" : `عرض الكل (${enNum(tasks.length)})`}</button>}
+    </div>;
 }
 
 function TrackCard() {

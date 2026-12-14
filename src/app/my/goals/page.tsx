@@ -4,19 +4,22 @@
 // شهرية» with a ring and the bonus due («؟» or the number, as my_account_summary gives it); then
 // «أنت متقدّم/متأخر عن المطلوب بـ X» with the month on a two-layer bar (where you should be by today,
 // light; where you are, strong; 25/50/75/100 marks with their days), the discount bar, and the same
-// bar for every service. «ملخص حسابي» is in «حسابي الشخصي ← ملخص الشهر». Numbers use 0-9.
+// bar for every service, with «تحتاج X باليوم حتى تلحك» (smart_target from my_daily_tasks) when behind
+// the daily figure. «ملخص حسابي» is in «حسابي الشخصي ← ملخص الشهر». Numbers use 0-9.
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Loader2, Target, Wallet } from "lucide-react";
 import { useAuth } from "@/lib/AuthProvider";
-import { attendanceMissing, dbMessage, enNum, rpc } from "@/lib/attendance";
-import { dec1, fromInMonth, isBranchGoal, monthLabel, serviceName, thisMonth, type AccountSummary, type MyGoal, type MyGoals } from "@/lib/goals";
+import { attendanceMissing, baghdadDay, dbMessage, enNum, rpc } from "@/lib/attendance";
+import { dailyNeed, dec1, fromInMonth, isBranchGoal, monthLabel, serviceName, thisMonth, type AccountSummary, type DailyTask, type MyDaily, type MyGoal, type MyGoals } from "@/lib/goals";
 import { aheadText, bonusText, BranchBadge, DiscountBar, ProgressRing, TwoLineProgress } from "@/components/goals/parts";
 
 export default function MyGoalsPage() {
     const { employeeId, loading: authLoading } = useAuth();
     const [goals, setGoals] = useState<MyGoals | null>(null);
     const [summary, setSummary] = useState<AccountSummary | null>(null);
+    // smart_target by task id: what a day needs from today to catch up with the month.
+    const [catchUp, setCatchUp] = useState<Record<string, DailyTask>>({});
     const [missing, setMissing] = useState(false);
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(true);
@@ -25,7 +28,9 @@ export default function MyGoalsPage() {
         if (!employeeId) return;
         setLoading(true); setError("");
         const month = thisMonth();
-        const [g, s] = await Promise.all([rpc("my_goals", { p_month: month }), rpc("my_account_summary", { p_month: month })]);
+        const [g, s, d] = await Promise.all([rpc("my_goals", { p_month: month }), rpc("my_account_summary", { p_month: month }),
+                                             rpc("my_daily_tasks", { p_day: baghdadDay() })]);
+        setCatchUp(d.error ? {} : Object.fromEntries(((d.data as MyDaily)?.tasks || []).map(t => [t.id, t])));
         if (g.error && attendanceMissing(g.error, g.status)) { setMissing(true); setLoading(false); return; }
         if (g.error) setError(dbMessage(g.error)); else setGoals(g.data as MyGoals);
         if (s.error) setError(dbMessage(s.error)); else setSummary(s.data as AccountSummary);
@@ -75,7 +80,7 @@ export default function MyGoalsPage() {
                     <Link href="/my/tasks" className="text-sm font-bold text-rose-500 flex items-center gap-1">مهام اليوم <ArrowLeft size={16} /></Link>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {list.map(x => <ServiceGoal key={x.id} x={x} />)}
+                    {list.map(x => <ServiceGoal key={x.id} x={x} day={catchUp[x.id]} />)}
                 </div>
             </section>}
         </>)}
@@ -115,7 +120,8 @@ function Legend() {
 }
 
 /** One service: done / month target, the daily figure, ahead/behind, the bar and the bonus. */
-function ServiceGoal({ x }: { x: MyGoal }) {
+function ServiceGoal({ x, day }: { x: MyGoal; day?: DailyTask }) {
+    const need = day ? Number(day.smart_target) : 0;
     const actual = Number(x.actual ?? x.achieved), expected = Number(x.expected ?? 0), a = aheadText(actual, expected);
     return <div className={`glass-card p-4 rounded-2xl space-y-3 border ${x.reached ? "border-emerald-500/40" : "border-border"}`}>
         <div className="flex items-start justify-between gap-2">
@@ -131,5 +137,6 @@ function ServiceGoal({ x }: { x: MyGoal }) {
             {x.daily_target != null && <span className="text-muted-foreground">اليومي <bdi dir="ltr" className="tabular-nums">{dec1(x.daily_target)}</bdi></span>}
             <span className="font-bold text-amber-500">المكافأة: {bonusText(x.bonus, x.hidden)}</span>
         </div>
+        {day && !x.reached && need > dailyNeed(day) && <p className="text-xs text-amber-500">تحتاج <bdi dir="ltr" className="tabular-nums font-bold">{enNum(need)}</bdi> باليوم حتى تلحك</p>}
     </div>;
 }

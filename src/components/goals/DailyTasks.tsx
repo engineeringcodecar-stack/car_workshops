@@ -1,14 +1,15 @@
 "use client";
 
-// «مهامي ← مهام اليوم»: one ring per service from my_daily_tasks (20261242). The required figure is
-// the smart one: what is left of the month ÷ the working days left, today included, so a short day
-// is made up over the days after it. Every day is a working day (20261244). Refreshes every minute and on focus.
+// «مهامي ← مهام اليوم»: one ring per service from my_daily_tasks (20261242). The required figure is the
+// daily one (daily_target, rounded up); the catch-up figure (smart_target) shows only in «أهدافي». A task
+// with daily_target 0 is left out. Main services first, done ones last. Every day is a working day
+// (20261244). Refreshes every minute and on focus.
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, CalendarDays, Loader2 } from "lucide-react";
 import { useAuth } from "@/lib/AuthProvider";
 import { attendanceMissing, baghdadDay, dbMessage, enNum, rpc } from "@/lib/attendance";
-import { type MyDaily } from "@/lib/goals";
+import { dailyDone, sortDaily, type MyDaily } from "@/lib/goals";
 import { DailyRing } from "@/components/goals/parts";
 
 export default function DailyTasks() {
@@ -34,8 +35,8 @@ export default function DailyTasks() {
     }, [load]);
 
     if (missing) return null; // the database has no daily tasks yet: the general tasks below still show
-    const tasks = d?.tasks || [];
-    const done = tasks.filter(t => Number(t.pct) >= 100).length;
+    const tasks = sortDaily(d?.tasks || []);
+    const done = tasks.filter(dailyDone).length;
 
     return <section className="space-y-3">
         <div className="flex items-center justify-between gap-3">

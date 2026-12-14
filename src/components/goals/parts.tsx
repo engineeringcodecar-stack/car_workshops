@@ -5,7 +5,7 @@
 // reaches the browser (my_goals / my_account_summary leave it out).
 import { BadgePercent, CheckCircle2, Store } from "lucide-react";
 import { baghdadDay, enNum } from "@/lib/attendance";
-import { dec1, dm, dmy, isBranchGoal, pctText, serviceName, toneOf, type DailyTask, type GoalScope, type MyGoal, type QuarterMark } from "@/lib/goals";
+import { dailyNeed, dailyPct, dailyTone, dec1, dm, dmy, isBranchGoal, pctText, serviceName, type DailyTask, type GoalScope, type MyGoal, type QuarterMark } from "@/lib/goals";
 
 /** «هدف الفرع»: the task counts the whole branch's sales (scope = 'branch', 20261243). */
 export function BranchBadge({ scope, className = "" }: { scope?: GoalScope | string | null; className?: string }) {
@@ -90,10 +90,10 @@ export const nearestGoals = (goals: MyGoal[], n = 3) =>
 
 const TONE_TEXT = { red: "text-rose-500", amber: "text-amber-500", green: "text-emerald-500" } as const;
 
-/** «مهامي»: one service's day. A ring of done today / required today (the smart figure, which makes
- *  up for short days), red under 50%, amber, green at 100%; under it «تراكمي الشهر X / Y». */
+/** «مهامي»: one service's day. A ring of done today / the daily figure (rounded up; the share is
+ *  done ÷ daily_target), green when done, red under a third, amber between; under it «تراكمي الشهر X / Y». */
 export function DailyRing({ t }: { t: DailyTask }) {
-    const pct = Number(t.pct) || 0, tone = toneOf(pct);
+    const pct = dailyPct(t), tone = dailyTone(t);
     const monthPct = t.target_month ? Math.min(100, (Number(t.done_month) / Number(t.target_month)) * 100) : 0;
     return (
         <div className={`glass-card p-4 rounded-2xl border flex flex-col items-center gap-3 ${tone === "green" ? "border-emerald-500/40" : "border-border"}`}>
@@ -102,12 +102,9 @@ export function DailyRing({ t }: { t: DailyTask }) {
                 <BranchBadge scope={t.scope} />
             </div>
             <ProgressRing value={pct} size={112} stroke={10} tone={TONE_TEXT[tone]}>
-                <span className="text-2xl font-bold text-foreground tabular-nums"><bdi dir="ltr">{enNum(t.done_today)}/{enNum(t.smart_target)}</bdi></span>
+                <span className="text-2xl font-bold text-foreground tabular-nums"><bdi dir="ltr">{enNum(t.done_today)}/{enNum(dailyNeed(t))}</bdi></span>
                 <span className="text-[11px] text-muted-foreground">اليوم</span>
             </ProgressRing>
-            {Number(t.smart_target) !== Math.ceil(Number(t.daily_target)) && (
-                <p className="text-[11px] text-muted-foreground text-center">المعدل <bdi dir="ltr">{dec1(t.daily_target)}</bdi> باليوم{Number(t.smart_target) > Number(t.daily_target) ? "، زاد حتى تعوّض" : ""}</p>
-            )}
             <div className="w-full space-y-1">
                 <div className="flex justify-between text-[11px] text-muted-foreground"><span>تراكمي الشهر</span><bdi dir="ltr" className="tabular-nums">{enNum(t.done_month)} / {enNum(t.target_month)}</bdi></div>
                 <div className="h-1.5 rounded-full bg-muted overflow-hidden" dir="ltr"><div className={`h-full rounded-full ${monthPct >= 100 ? "bg-emerald-500" : "bg-cyan-500"}`} style={{ width: `${monthPct}%` }} /></div>
@@ -116,21 +113,25 @@ export function DailyRing({ t }: { t: DailyTask }) {
     );
 }
 
-/** The home page's «مهامي»: one daily task on a line. Name, done today / required today (the smart
- *  figure), and a bar filled to the share: green at 100%, red under a third, amber between. */
-/** From the counts, not the rounded pct: exactly a third (1 / 3) is amber. */
-export const barTone = (done: number, need: number) => (need <= 0 || done >= need ? "bg-emerald-500" : done * 3 < need ? "bg-rose-500" : "bg-amber-500");
-export function DailyBar({ t }: { t: DailyTask }) {
-    const done = Number(t.done_today) || 0, need = Number(t.smart_target) || 0;
-    const pct = need > 0 ? (done / need) * 100 : 100;
+/** «مهام اليوم» on the home page: one daily task as a small card. The service, done today / the daily
+ *  figure rounded up in large type, a thin bar to done ÷ daily_target (green done, red under a third,
+ *  amber between), and «هدف الفرع» when it counts the whole branch. */
+const TILE_TONE = {
+    green: { bar: "bg-emerald-500", text: "text-emerald-500", border: "border-emerald-500/40" },
+    amber: { bar: "bg-amber-500", text: "text-amber-500", border: "border-border" },
+    red: { bar: "bg-rose-500", text: "text-rose-500", border: "border-border" },
+} as const;
+export function DailyTile({ t }: { t: DailyTask }) {
+    const tone = TILE_TONE[dailyTone(t)], pct = Math.min(100, Math.max(0, dailyPct(t)));
     return (
-        <div className="space-y-1">
-            <div className="flex items-center justify-between gap-2 text-sm">
-                <span className="font-bold text-foreground truncate">{serviceName(t.service_key, t.title)}{isBranchGoal(t) && <span className="text-sky-500 text-xs font-normal"> • هدف الفرع</span>}</span>
-                <span className="text-muted-foreground tabular-nums shrink-0"><bdi dir="ltr">{enNum(t.done_today)} / {enNum(t.smart_target)}</bdi></span>
+        <div className={`rounded-xl bg-card/50 border ${tone.border} p-3 flex flex-col gap-2 min-w-0`}>
+            <div className="flex items-start justify-between gap-1.5 min-h-[2.25rem]">
+                <p className="text-xs font-bold text-foreground leading-tight line-clamp-2">{serviceName(t.service_key, t.title)}</p>
+                {isBranchGoal(t) && <span className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-sky-500/15 text-sky-500 text-[9px] font-bold whitespace-nowrap"><Store size={10} />هدف الفرع</span>}
             </div>
-            <div className="h-2 rounded-full bg-muted overflow-hidden" dir="ltr" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(Math.min(100, pct))}>
-                <div className={`h-full rounded-full ${barTone(done, need)}`} style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} />
+            <p className="text-2xl font-black tabular-nums leading-none"><bdi dir="ltr"><span className={tone.text}>{enNum(t.done_today)}</span><span className="text-muted-foreground text-lg font-bold"> / {enNum(dailyNeed(t))}</span></bdi></p>
+            <div className="h-1.5 rounded-full bg-muted overflow-hidden" dir="ltr" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}>
+                <div className={`h-full rounded-full ${tone.bar}`} style={{ width: `${pct}%` }} />
             </div>
         </div>
     );

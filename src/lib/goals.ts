@@ -93,4 +93,27 @@ export const dec1 = (n: number | null | undefined) => (Math.round(Number(n || 0)
 /** «13/12» from «2026-12-13». */
 export const dm = (d: string) => { const [, m, day] = d.slice(0, 10).split("-").map(Number); return `${day}/${m}`; };
 /** Red under 50%, amber up to 99%, green at 100%. */
+/** «مهام اليوم» (home, «مهامي»): the plain daily figure, not the catch-up one (smart_target stays in «أهدافي»).
+ *  The number shown is rounded up (0.5 → 1); the share is done today ÷ daily_target. 0 = no task today. */
+export const dailyNeed = (t: Pick<DailyTask, "daily_target">) => Math.ceil(Number(t.daily_target) || 0);
+export const dailyPct = (t: Pick<DailyTask, "daily_target" | "done_today">) => {
+    const d = Number(t.daily_target) || 0;
+    return d > 0 ? (Number(t.done_today) / d) * 100 : 0;
+};
+/** green when done, red under a third, amber between (from the counts: exactly a third is amber). */
+export const dailyTone = (t: Pick<DailyTask, "daily_target" | "done_today">) => {
+    const d = Number(t.daily_target) || 0, done = Number(t.done_today) || 0;
+    return (done >= d ? "green" : done * 3 < d ? "red" : "amber") as "green" | "amber" | "red";
+};
+export const dailyDone = (t: Pick<DailyTask, "daily_target" | "done_today">) => Number(t.done_today) >= (Number(t.daily_target) || 0);
+/** The main services first, in this order; then the rest by name; the done ones last. */
+export const CORE_SERVICES = ["engineOil", "oilFilter", "engineFlash", "airFilter", "acFilter", "engineCeramic", "tires"];
+export const sortDaily = <T extends DailyTask>(tasks: T[]) => tasks
+    .filter(t => (Number(t.daily_target) || 0) > 0)
+    .map(t => ({ t, core: CORE_SERVICES.indexOf(t.service_key), done: dailyDone(t) }))
+    .sort((a, b) => Number(a.done) - Number(b.done)
+        || (a.core < 0 ? 99 : a.core) - (b.core < 0 ? 99 : b.core)
+        || serviceName(a.t.service_key, a.t.title).localeCompare(serviceName(b.t.service_key, b.t.title), "ar"))
+    .map(x => x.t);
+
 export const toneOf = (pct: number) => (pct >= 100 ? "green" : pct >= 50 ? "amber" : "red") as "green" | "amber" | "red";
