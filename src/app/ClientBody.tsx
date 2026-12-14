@@ -9,8 +9,6 @@ import { usePathname } from "next/navigation";
 import GlobalRealtimeProvider from "@/components/GlobalRealtimeProvider";
 import AssistantWidget from "@/components/AssistantWidget";
 import EscapeCloser from "@/components/EscapeCloser";
-import SandboxBanner from "@/components/SandboxBanner";
-// «دوامي» is off (shifts come from the fingerprint device): ShiftGate / ShiftStrip are no longer mounted.
 
 export default function ClientBody({
     children,
@@ -35,16 +33,13 @@ export default function ClientBody({
         );
     }
 
-    const banner = <SandboxBanner />;
-
     // Public pages (QR booklet, contract view link): no login, no sidebar, no assistant.
     const isPublicBookletPage = pathname.startsWith("/b/") || pathname.startsWith("/share/");
     if (isPublicBookletPage) {
         return (
             <LanguageProvider>
                 <CurrencyProvider>
-                    {banner}
-                    <div className="min-h-screen bg-[#08080d] text-foreground font-ibm" style={{ paddingTop: 28 }}>
+                    <div className="min-h-screen bg-[#08080d] text-foreground font-ibm">
                         {children}
                     </div>
                 </CurrencyProvider>
@@ -57,8 +52,7 @@ export default function ClientBody({
             <CurrencyProvider>
                 <AuthProvider>
                     <GlobalRealtimeProvider>
-                        {banner}
-                        <div className={`min-h-screen pattern-bg font-ibm text-foreground print:bg-white print:text-black ${isLoginPage ? "flex flex-col items-center justify-center p-4 bg-background" : ""}`} style={{ paddingTop: 28 }}>
+                        <div className={`min-h-screen pattern-bg font-ibm text-foreground print:bg-white print:text-black ${isLoginPage ? "flex flex-col items-center justify-center p-4 bg-background" : ""}`}>
                             {!isLoginPage && <Sidebar />}
                             <main className={isLoginPage ? "w-full max-w-md" : "min-h-screen transition-all duration-300 lg:pr-[var(--sidebar-w,16rem)] pt-16 lg:pt-0 print:pr-0 print:pt-0"}>
                                 {children}
