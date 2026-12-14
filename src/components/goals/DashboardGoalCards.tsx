@@ -1,10 +1,10 @@
 "use client";
 
 // The home page's card section, under the title and above the stat tiles. «ساحة الورشة» across the
-// whole width: the chips (today / waiting / in-progress / delayed / accounting), then «مهام اليوم» (a small
+// whole width: the chips (today / waiting / in-progress / delayed / accounting) and the latest open orders,
+// then at the bottom of the same card «مهام اليوم» (a small
 // card per daily service task from my_daily_tasks: done today / daily_target rounded up; main services
-// first, done ones last, 8 then «عرض الكل»; and the general tasks of the day in one line), then the
-// latest open orders. Beneath: «الأهداف الشهرية» — reception and
+// first, done ones last, 8 then «عرض الكل»; and the general tasks of the day in one line). Beneath: «الأهداف الشهرية» — reception and
 // supervisors see their own progress (ring, discount, bonus «؟»); owner and admin see the overview
 // (how many past 50%). Other roles see «مهامي» alone.
 // Numbers use 0-9.
@@ -160,7 +160,6 @@ function WorkOrdersCard({ tasks }: { tasks?: React.ReactNode }) {
                     tone="text-indigo-400 bg-indigo-500/10 border-indigo-500/20"
                     activeTone="text-indigo-400 bg-indigo-500/20 border-indigo-500/60 ring-2 ring-indigo-500/30" />
             </div>
-            {tasks}
             <div className="pt-1 border-t border-border/60 space-y-3">
                 <div className="flex items-center justify-between pt-2">
                     <p className="text-xs font-bold text-muted-foreground">{chip ? chipTitle[chip] : "آخر الأوامر المفتوحة"}</p>
@@ -205,6 +204,7 @@ function WorkOrdersCard({ tasks }: { tasks?: React.ReactNode }) {
                     </div>
                 )}
             </div>
+            {tasks}
         </div>}
     </div>;
 }
