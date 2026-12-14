@@ -126,18 +126,30 @@ export default function GoalsAdminPage() {
     const setEdit = (id: string, g: Goal, patch: Partial<Edit>) => setEdits(prev => ({ ...prev, [id]: { ...editOf(id, g), ...patch } }));
     const goalById = useMemo(() => new Map(goals.map(x => [x.g.id, x.g])), [goals]);
 
+    // A branch line's daily figure counts only when it changed (the server then sets the month target from it).
+    const dailyChangeOf = (id: string, e: Edit) => {
+        const g = goalById.get(id), d = Number(e.daily);
+        return !!g && isBranchGoal(g) && e.daily !== undefined && e.daily !== "" && d !== Number(g.daily_target) ? d : null;
+    };
+    // 0 in the target (month or daily): goals_update archives the task (20261246), the whole branch for a branch task.
+    const isZero = (id: string, e: Edit) => (e.target.trim() !== "" && Number(e.target) === 0) || dailyChangeOf(id, e) === 0;
     const saveAll = async (): Promise<boolean> => {
         if (!dirty) return true;
+        if (Object.values(edits).some(e => e.target.trim() === "")) { showError("تحقق من القيم", "اكتب «المطلوب» (0 يحذف المهمة)."); return false; }
+        const zeros = Object.entries(edits).filter(([id, e]) => isZero(id, e));
+        if (zeros.length) {
+            const ok = await showConfirm("هدف صفر", `${enNum(zeros.length)} مهمة هدفها 0، وتنحذف. مهمة الفرع تنحذف من كل موظفين الفرع.`, "حفظ");
+            if (!ok) return false;
+        }
         setBusy("save");
         for (const [id, e] of Object.entries(edits)) {
-            const t = Number(e.target), b = e.bonus.trim() === "" ? null : Number(e.bonus.replace(/,/g, ""));
-            if (!(t >= 1) || (b != null && !(b >= 0))) { setBusy(""); showError("تحقق من القيم", "المطلوب 1 أو أكثر، والمكافأة رقم موجب أو فارغ."); return false; }
-            // A branch line's daily figure: sent only when it changed (the server then sets the month target from it).
-            const g = goalById.get(id), d = Number(e.daily);
-            const dailyChanged = !!g && isBranchGoal(g) && e.daily !== undefined && e.daily !== "" && d !== Number(g.daily_target);
-            if (dailyChanged && !(d > 0)) { setBusy(""); showError("تحقق من القيم", "اليومي لازم يكون أكثر من صفر."); return false; }
+            const zero = isZero(id, e);
+            const t = zero ? 0 : Number(e.target), b = e.bonus.trim() === "" ? null : Number(e.bonus.replace(/,/g, ""));
+            if (!(t >= 0) || (b != null && !(b >= 0))) { setBusy(""); showError("تحقق من القيم", "المطلوب 0 أو أكثر (0 يحذف المهمة)، والمكافأة رقم موجب أو فارغ."); return false; }
+            const d = zero ? null : dailyChangeOf(id, e);
+            if (d != null && !(d >= 0)) { setBusy(""); showError("تحقق من القيم", "اليومي لازم يكون 0 أو أكثر."); return false; }
             const { error } = await rpc("goals_update", { p_target_id: id, p_target_value: t, p_bonus_amount: b, p_bonus_visible: e.visible,
-                                                          ...(dailyChanged ? { p_daily_target: d } : {}) });
+                                                          ...(d != null ? { p_daily_target: d } : {}) });
             if (error) { setBusy(""); showError("ما انحفظ", dbMessage(error)); return false; }
         }
         setBusy("");
@@ -169,6 +181,19 @@ export default function GoalsAdminPage() {
         const { error } = await rpc("goals_delete_draft", { p_target_id: rep.id });
         if (error) { showError("ما انحذفت", dbMessage(error)); return; }
         dropLocal(new Set(draft.map(m => m.g.id))); setExcluded(n => n + draft.length);
+    };
+    // Any line, published too: goals_archive (20261246) archives it, for every employee of the branch on a branch task.
+    // A line that is all draft keeps «حذف من المسودة» above (it also keeps «توليد المهام» from bringing it back).
+    const archiveLine = async (l: Line) => {
+        const name = serviceName(l.g.service_key, l.g.title);
+        const ok = await showConfirm(`حذف «${name}»`, l.branch ? "تنحذف هالمهمة من كل موظفين الفرع." : `تنحذف هالمهمة من ${l.row.name}.`, "حذف");
+        if (!ok) return;
+        setBusy("save");
+        const { data, error } = await rpc("goals_archive", { p_target_id: l.g.id });
+        setBusy("");
+        if (error) { showError("ما انحذفت", dbMessage(error)); return; }
+        showSuccess("انحذفت", `${enNum(Number(data) || 0)} صف.`);
+        load();
     };
     const deleteService = async (key: string, title: string, ids: string[]) => {
         const ok = await showConfirm("حذف المهمة كلها", `حذف «${serviceName(key, title)}» من كل المسودة (${enNum(ids.length)} صف)؟`, "حذف");
@@ -293,7 +318,9 @@ export default function GoalsAdminPage() {
                                                 <td className="p-3">{st === "published"
                                                     ? <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/10 text-emerald-500 border border-emerald-500/30">منشور</span>
                                                     : <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/10 text-amber-500 border border-amber-500/30">{st === "mixed" ? "مسودة لبعضهم" : "مسودة"}</span>}</td>
-                                                <td className="p-3 text-left">{st !== "published" && <button type="button" onClick={() => deleteLine(l)} disabled={busy !== ""} title="حذف من المسودة" aria-label={`حذف ${serviceName(g.service_key, g.title)} من مسودة ${l.branch ? `فرع ${row.branch || ""}` : row.name}`}
+                                                <td className="p-3 text-left">{st === "draft" ? <button type="button" onClick={() => deleteLine(l)} disabled={busy !== ""} title="حذف من المسودة" aria-label={`حذف ${serviceName(g.service_key, g.title)} من مسودة ${l.branch ? `فرع ${row.branch || ""}` : row.name}`}
+                                                    className="p-1.5 rounded-lg text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 disabled:opacity-50"><Trash2 size={15} /></button>
+                                                    : <button type="button" onClick={() => archiveLine(l)} disabled={busy !== ""} title="حذف المهمة" aria-label={`حذف ${serviceName(g.service_key, g.title)} ${l.branch ? `من كل موظفين فرع ${row.branch || ""}` : `من ${row.name}`}`}
                                                     className="p-1.5 rounded-lg text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 disabled:opacity-50"><Trash2 size={15} /></button>}</td>
                                             </tr>
                                         );
@@ -303,7 +330,7 @@ export default function GoalsAdminPage() {
                         </table>
                     )}
                 </section>
-                <p className="text-xs text-muted-foreground">«هدف الفرع»: ينحسب على كل مبيعات الفرع، وكل موظفين الفرع (استقبال، مشرف، مدير فرع) يشوفون نفس الهدف ونفس الرقم. «المعدل» = مبيعات الفرع بالشهر الماضي ÷ أيام الأساس. أيام الأساس تبدي من أول يوم بيه مبيعات للفرع (الفرع القديم: الشهر كامل). «اليومي» = المعدل × (1 + نسبة زيادة الفرع)، مقرّب لمرتبة عشرية. «المطلوب» = اليومي × أيام الشهر مقرّب للأعلى (أقل شي 1). كل أيام الشهر أيام شغل، الجمعة وياها. الخدمة اللي ما انباع منها بالفرع الشهر الماضي ما إلها هدف. تعديل «اليومي» يعيد حساب «المطلوب»، وتعديل «المطلوب» يعيد حساب «اليومي»، والتعديل يمشي على كل صفوف الفرع. «حذف» يشيل الخدمة من مسودة الفرع وما ترجع بإعادة التوليد إلا بـ«إرجاع المحذوفات». المكافأة ما توصل للموظف إلا إذا علّمت «إظهار المكافأة».</p>
+                <p className="text-xs text-muted-foreground">«هدف الفرع»: ينحسب على كل مبيعات الفرع، وكل موظفين الفرع (استقبال، مشرف، مدير فرع) يشوفون نفس الهدف ونفس الرقم. «المعدل» = مبيعات الفرع بالشهر الماضي ÷ أيام الأساس. أيام الأساس تبدي من أول يوم بيه مبيعات للفرع (الفرع القديم: الشهر كامل). «اليومي» = المعدل × (1 + نسبة زيادة الفرع)، مقرّب لمرتبة عشرية. «المطلوب» = اليومي × أيام الشهر مقرّب للأعلى (أقل شي 1). كل أيام الشهر أيام شغل، الجمعة وياها. الخدمة اللي ما انباع منها بالفرع الشهر الماضي ما إلها هدف. «المطلوب» أو «اليومي» = 0 يحذف المهمة (مهمة الفرع من كل موظفينه)، وزر الحذف يشتغل حتى على المنشورة. تعديل «اليومي» يعيد حساب «المطلوب»، وتعديل «المطلوب» يعيد حساب «اليومي»، والتعديل يمشي على كل صفوف الفرع. «حذف» يشيل الخدمة من مسودة الفرع وما ترجع بإعادة التوليد إلا بـ«إرجاع المحذوفات». المكافأة ما توصل للموظف إلا إذا علّمت «إظهار المكافأة».</p>
             </> : (
                 <section className="space-y-3">
                     {branchCards.length > 0 && <>

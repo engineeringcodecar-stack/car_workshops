@@ -2,7 +2,7 @@
 
 // The home page's card section, under the title and above the stat tiles. Top row (two equal columns,
 // one under the other on a phone): «ساحة الورشة» (today / waiting / in-progress / delayed and the
-// latest open orders) + «مهامي» (today's daily tasks done of how many, the open ones, and for staff
+// latest open orders) + «مهامي» (a bar per daily service task from my_daily_tasks, today's tasks done of how many, the open ones, and for staff
 // the 3 monthly tasks nearest to done). Full-width row beneath: «الأهداف الشهرية» — reception and
 // supervisors see their own progress (ring, discount, bonus «؟»); owner and admin see the overview
 // (how many past 50%). Other roles see «مهامي» alone.
@@ -14,9 +14,9 @@ import { orderTimer, timerTone } from "@/lib/orderTimer";
 import { auditHref, awaitingAccounting, canOpenAudit } from "@/lib/awaitingAccounting";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
-import { enNum, rpc } from "@/lib/attendance";
-import { pctText, thisMonth, type AccountSummary, type MyGoals, type OverviewRow } from "@/lib/goals";
-import { bonusText, GoalLine, nearestGoals, ProgressRing } from "@/components/goals/parts";
+import { baghdadDay, enNum, rpc } from "@/lib/attendance";
+import { pctText, thisMonth, type AccountSummary, type MyDaily, type MyGoals, type OverviewRow } from "@/lib/goals";
+import { bonusText, DailyBar, GoalLine, nearestGoals, ProgressRing } from "@/components/goals/parts";
 import MyTasksPanel from "@/components/MyTasksPanel";
 
 const dayOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -262,7 +262,10 @@ type DayTask = { id: string; title: string; status: string; source: string | nul
 function TasksCard({ employeeId, staff }: { employeeId: string; staff: boolean }) {
     const [tasks, setTasks] = useState<DayTask[] | null>(null);
     const [g, setG] = useState<MyGoals | null>(null);
+    const [daily, setDaily] = useState<MyDaily | null>(null);
     const load = useCallback(async () => {
+        // The daily service tasks (20261242); nothing when the database does not have them.
+        rpc("my_daily_tasks", { p_day: baghdadDay() }).then((r: { data: unknown; error: unknown }) => setDaily(r.error ? null : r.data as MyDaily));
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the rpc / employee_tasks are newer than the generated types
         await Promise.resolve((supabase as any).rpc("refresh_my_sales_tasks")).catch(() => null);
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -284,6 +287,7 @@ function TasksCard({ employeeId, staff }: { employeeId: string; staff: boolean }
     return <Link href="/my/tasks" className={cardCls}>
         <Head icon={<ListTodo size={20} className="text-cyan-400" />} title="مهامي" />
         <div className="flex-1 space-y-4">
+            {daily && daily.tasks.length > 0 && <div className="space-y-3">{daily.tasks.map(t => <DailyBar key={t.id} t={t} />)}</div>}
             <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-cyan-500/10 border border-cyan-500/20">
                 <span className="text-sm font-bold text-foreground">اليوم</span>
                 <span className="text-sm text-muted-foreground">{tasks === null ? "…" : total > 0

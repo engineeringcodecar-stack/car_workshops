@@ -116,6 +116,26 @@ export function DailyRing({ t }: { t: DailyTask }) {
     );
 }
 
+/** The home page's «مهامي»: one daily task on a line. Name, done today / required today (the smart
+ *  figure), and a bar filled to the share: green at 100%, red under a third, amber between. */
+/** From the counts, not the rounded pct: exactly a third (1 / 3) is amber. */
+export const barTone = (done: number, need: number) => (need <= 0 || done >= need ? "bg-emerald-500" : done * 3 < need ? "bg-rose-500" : "bg-amber-500");
+export function DailyBar({ t }: { t: DailyTask }) {
+    const done = Number(t.done_today) || 0, need = Number(t.smart_target) || 0;
+    const pct = need > 0 ? (done / need) * 100 : 100;
+    return (
+        <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2 text-sm">
+                <span className="font-bold text-foreground truncate">{serviceName(t.service_key, t.title)}{isBranchGoal(t) && <span className="text-sky-500 text-xs font-normal"> • هدف الفرع</span>}</span>
+                <span className="text-muted-foreground tabular-nums shrink-0"><bdi dir="ltr">{enNum(t.done_today)} / {enNum(t.smart_target)}</bdi></span>
+            </div>
+            <div className="h-2 rounded-full bg-muted overflow-hidden" dir="ltr" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(Math.min(100, pct))}>
+                <div className={`h-full rounded-full ${barTone(done, need)}`} style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} />
+            </div>
+        </div>
+    );
+}
+
 /** «أهدافي»: the month on one bar. The light layer is where you should be by today (expected),
  *  the strong one where you are (actual), with the 25/50/75/100 marks and the day each is due. */
 export function TwoLineProgress({ target, expected, actual, marks, big }: { target: number; expected: number; actual: number; marks?: QuarterMark[]; big?: boolean }) {
