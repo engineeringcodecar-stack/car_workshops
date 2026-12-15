@@ -66,12 +66,13 @@ INSERT INTO public.product_categories (name, sort, is_service) VALUES
     ('أخرى', 12, FALSE)
 ON CONFLICT (name) DO UPDATE SET sort = EXCLUDED.sort, is_service = EXCLUDED.is_service;
 
+-- «هيلوكس» alone is not a شل alias (the Toyota Hilux): only «شل هيلوكس» and «helix».
 -- Aliases are matched after inventory_norm() (lower case, أ/إ/آ → ا, ى → ي, ة → ه).
 INSERT INTO public.brands (name, aliases) VALUES
     ('كاسترول',    ARRAY['castrol']),
     ('فالفولاين',  ARRAY['valvoline', 'فالفلاين', 'فالفولين']),
     ('ليكوي مولي', ARRAY['ليكي مولي', 'لكوي مولي', 'ليكوي', 'لكوي', 'ليكي', 'liqui moly', 'liquimoly', 'liqui']),
-    ('شل',         ARRAY['شل هيلوكس', 'هيلوكس', 'shell', 'helix']),
+    ('شل',         ARRAY['شل هيلوكس', 'shell', 'helix']),
     ('موبيل',      ARRAY['موبيل 1', 'موبيل1', 'mobil', 'mobil 1', 'mobil1']),
     ('كولف',       ARRAY['gulf', 'جلف', 'غولف']),
     ('ميغوين',     ARRAY['meguin', 'ميكوين', 'ميجوين']),
@@ -113,21 +114,23 @@ RETURNS TEXT LANGUAGE sql IMMUTABLE AS $$
     WITH x AS (SELECT public.inventory_norm(p_name) AS n,
                       translate(lower(COALESCE(p_name, '')), '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789') AS r)
     SELECT CASE
-        WHEN public.inventory_has(n, ARRAY['فلتر', 'filter']) THEN 'فلاتر'
+        WHEN public.inventory_has(n, ARRAY['فلتر', 'filter', 'شوته']) THEN 'فلاتر'
         WHEN public.inventory_has(n, ARRAY['هايدروليك', 'هيدروليك', '=atf', '=cvt', 'dexron', 'ديكسرون']) THEN 'هايدروليك'
         WHEN public.inventory_has(n, ARRAY['اجور', 'غسل', 'فحص', 'تصفير', 'ميزانيه', '=هزه', 'سحب زيت', 'تبديل']) THEN 'خدمات'
         WHEN public.inventory_has(n, ARRAY['زيت', 'زيوت']) AND n ~ '[0-9]+ ?w ?[0-9]+' THEN 'زيوت'
         WHEN public.inventory_has(n, ARRAY['بطاري']) THEN 'بطاريات'
         WHEN public.inventory_has(n, ARRAY['تاير', '=اطار', '=اطارات', 'tire', 'tyre'])
-          OR r ~ '[0-9]{3} ?/ ?[0-9]{2} ?(/|r) ?[0-9]{2}' THEN 'إطارات'
+          OR r ~ '(^|[^0-9])[0-9]{3} ?/ ?[0-9]{2} ?(/|r) ?[0-9]{2}' THEN 'إطارات'
         WHEN public.inventory_has(n, ARRAY['دسك', 'فحمات', 'فحمه', 'بريك', 'طبلات', 'طبله', 'brake']) THEN 'دسكات وفرامل'
         WHEN public.inventory_has(n, ARRAY['بلك', 'شمعات', 'شمعه', 'شمعي', 'بوجي', 'spark']) THEN 'بلكات'
         WHEN public.inventory_has(n, ARRAY['ماء راديتر', 'ماي راديتر', 'ماء احمر', 'ماء اخضر', 'ماء تبريد', 'ماي تبريد',
-                                           'ماء التبريد', 'ماي التبريد', 'تبريد ماء', 'كولنت', 'coolant']) THEN 'ماء راديتر'
-        WHEN public.inventory_has(n, ARRAY['منظف', 'محسن', 'فلاش', 'اوكتان', 'سيراميك', 'فيول سستم', 'فيول سيستم', 'مانع']) THEN 'مضافات ومنظفات'
+                                           'ماء التبريد', 'ماي التبريد', 'تبريد ماء', 'كولنت', 'coolant'])
+          OR (public.inventory_has(n, ARRAY['=ماء', '=ماي']) AND public.inventory_has(n, ARRAY['احمر', 'اخضر', 'مركز', 'مخفف'])) THEN 'ماء راديتر'
+        WHEN public.inventory_has(n, ARRAY['منظف', 'محسن', 'فلاش', 'اوكتان', 'سيراميك', 'فيول سستم', 'فيول سيستم', 'مانع',
+                                           'ستوب سموك', 'سيراتك', 'واقي', 'سبري', 'سلكون', 'سليكون']) THEN 'مضافات ومنظفات'
         WHEN public.inventory_has(n, ARRAY['ماسحات', 'ماسحه', 'ماسحي', 'wiper']) THEN 'ماسحات'
         WHEN public.inventory_has(n, ARRAY['كاسترول', 'castrol', 'فالفولاين', 'فالفلاين', 'valvoline', 'لكوي', 'ليكي', 'ليكوي', 'liqui',
-                                           '=شل', 'shell', 'هيلوكس', 'موبيل', 'mobil', 'كولف', 'gulf', 'ميغوين', 'ميكوين', 'meguin',
+                                           '=شل', 'shell', 'helix', 'موبيل', 'mobil', 'كولف', 'gulf', 'ميغوين', 'ميكوين', 'meguin',
                                            'موتل', 'motul', 'ستيرلنك', 'sterling', 'بيزول', 'bizol', 'مانول', 'منول', 'mannol',
                                            'دراجات', 'دراجه', 'سكوتر']) THEN 'زيوت'
         ELSE 'أخرى' END
