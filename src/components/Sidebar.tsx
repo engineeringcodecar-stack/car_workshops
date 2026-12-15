@@ -33,6 +33,7 @@ import {
     Search,
     HandCoins,
     Megaphone,
+    Tags,
 } from "lucide-react";
 import GlobalSearch from "./GlobalSearch";
 import ThemeToggle from "./ThemeToggle";
@@ -178,6 +179,7 @@ export function Sidebar() {
             title: "المخزن",
             items: [
                 { href: "/inventory", label: "المخزن الموحد", icon: <Package size={20} />, roles: ["Owner", "Admin"] },
+                { href: "/inventory/classify", label: "تصنيف المواد", icon: <Tags size={20} />, roles: ["Owner", "Admin"] },
                 { href: "/suggestions", label: "قوائم الموظفين والخانات", icon: <FileSpreadsheet size={20} /> },
             ]
         },
@@ -261,6 +263,8 @@ export function Sidebar() {
             if (item.href === '/attendance') return false;
             // «الأهداف» (goals and bonuses for everyone): Owner and Admin only.
             if (item.href === '/goals') return false;
+            // «تصنيف المواد» (main categories and brands of the stock): Owner and Admin only.
+            if (item.href === '/inventory/classify') return false;
             // «التبليغات» (writing to everyone): Owner and Admin only.
             if (item.href === '/announcements') return false;
             // A branch manager always has the accounts, plan and sales pages of their branch.
