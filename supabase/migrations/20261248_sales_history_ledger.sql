@@ -10,7 +10,8 @@
 --     with sales_is_inter_branch(), the same test the ledger uses for work orders.
 --   • goal_settings.sales_cutover (default 2026-12-01): before it the ledger reads the Murabba
 --     history, from it the system. Nothing else in this file carries a date.
---   • sales_ledger (view): Murabba lines + inventory_sale_lines + labour-only work-order lines.
+--   • sales_ledger (view): Murabba lines + inventory_sale_lines + the order lines that took nothing
+--     from stock (labour, materials named without a stock link, direct sales with no stock line).
 --   • sales_statement(), top_sellers(): Owner and Admin. sales_import_batch(): the import.
 --
 -- Money rule (owner, fixed): no exchange rate and no conversion. cost_iqd and cost_usd are kept
@@ -192,6 +193,23 @@ LANGUAGE sql IMMUTABLE SET search_path = public AS $$
     SELECT (row_number() OVER (ORDER BY part, k))::int, item_name, total, material FROM l WHERE total > 0
 $$;
 
+-- The first entry of selected_services (the order's own payload).
+CREATE OR REPLACE FUNCTION public.sales_order_head(p_selected JSONB)
+RETURNS JSONB LANGUAGE sql IMMUTABLE AS $$
+    SELECT CASE WHEN jsonb_typeof(p_selected) = 'array' THEN p_selected -> 0
+                WHEN jsonb_typeof(p_selected) = 'object' THEN p_selected END
+$$;
+
+-- The customer of an order: its vehicle's client, else the name a direct sale keeps in its payload
+-- (selected_services[0].customerName: a direct sale has no vehicle).
+CREATE OR REPLACE FUNCTION public.sales_order_customer(p_selected JSONB, p_client TEXT)
+RETURNS TEXT LANGUAGE sql IMMUTABLE AS $$
+    SELECT COALESCE(NULLIF(btrim(p_client), ''), NULLIF(btrim(public.sales_order_head(p_selected) ->> 'customerName'), ''))
+$$;
+
+-- The day of an order is COALESCE(completed_at, created_at) everywhere below: direct sales
+-- (order_type 'sale') are finished on save and never get a completed_at.
+
 -- ── 5. The ledger ────────────────────────────────────────────────────────────
 -- One row per sold line. Only the functions below read it (as their owner), so the base tables'
 -- policies decide nothing here; it is not granted to authenticated.
@@ -215,21 +233,23 @@ LEFT JOIN public.inventory i ON i.id = h.inventory_id
 LEFT JOIN public.product_categories pc ON pc.id = COALESCE(i.main_category_id, h.guess_category_id)
 WHERE h.sold_at < cut.at
 UNION ALL
--- «ب» Stock sold by the system (inventory_sale_lines), from the cutover. The line belongs to the day
--- its order was finished (a line is written again when a finished order is edited, so created_at
--- can be later than the sale).
+-- «ب» Stock sold by the system (inventory_sale_lines), from the cutover. The line belongs to its
+-- order's day, COALESCE(completed_at, created_at) (a line is written again when a finished order is
+-- edited, so the line's own created_at can be later than the sale).
 -- Quantity: stock_quantity, not quantity. quantity counts the packages on the invoice (2 «كارتون»),
 -- stock_quantity the item's base unit (2 × 12 = 24 «قطعة»: inventory_stock_per_package). The
 -- purchase price is per base unit, like sell_price, inventory.quantity and the cost the editor
 -- asks for («سعر الشراء لكل <الوحدة الأساسية>», ItemEditor), so cost = stock_quantity × unit cost,
 -- in the item's own purchase_currency.
-SELECT l.branch_id, COALESCE(r.completed_at, l.created_at), 'system', r.report_number::text, cl.name, l.inventory_id, l.item_name,
+SELECT l.branch_id, COALESCE(r.completed_at, r.created_at), 'system', r.report_number::text,
+       public.sales_order_customer(r.selected_services::jsonb, cl.name), l.inventory_id, l.item_name,
        i.main_category_id, i.brand_id,
        l.stock_quantity, COALESCE(NULLIF(btrim(i.base_unit), ''), NULLIF(btrim(i.unit1), ''), l.package_unit), l.total_price,
        CASE WHEN i.purchase_currency = 'IQD' THEN l.stock_quantity * public.inventory_unit_cost(i.purchase_price, i.last_purchase_price) ELSE 0 END,
        CASE WHEN i.purchase_currency = 'USD' THEN l.stock_quantity * public.inventory_unit_cost(i.purchase_price, i.last_purchase_price) ELSE 0 END,
        CASE WHEN i.purchase_currency = 'IQD' THEN l.total_price - l.stock_quantity * public.inventory_unit_cost(i.purchase_price, i.last_purchase_price) END,
-       COALESCE(pc.is_service, FALSE), public.sales_is_inter_branch(cl.name), i.purchase_currency
+       COALESCE(pc.is_service, FALSE),
+       public.sales_is_inter_branch(public.sales_order_customer(r.selected_services::jsonb, cl.name)), i.purchase_currency
 FROM public.inventory_sale_lines l
 CROSS JOIN cut
 JOIN public.inspection_reports r ON r.id = l.report_id
@@ -237,7 +257,7 @@ LEFT JOIN public.vehicles v ON v.id = r.vehicle_id
 LEFT JOIN public.clients cl ON cl.id = v.client_id
 LEFT JOIN public.inventory i ON i.id = l.inventory_id
 LEFT JOIN public.product_categories pc ON pc.id = i.main_category_id
-WHERE COALESCE(r.completed_at, l.created_at) >= cut.at
+WHERE COALESCE(r.completed_at, r.created_at) >= cut.at
 UNION ALL
 -- «ج» Finished work orders, from the cutover: the priced lines that took nothing from stock
 -- (sales_labour_lines). Direct sales (order_type 'sale') are all in «ب».
@@ -246,14 +266,15 @@ UNION ALL
 --     2026-12-06, and any oil typed by hand since): an unlinked material, named after it, its
 --     category and brand from that name, is_service false, cost unknown (cost_iqd NULL, profit NULL),
 --     so it counts in the sales and in «ربح غير محسوب», never as labour.
-SELECT r.branch_id, r.completed_at, 'service', r.report_number::text, cl.name, NULL::uuid,
+SELECT r.branch_id, COALESCE(r.completed_at, r.created_at), 'service', r.report_number::text,
+       public.sales_order_customer(r.selected_services::jsonb, cl.name), NULL::uuid,
        CASE WHEN x.material IS NULL THEN x.item_name ELSE x.item_name || ': ' || x.material END,
        CASE WHEN x.material IS NULL THEN svc.id ELSE mc.id END,
        CASE WHEN x.material IS NULL THEN NULL::uuid ELSE public.inventory_guess_brand(NULL, x.material) END,
        1::numeric, 'خدمة', x.total,
        CASE WHEN x.material IS NULL THEN 0::numeric END, 0::numeric,
        CASE WHEN x.material IS NULL THEN x.total END,
-       x.material IS NULL, public.sales_is_inter_branch(cl.name),
+       x.material IS NULL, public.sales_is_inter_branch(public.sales_order_customer(r.selected_services::jsonb, cl.name)),
        CASE WHEN x.material IS NULL THEN 'IQD' END
 FROM public.inspection_reports r
 CROSS JOIN cut
@@ -265,8 +286,42 @@ CROSS JOIN LATERAL public.sales_labour_lines(r.selected_services::jsonb) x
 LEFT JOIN public.product_categories mc ON x.material IS NOT NULL AND mc.name =
      CASE WHEN public.inventory_guess_category(x.material) <> 'أخرى' THEN public.inventory_guess_category(x.material)
           ELSE public.inventory_guess_category(x.item_name || ' ' || x.material) END
-WHERE r.status::text = 'تم الانتهاء' AND r.completed_at >= cut.at
-  AND COALESCE(r.order_type::text, '') <> 'sale';
+WHERE r.status::text = 'تم الانتهاء' AND COALESCE(r.completed_at, r.created_at) >= cut.at
+  AND COALESCE(r.order_type::text, '') <> 'sale'
+UNION ALL
+-- «ج» also: finished direct sales with not one inventory_sale_lines row (mostly before stock
+-- deduction began, 2026-12-06): their products (selected_services[0].products: name, qty, unit
+-- price) as unlinked materials, cost and profit NULL. A sale with any stock line is all in «ب»,
+-- so nothing is counted twice. Category and brand from the stock item when the product names one,
+-- else from its name.
+SELECT r.branch_id, COALESCE(r.completed_at, r.created_at), 'service', r.report_number::text,
+       public.sales_order_customer(r.selected_services::jsonb, cl.name), i.id,
+       COALESCE(NULLIF(btrim(pr.v ->> 'name'), ''), i.name, 'مادة'),
+       COALESCE(i.main_category_id, gc.id),
+       CASE WHEN i.id IS NOT NULL THEN i.brand_id
+            ELSE public.inventory_guess_brand(NULL, COALESCE(NULLIF(btrim(pr.v ->> 'name'), ''), 'مادة')) END,
+       pr.qty, COALESCE(NULLIF(btrim(pr.v ->> 'packageUnit'), ''), NULLIF(btrim(pr.v ->> 'unit'), '')), pr.qty * public.sales_num(pr.v ->> 'price'),
+       CASE WHEN COALESCE(pc.is_service, FALSE) THEN 0::numeric END, 0::numeric,
+       CASE WHEN COALESCE(pc.is_service, FALSE) THEN pr.qty * public.sales_num(pr.v ->> 'price') END,
+       COALESCE(pc.is_service, FALSE),
+       public.sales_is_inter_branch(public.sales_order_customer(r.selected_services::jsonb, cl.name)),
+       CASE WHEN COALESCE(pc.is_service, FALSE) THEN 'IQD' END
+FROM public.inspection_reports r
+CROSS JOIN cut
+LEFT JOIN public.vehicles v ON v.id = r.vehicle_id
+LEFT JOIN public.clients cl ON cl.id = v.client_id
+CROSS JOIN LATERAL (
+    SELECT e.v, COALESCE(NULLIF(public.sales_num(e.v ->> 'qty'), 0), 1) AS qty
+    FROM jsonb_array_elements(CASE WHEN jsonb_typeof(public.sales_order_head(r.selected_services::jsonb) -> 'products') = 'array'
+                                   THEN public.sales_order_head(r.selected_services::jsonb) -> 'products' ELSE '[]'::jsonb END) e(v)
+    WHERE jsonb_typeof(e.v) = 'object') pr
+LEFT JOIN public.inventory i ON i.id = CASE WHEN COALESCE(pr.v ->> 'inventory_id', '') ~ '^[0-9a-fA-F-]{36}$' THEN (pr.v ->> 'inventory_id')::uuid END
+LEFT JOIN public.product_categories gc ON i.id IS NULL
+     AND gc.name = public.inventory_guess_category(COALESCE(NULLIF(btrim(pr.v ->> 'name'), ''), 'مادة'))
+LEFT JOIN public.product_categories pc ON pc.id = COALESCE(i.main_category_id, gc.id)
+WHERE r.status::text = 'تم الانتهاء' AND COALESCE(r.completed_at, r.created_at) >= cut.at
+  AND r.order_type::text = 'sale'
+  AND NOT EXISTS (SELECT 1 FROM public.inventory_sale_lines sl WHERE sl.report_id = r.id);
 
 REVOKE ALL ON public.sales_ledger FROM PUBLIC, anon, authenticated;
 
@@ -277,7 +332,7 @@ RETURNS TIMESTAMPTZ LANGUAGE sql IMMUTABLE AS $$ SELECT (p::timestamp AT TIME ZO
 
 -- «كشف مبيعات»: the lines of the period (newest first, p_limit at a time) and the totals of all of them.
 -- discount: the invoice discounts of the period: Murabba invoices (before the cutover) and finished
--- work orders (pricing.discount, from the cutover), for the branch and the inter-branch choice. It is
+-- work orders and direct sales (pricing.discount, by the order's day, from the cutover), for the branch and the inter-branch choice. It is
 -- per invoice, so it does not follow the category, brand or search filters.
 CREATE OR REPLACE FUNCTION public.sales_statement(
     p_branch UUID DEFAULT NULL, p_from DATE DEFAULT NULL, p_to DATE DEFAULT NULL,
@@ -323,10 +378,11 @@ BEGIN
         FROM public.inspection_reports r
         LEFT JOIN public.vehicles v ON v.id = r.vehicle_id
         LEFT JOIN public.clients cl ON cl.id = v.client_id
-        WHERE r.status::text = 'تم الانتهاء' AND r.completed_at >= v_cut
+        WHERE r.status::text = 'تم الانتهاء' AND COALESCE(r.completed_at, r.created_at) >= v_cut
           AND (p_branch IS NULL OR r.branch_id = p_branch)
-          AND (v_from IS NULL OR r.completed_at >= v_from) AND (v_to IS NULL OR r.completed_at < v_to)
-          AND (p_include_inter OR NOT public.sales_is_inter_branch(cl.name))
+          AND (v_from IS NULL OR COALESCE(r.completed_at, r.created_at) >= v_from)
+          AND (v_to IS NULL OR COALESCE(r.completed_at, r.created_at) < v_to)
+          AND (p_include_inter OR NOT public.sales_is_inter_branch(public.sales_order_customer(r.selected_services::jsonb, cl.name)))
     ) x;
 
     SELECT jsonb_build_object(
@@ -455,5 +511,7 @@ GRANT EXECUTE ON FUNCTION public.sales_day_start(DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.sales_service_has_stock(JSONB) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.sales_labour_lines(JSONB) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.sales_service_material(JSONB) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.sales_order_head(JSONB) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.sales_order_customer(JSONB, TEXT) TO authenticated;
 
 NOTIFY pgrst, 'reload schema';
