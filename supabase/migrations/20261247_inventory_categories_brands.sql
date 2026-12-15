@@ -77,7 +77,8 @@ INSERT INTO public.brands (name, aliases) VALUES
     ('ميغوين',     ARRAY['meguin', 'ميكوين', 'ميجوين']),
     ('موتل',       ARRAY['motul', 'موتول']),
     ('ستيرلنك',    ARRAY['sterling', 'ستيرلينك', 'سترلنك']),
-    ('بيزول',      ARRAY['bizol'])
+    ('بيزول',      ARRAY['bizol']),
+    ('مانول',      ARRAY['mannol', 'منول'])
 ON CONFLICT (name) DO UPDATE SET aliases = (SELECT ARRAY(SELECT DISTINCT unnest(public.brands.aliases || EXCLUDED.aliases)));
 
 -- ── 3. Matching helpers ──────────────────────────────────────────────────────
@@ -102,28 +103,33 @@ RETURNS BOOLEAN LANGUAGE sql IMMUTABLE AS $$
              ELSE strpos(n, btrim(public.inventory_norm(k))) > 0 END)
 $$;
 
--- The main category of an item from its name: the first rule that matches. «هايدروليك» is checked
--- before «زيوت», so an ATF or hydraulic oil of an oil brand stays «هايدروليك».
+-- The main category of an item from its name: the first rule that matches, in this order:
+-- فلاتر → هايدروليك → خدمات → «زيت» + viscosity → بطاريات → إطارات → دسكات وفرامل → بلكات →
+-- ماء راديتر → مضافات ومنظفات → ماسحات → an oil brand alone (or دراجات/سكوتر) → أخرى.
+-- An oil brand on its own is the weakest sign, so «منظف نوزلات لكوي مولي» stays a cleaner.
+-- r: the raw name with Arabic-Indic digits as 0-9, for the tyre size («225/45/17», «205/55R16»).
 CREATE OR REPLACE FUNCTION public.inventory_guess_category(p_name TEXT)
 RETURNS TEXT LANGUAGE sql IMMUTABLE AS $$
-    WITH x AS (SELECT public.inventory_norm(p_name) AS n)
+    WITH x AS (SELECT public.inventory_norm(p_name) AS n,
+                      translate(lower(COALESCE(p_name, '')), '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789') AS r)
     SELECT CASE
         WHEN public.inventory_has(n, ARRAY['فلتر', 'filter']) THEN 'فلاتر'
         WHEN public.inventory_has(n, ARRAY['هايدروليك', 'هيدروليك', '=atf', '=cvt', 'dexron', 'ديكسرون']) THEN 'هايدروليك'
-        -- Oils: «زيت» with a viscosity grade, or an oil brand (with or without a grade), or دراجات/سكوتر.
-        WHEN (public.inventory_has(n, ARRAY['زيت', 'زيوت']) AND n ~ '[0-9]+ ?w ?[0-9]+')
-          OR public.inventory_has(n, ARRAY['كاسترول', 'castrol', 'فالفولاين', 'فالفلاين', 'valvoline', 'لكوي', 'ليكي', 'ليكوي', 'liqui',
-                                           '=شل', 'shell', 'هيلوكس', 'موبيل', 'mobil', 'كولف', 'gulf', 'ميغوين', 'ميكوين', 'meguin',
-                                           'موتل', 'motul', 'ستيرلنك', 'sterling', 'بيزول', 'bizol'])
-          OR public.inventory_has(n, ARRAY['دراجات', 'دراجه', 'سكوتر']) THEN 'زيوت'
         WHEN public.inventory_has(n, ARRAY['اجور', 'غسل', 'فحص', 'تصفير', 'ميزانيه', '=هزه', 'سحب زيت', 'تبديل']) THEN 'خدمات'
+        WHEN public.inventory_has(n, ARRAY['زيت', 'زيوت']) AND n ~ '[0-9]+ ?w ?[0-9]+' THEN 'زيوت'
         WHEN public.inventory_has(n, ARRAY['بطاري']) THEN 'بطاريات'
-        WHEN public.inventory_has(n, ARRAY['تاير', '=اطار', '=اطارات', 'tire', 'tyre']) THEN 'إطارات'
+        WHEN public.inventory_has(n, ARRAY['تاير', '=اطار', '=اطارات', 'tire', 'tyre'])
+          OR r ~ '[0-9]{3} ?/ ?[0-9]{2} ?(/|r) ?[0-9]{2}' THEN 'إطارات'
         WHEN public.inventory_has(n, ARRAY['دسك', 'فحمات', 'فحمه', 'بريك', 'طبلات', 'طبله', 'brake']) THEN 'دسكات وفرامل'
         WHEN public.inventory_has(n, ARRAY['بلك', 'شمعات', 'شمعه', 'شمعي', 'بوجي', 'spark']) THEN 'بلكات'
-        WHEN public.inventory_has(n, ARRAY['ماء راديتر', 'ماي راديتر', 'ماء احمر', 'ماء اخضر', 'ماء تبريد', 'ماي تبريد', 'كولنت', 'coolant']) THEN 'ماء راديتر'
+        WHEN public.inventory_has(n, ARRAY['ماء راديتر', 'ماي راديتر', 'ماء احمر', 'ماء اخضر', 'ماء تبريد', 'ماي تبريد',
+                                           'ماء التبريد', 'ماي التبريد', 'تبريد ماء', 'كولنت', 'coolant']) THEN 'ماء راديتر'
         WHEN public.inventory_has(n, ARRAY['منظف', 'محسن', 'فلاش', 'اوكتان', 'سيراميك', 'فيول سستم', 'فيول سيستم', 'مانع']) THEN 'مضافات ومنظفات'
         WHEN public.inventory_has(n, ARRAY['ماسحات', 'ماسحه', 'ماسحي', 'wiper']) THEN 'ماسحات'
+        WHEN public.inventory_has(n, ARRAY['كاسترول', 'castrol', 'فالفولاين', 'فالفلاين', 'valvoline', 'لكوي', 'ليكي', 'ليكوي', 'liqui',
+                                           '=شل', 'shell', 'هيلوكس', 'موبيل', 'mobil', 'كولف', 'gulf', 'ميغوين', 'ميكوين', 'meguin',
+                                           'موتل', 'motul', 'ستيرلنك', 'sterling', 'بيزول', 'bizol', 'مانول', 'منول', 'mannol',
+                                           'دراجات', 'دراجه', 'سكوتر']) THEN 'زيوت'
         ELSE 'أخرى' END
     FROM x
 $$;

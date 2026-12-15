@@ -39,6 +39,7 @@ Columns: `id`, `name`, `aliases text[]`.
   - ليكي مولي / لكوي مولي → **ليكوي مولي**
   - شل هيلوكس → **شل**
   - موبيل 1 → **موبيل**
+- Oil brands seeded: كاسترول، فالفولاين، ليكوي مولي، شل، موبيل، كولف، ميغوين، موتل، ستيرلنك، بيزول، مانول (mannol، منول).
 - `inventory.category` today mixes brands and suppliers (85 values, e.g. «عامة», «محمد الربيعي», «هندسة السيارات»):
   - A value that is a real brand becomes a brand.
   - Anything else leaves `brand_id` empty, so the item shows under «بدون براند».
@@ -51,21 +52,22 @@ Both are nullable.
 
 ### `inventory_classify()` — first-pass classification
 Classify by the item's name. Do not overwrite a value that was set by hand (`classified_by_hand boolean`).
-The first rule that matches wins, in this table's order («هايدروليك» comes before «زيوت»).
+The first rule that matches wins, in this table's order (2026-12-15: services win over «زيت» + grade, and an oil brand alone comes last before «أخرى»).
 
 | Category | Rule |
 | --- | --- |
 | فلاتر | The name contains «فلتر» |
 | هايدروليك | هايدروليك، ATF، CVT، دهن هايدروليك، DEXRON |
-| زيوت | «زيت» together with a viscosity grade (`\d+w\d+`); or an oil brand keyword (كاسترول، فالفولاين، لكوي/ليكي، شل، موبيل، كولف، ميغوين، موتل، ستيرلنك، بيزول), with or without a grade; or دراجات/سكوتر. Only when فلاتر and هايدروليك did not match first. |
 | خدمات | اجور، غسل، فحص، تصفير، ميزانية، هزه، سحب زيت، تبديل |
+| زيوت | «زيت» together with a viscosity grade (`\d+w\d+`) |
 | بطاريات | بطارية |
-| إطارات | تاير، اطار، إطار |
+| إطارات | تاير، اطار، إطار، or a tyre size such as 225/45/17 or 205/55R16 (`\d{3}/\d{2}/\d{2}`) |
 | دسكات وفرامل | دسك، فحمات، فحمه، بريك، طبلات، طبله |
 | بلكات | بلك، شمعات، شمعه، شمعي، بوجي |
-| ماء راديتر | ماء راديتر، ماء احمر، ماء اخضر، ماء تبريد، كولنت |
+| ماء راديتر | ماء راديتر، ماء احمر، ماء اخضر، ماء تبريد، ماء التبريد، تبريد ماء، كولنت |
 | مضافات ومنظفات | منظف، محسن، فلاش، اوكتان، سيراميك، فيول سستم، مانع |
 | ماسحات | ماسحات، ماسحه، ماسحي، wiper |
+| زيوت | An oil brand keyword on its own (كاسترول، فالفولاين، لكوي/ليكي، شل، موبيل، كولف، ميغوين، موتل، ستيرلنك، بيزول، مانول), or دراجات/سكوتر. The weakest sign, so «منظف نوزلات لكوي مولي» stays a cleaner. |
 | أخرى | Everything else |
 
 ### Settings page «تصنيف المواد»
