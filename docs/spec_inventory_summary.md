@@ -1,0 +1,284 @@
+# Spec: «كشف مبيعات» + «الأكثر مبيعاً» + «الملخص المخزني»
+
+Branch: `updates/inventory-summary` from `updates/client-credit`. Do not touch main.
+Every migration is reviewed and dry-run before it is applied to the live database.
+Owner and Admin only: Supabase functions check this with `goal_require_manager()` or equivalent, and the page and sidebar hide it from everyone else.
+
+## Owner decisions (fixed)
+- **History:** we import the Murabba year (1/1–30/11/2026). The system takes over from **2026-12-01** (the date inventory deduction started).
+- **Stagnant item:** has stock (qty > 0), has had **no sale for 30 days**, and was created more than 30 days ago.
+- **«نسبة المبيعات»:** each category's share of the sales in the period.
+- **Who sees it:** Owner and Admin only. They can view all branches together, or filter by branch.
+- **Currency (2026-12-15):** no dollar conversion and no exchange rate (`goal_settings.usd_rate` is not added).
+  - An item bought in dollars (`inventory.purchase_currency = 'USD'`) stays in dollars.
+  - Every value figure in every phase comes out as two separate figures, `value_iqd` and `value_usd`, split by the item's (or line's) currency. The two are never added together, and no total mixes them.
+
+---
+
+## 1) Migration A — categories and brands
+
+### `product_categories`
+Columns: `id`, `name`, `sort`, `is_service`.
+Seed with these rows in this order:
+1. زيوت
+2. فلاتر
+3. دسكات وفرامل
+4. بلكات
+5. بطاريات
+6. إطارات
+7. ماء راديتر
+8. مضافات ومنظفات
+9. هايدروليك
+10. خدمات (`is_service = true`)
+11. ماسحات
+12. أخرى
+
+### `brands`
+Columns: `id`, `name`, `aliases text[]`.
+- Unify spelling variants into one brand:
+  - ليكي مولي / لكوي مولي → **ليكوي مولي**
+  - شل هيلوكس → **شل**
+  - موبيل 1 → **موبيل**
+- `inventory.category` today mixes brands and suppliers (85 values, e.g. «عامة», «محمد الربيعي», «هندسة السيارات»):
+  - A value that is a real brand becomes a brand.
+  - Anything else leaves `brand_id` empty, so the item shows under «بدون براند».
+
+### New columns on `inventory`
+- `main_category_id` (FK to `product_categories`)
+- `brand_id` (FK to `brands`)
+
+Both are nullable.
+
+### `inventory_classify()` — first-pass classification
+Classify by the item's name. Do not overwrite a value that was set by hand (`classified_by_hand boolean`).
+The first rule that matches wins, in this table's order («هايدروليك» comes before «زيوت»).
+
+| Category | Rule |
+| --- | --- |
+| فلاتر | The name contains «فلتر» |
+| هايدروليك | هايدروليك، ATF، CVT، دهن هايدروليك، DEXRON |
+| زيوت | «زيت» together with a viscosity grade (`\d+w\d+`); or an oil brand keyword (كاسترول، فالفولاين، لكوي/ليكي، شل، موبيل، كولف، ميغوين، موتل، ستيرلنك، بيزول), with or without a grade; or دراجات/سكوتر. Only when فلاتر and هايدروليك did not match first. |
+| خدمات | اجور، غسل، فحص، تصفير، ميزانية، هزه، سحب زيت، تبديل |
+| بطاريات | بطارية |
+| إطارات | تاير، اطار، إطار |
+| دسكات وفرامل | دسك، فحمات، فحمه، بريك، طبلات، طبله |
+| بلكات | بلك، شمعات، شمعه، شمعي، بوجي |
+| ماء راديتر | ماء راديتر، ماء احمر، ماء اخضر، ماء تبريد، كولنت |
+| مضافات ومنظفات | منظف، محسن، فلاش، اوكتان، سيراميك، فيول سستم، مانع |
+| ماسحات | ماسحات، ماسحه، ماسحي، wiper |
+| أخرى | Everything else |
+
+### Settings page «تصنيف المواد»
+- Shows the unclassified items, and items in «أخرى».
+- Lets the user filter, multi-select, and assign a category and brand in bulk. Anything set here sets `classified_by_hand = true`.
+
+---
+
+## 2) Migration B — sales history and the ledger
+
+### `sales_history` (the Murabba import)
+
+| Column | Notes |
+| --- | --- |
+| `id` | |
+| `source` | Default `'murabba'` |
+| `branch_id` | |
+| `sold_at timestamptz` | |
+| `invoice_no text` | |
+| `line_no int` | |
+| `customer text` | |
+| `item_name text` | |
+| `inventory_id uuid null` | |
+| `qty numeric` | |
+| `unit text` | |
+| `sell_price numeric` | |
+| `buy_price numeric` | |
+| `total numeric` | |
+| `cost numeric` | `= qty * buy_price` |
+| `currency text` | |
+| `is_inter_branch boolean` | |
+| `imported_at` | |
+
+- `UNIQUE (source, branch_id, invoice_no, line_no)`
+- Indexes: `(branch_id, sold_at)` and `(inventory_id, sold_at)`.
+- RLS: SELECT for Owner and Admin only.
+
+### Invoice-level table
+Add `sales_history_invoices` from the general statement: `branch_id`, `invoice_no`, `sold_at`, `customer`, `total`, `discount`, `paid`, `remaining`, `is_inter_branch`.
+The discount is recorded per invoice, not per line.
+
+### Setting
+`goal_settings.sales_cutover DATE DEFAULT '2026-12-01'`
+
+### View `sales_ledger`
+One row per sold line, with these columns:
+`branch_id, sold_at, source, invoice_no, customer, inventory_id, item_name, main_category_id, brand_id, qty, unit, total, cost, profit, is_service, is_inter_branch`
+
+It is the union of three parts:
+1. **`sales_history`** where `sold_at < cutover`.
+2. **`inventory_sale_lines`** where `created_at >= cutover`, for **products only**:
+   - `total = total_price`
+   - `cost = quantity * COALESCE(NULLIF(inventory.purchase_price,0), inventory.last_purchase_price)`
+3. **Labour and services from work orders** (`inspection_reports`, status 'تم الانتهاء') from the cutover onward. Include only:
+   - service lines with **no** stock line (pure labour);
+   - `customServices` without stock.
+   These go under «خدمات» with `cost = 0`.
+
+> **Watch for double counting:** an oil change service with a price and stock (`services.engineOil`) is already in `inventory_sale_lines`. Do not count it twice.
+> Acceptance test: the ledger total for each branch for 1–13 December must be within ±3% of the sum of the orders' `grandTotal` over the same days.
+
+### Inter-branch sales
+`is_inter_branch = true` when the customer starts with «فرع» or «هندسة السيارات فرع» (regex `^\s*(هندسة السيارات\s+)?فرع\s`).
+Every page excludes it by default and has a «إظهار البيع بين الفروع» toggle.
+
+---
+
+## 3) Importing the Murabba data
+
+I (the first Claude) do the import, after the tables exist and the owner approves.
+
+- **Source:** 4 detailed statements and 4 general statements.
+  - Lines: 48,849 lines, 24,000+ invoices.
+  - Dates: up to 30/11 only, to leave a clean cutover.
+- **Linking to inventory:** `inventory_id` is matched by item name within the same branch:
+  1. exact match;
+  2. then a match ignoring spaces and letter case.
+  A test sample matched 65 of 66 names exactly.
+- **Acceptance numbers after import** (net = total − discount, excluding inter-branch sales and the 28M Abraj al-Amir invoice):
+
+| Branch | October (M) | November (M) |
+| --- | --- | --- |
+| القطاع | 69.8 | 66.3 |
+| الصناعية | 41.2 | 47.2 |
+| المجر | 20.7 | 20.4 |
+| الكراج | 8.3 | 13.5 |
+
+---
+
+## 4) Monthly snapshot (for the stagnant chart)
+
+### `inventory_monthly_snapshot`
+
+| Column | Notes |
+| --- | --- |
+| `branch_id` | |
+| `month date` | |
+| `stock_value` | |
+| `items_in_stock` | |
+| `stagnant_value` | |
+| `stagnant_items` | |
+| `stagnant_pct` | |
+| `approx boolean` | |
+| `taken_at` | |
+
+`PRIMARY KEY (branch_id, month)`
+
+### `inventory_snapshot_take(p_month)`
+- Computes the snapshot at the end of the month and stores it.
+- If `pg_cron` is available, schedule it for the 1st of every month at 00:10 Baghdad time.
+- If not, the summary page calls it once when it is first opened in the month.
+
+### History before December
+We have no stock figure for past months, so these months are computed approximately (`approx = true`):
+- The base is the items that **have stock today**.
+- An item counts as stagnant at the end of month M if it had no ledger sale in the last 30 days of M.
+
+The chart shows these months in a lighter shade, with a note: «تقريبي — قبل بداية النظام».
+
+---
+
+## 5) Functions (SECURITY DEFINER, Owner/Admin)
+
+### `sales_statement(p_branch, p_from, p_to, p_category, p_brand, p_search, p_include_inter, p_limit, p_offset)`
+Returns the lines plus totals: sales, cost, profit, profit %, number of invoices, and discount from `sales_history_invoices` and the orders.
+
+### `top_sellers(p_branch, p_from, p_to, p_order 'qty'|'value'|'profit', p_category, p_brand, p_limit)`
+
+### `inventory_summary(p_branch, p_days default 30)`
+Returns one JSON object:
+
+| Key | Meaning |
+| --- | --- |
+| `stock_value_iqd`, `stock_value_usd` | Stock value at purchase price, one figure per currency |
+| `stock_items` | Items with stock |
+| `unpriced_items` | Items with stock but no price, counted separately |
+| `stagnant_value` | Value of stagnant stock |
+| `stagnant_items` | Number of stagnant items |
+| `stagnant_pct_value` | Stagnant value ÷ stock value |
+| `stagnant_pct_items` | Stagnant items ÷ items with stock |
+| `top_sellers` | Top 5 by sales value, over the last `p_days` |
+| `top_profit` | Top 5 by profit |
+| `best_item` | The single most profitable item |
+| `sales_share` | Each category's share of sales in the period |
+| `stagnant_monthly` | Last 12 months from the snapshot |
+
+### `inventory_breakdown(p_metric, p_branch, p_level, p_category, p_brand, p_days)`
+- `p_metric`: `stock_value | stock_items | stagnant_value | stagnant_items | sales | profit | qty`
+- `p_level`: `category | brand | item`
+- Returns rows of `{id, name, value_iqd, value_usd, count, pct_of_parent}`, where `pct_of_parent` = the row's value ÷ the total of the level above it, worked out per currency.
+
+### Calculation rules
+- **Currency:** every value (stock, stagnant, sales, cost, profit) is returned as `*_iqd` and `*_usd`, by the item's `purchase_currency` (or the line's currency). Never converted, never added together. Each card and drill-down shows the two side by side.
+- **Unit cost:** `inventory_unit_cost(purchase_price, last_purchase_price)` = `COALESCE(NULLIF(purchase_price,0), last_purchase_price)`, in the item's own currency.
+- **Stock value:** `quantity * inventory_unit_cost(...)`, split into `stock_value_iqd` / `stock_value_usd`. Ignore negative quantities and note them as a warning.
+- **Profit:**
+  - Murabba history: `total − qty*buy_price`.
+  - System: `total − cost` as above.
+  - Services: profit = sales.
+- **Last sale of an item:** the latest `sold_at` for that `inventory_id` in the ledger.
+
+---
+
+## 6) Pages
+
+### `/inventory-summary` «الملخص المخزني» (sidebar, under المخزن)
+
+**Top bar:**
+- Branch: الكل / each branch.
+- Period for sales metrics: 30 / 90 / 365 days.
+
+**Cards:**
+- قيمة المخزن
+- عدد المواد
+- قيمة الراكد
+- عدد الراكد
+- نسبة الراكد
+- الأكثر مبيعاً (top 5)
+- الأكثر ربحاً (top 5)
+- المادة الأكثر ربحاً
+- نسبة المبيعات (bars by category)
+
+**Chart:** stagnant % on the Y axis, months on the X axis, last 12 months. Approximate months are lighter.
+
+**Drill-down:**
+- Clicking any card opens a panel: **categories**, each with a value and its % of the card's total, sorted from largest to smallest.
+- Clicking a category shows its **brands** (for example زيوت → كاسترول، ليكوي مولي، شل… each with its %).
+- Clicking a brand shows its **items** (for example كاسترول → ماكناتك 5W30، GTX 20W50… with value, %, quantity, last sale, and stock).
+- A breadcrumb at the top (الملخص › الزيوت › كاسترول) with a back button.
+- On mobile, the panel goes full screen.
+
+### `/sales-statement` «كشف مبيعات»
+- **Filters:** date range, branch, category, brand, search, the inter-branch toggle.
+- **Table:** date, invoice, customer, item, quantity, price, total, cost, profit.
+- **Footer:** totals.
+- **Export:** to Excel.
+- **Paging:** 100 lines per page, loaded from the server.
+
+### `/top-sellers` «الأكثر مبيعاً»
+- Same filters.
+- Sort by quantity, value, or profit.
+- Shows each item's share of total sales.
+
+---
+
+## 7) Phases
+
+1. **Migration A + the «تصنيف المواد» page.** Then the owner reviews the classification.
+2. **Migration B + views and functions.** Then I import the Murabba data and check it against the numbers in section 3.
+3. **The «كشف مبيعات» and «الأكثر مبيعاً» pages.**
+4. **The snapshot + the «الملخص المخزني» page with drill-down.**
+5. **Acceptance tests** on Preview, for all branches and per branch, then the owner reviews, then merge.
+
+## Notes
+- **فرع قطع الغيار:** 655 items in stock with no purchase prices, so its value shows as 0. Show it under «بدون سعر» until prices are filled in.
+- **الكراج:** it is the warehouse that supplies the other branches, so most of its sales are inter-branch. Its stagnant stock (~117M) needs a «نقل مقترح» indicator later.

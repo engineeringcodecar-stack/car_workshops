@@ -1,8 +1,8 @@
 -- ════════════════════════════════════════════════════════════════════════════
 -- 20261247 — Inventory summary, phase 1 (Migration A): main categories, brands,
--- the first-pass classification, and the dollar rate.
+-- the first-pass classification, and the unit cost.
 --
---   • product_categories: the 11 main categories («زيوت» … «أخرى»), «خدمات» is_service.
+--   • product_categories: the 12 main categories («زيوت» … «ماسحات», «أخرى»), «خدمات» is_service.
 --   • brands (name + aliases): the oil brands, with spelling variants folded into one
 --     (ليكي مولي / لكوي مولي → ليكوي مولي, شل هيلوكس → شل, موبيل 1 → موبيل).
 --     More brands are added from «تصنيف المواد» (brand_upsert): inventory.category mixes
@@ -12,10 +12,10 @@
 --     inventory.category, else from a brand name in the item's name. Never touches a
 --     row with classified_by_hand = true.
 --   • inventory_classify_set / _reset / _stats, brand_upsert: the «تصنيف المواد» page.
---   • goal_settings.usd_rate (default 1310, the app's fixed rate in currencyService.ts)
---     + inventory_unit_cost(): the cost of one unit in dinars,
---     COALESCE(NULLIF(purchase_price,0), last_purchase_price), × usd_rate when the item's
---     purchase_currency is 'USD' (both prices are taken in that currency).
+--   • inventory_unit_cost(): the cost of one unit, COALESCE(NULLIF(purchase_price,0),
+--     last_purchase_price), in the item's own purchase_currency. No conversion: an item
+--     bought in dollars stays in dollars, and every value in the later phases comes out as
+--     two separate figures, value_iqd and value_usd, never added together.
 --
 -- Owner and Admin only (inventory_require_manager(): the same check as goal_require_manager()). Nothing here changes an existing
 -- column or function: inventory only gains three columns. The audit trigger on
@@ -46,10 +46,6 @@ ALTER TABLE public.inventory ADD COLUMN IF NOT EXISTS classified_by_hand BOOLEAN
 CREATE INDEX IF NOT EXISTS inventory_main_category_idx ON public.inventory (main_category_id);
 CREATE INDEX IF NOT EXISTS inventory_brand_idx ON public.inventory (brand_id);
 
-ALTER TABLE public.goal_settings ADD COLUMN IF NOT EXISTS usd_rate NUMERIC NOT NULL DEFAULT 1310;
-DO $$ BEGIN
-    ALTER TABLE public.goal_settings ADD CONSTRAINT goal_settings_usd_rate_check CHECK (usd_rate > 0);
-EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 -- Read: staff (the names show next to items). Write: only through the functions below.
 ALTER TABLE public.product_categories ENABLE ROW LEVEL SECURITY;
@@ -66,7 +62,8 @@ GRANT SELECT ON public.product_categories, public.brands TO authenticated;
 INSERT INTO public.product_categories (name, sort, is_service) VALUES
     ('زيوت', 1, FALSE), ('فلاتر', 2, FALSE), ('دسكات وفرامل', 3, FALSE), ('بلكات', 4, FALSE),
     ('بطاريات', 5, FALSE), ('إطارات', 6, FALSE), ('ماء راديتر', 7, FALSE), ('مضافات ومنظفات', 8, FALSE),
-    ('هايدروليك', 9, FALSE), ('خدمات', 10, TRUE), ('أخرى', 11, FALSE)
+    ('هايدروليك', 9, FALSE), ('خدمات', 10, TRUE), ('ماسحات', 11, FALSE),
+    ('أخرى', 12, FALSE)
 ON CONFLICT (name) DO UPDATE SET sort = EXCLUDED.sort, is_service = EXCLUDED.is_service;
 
 -- Aliases are matched after inventory_norm() (lower case, أ/إ/آ → ا, ى → ي, ة → ه).
@@ -105,25 +102,28 @@ RETURNS BOOLEAN LANGUAGE sql IMMUTABLE AS $$
              ELSE strpos(n, btrim(public.inventory_norm(k))) > 0 END)
 $$;
 
--- The main category of an item from its name: the first rule that matches, in the spec's order.
+-- The main category of an item from its name: the first rule that matches. «هايدروليك» is checked
+-- before «زيوت», so an ATF or hydraulic oil of an oil brand stays «هايدروليك».
 CREATE OR REPLACE FUNCTION public.inventory_guess_category(p_name TEXT)
 RETURNS TEXT LANGUAGE sql IMMUTABLE AS $$
     WITH x AS (SELECT public.inventory_norm(p_name) AS n)
     SELECT CASE
         WHEN public.inventory_has(n, ARRAY['فلتر', 'filter']) THEN 'فلاتر'
-        WHEN (public.inventory_has(n, ARRAY['كاسترول', 'castrol', 'فالفولاين', 'فالفلاين', 'valvoline', 'لكوي', 'ليكي', 'ليكوي', 'liqui',
+        WHEN public.inventory_has(n, ARRAY['هايدروليك', 'هيدروليك', '=atf', '=cvt', 'dexron', 'ديكسرون']) THEN 'هايدروليك'
+        -- Oils: «زيت» with a viscosity grade, or an oil brand (with or without a grade), or دراجات/سكوتر.
+        WHEN (public.inventory_has(n, ARRAY['زيت', 'زيوت']) AND n ~ '[0-9]+ ?w ?[0-9]+')
+          OR public.inventory_has(n, ARRAY['كاسترول', 'castrol', 'فالفولاين', 'فالفلاين', 'valvoline', 'لكوي', 'ليكي', 'ليكوي', 'liqui',
                                            '=شل', 'shell', 'هيلوكس', 'موبيل', 'mobil', 'كولف', 'gulf', 'ميغوين', 'ميكوين', 'meguin',
                                            'موتل', 'motul', 'ستيرلنك', 'sterling', 'بيزول', 'bizol'])
-              AND n ~ '[0-9]+ ?w ?[0-9]+')
           OR public.inventory_has(n, ARRAY['دراجات', 'دراجه', 'سكوتر']) THEN 'زيوت'
-        WHEN public.inventory_has(n, ARRAY['هايدروليك', 'هيدروليك', '=atf', '=cvt', 'dexron', 'ديكسرون']) THEN 'هايدروليك'
         WHEN public.inventory_has(n, ARRAY['اجور', 'غسل', 'فحص', 'تصفير', 'ميزانيه', '=هزه', 'سحب زيت', 'تبديل']) THEN 'خدمات'
         WHEN public.inventory_has(n, ARRAY['بطاري']) THEN 'بطاريات'
         WHEN public.inventory_has(n, ARRAY['تاير', '=اطار', '=اطارات', 'tire', 'tyre']) THEN 'إطارات'
-        WHEN public.inventory_has(n, ARRAY['دسك', 'فحمات', 'بريك', 'طبلات', 'brake']) THEN 'دسكات وفرامل'
-        WHEN public.inventory_has(n, ARRAY['بلك', 'شمعات', 'spark']) THEN 'بلكات'
-        WHEN public.inventory_has(n, ARRAY['ماء راديتر', 'ماي راديتر', 'ماء احمر', 'ماء اخضر', 'كولنت', 'coolant']) THEN 'ماء راديتر'
+        WHEN public.inventory_has(n, ARRAY['دسك', 'فحمات', 'فحمه', 'بريك', 'طبلات', 'طبله', 'brake']) THEN 'دسكات وفرامل'
+        WHEN public.inventory_has(n, ARRAY['بلك', 'شمعات', 'شمعه', 'شمعي', 'بوجي', 'spark']) THEN 'بلكات'
+        WHEN public.inventory_has(n, ARRAY['ماء راديتر', 'ماي راديتر', 'ماء احمر', 'ماء اخضر', 'ماء تبريد', 'ماي تبريد', 'كولنت', 'coolant']) THEN 'ماء راديتر'
         WHEN public.inventory_has(n, ARRAY['منظف', 'محسن', 'فلاش', 'اوكتان', 'سيراميك', 'فيول سستم', 'فيول سيستم', 'مانع']) THEN 'مضافات ومنظفات'
+        WHEN public.inventory_has(n, ARRAY['ماسحات', 'ماسحه', 'ماسحي', 'wiper']) THEN 'ماسحات'
         ELSE 'أخرى' END
     FROM x
 $$;
@@ -144,18 +144,12 @@ RETURNS UUID LANGUAGE sql STABLE SET search_path = public AS $$
     ) m ORDER BY src, l DESC LIMIT 1
 $$;
 
--- The dollar rate for purchase prices in USD (goal_settings.usd_rate, 1310 before it is set).
-CREATE OR REPLACE FUNCTION public.inventory_usd_rate()
-RETURNS NUMERIC LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
-    SELECT COALESCE((SELECT usd_rate FROM public.goal_settings WHERE id), 1310)
-$$;
-
--- The cost of one unit in dinars: COALESCE(NULLIF(purchase_price,0), last_purchase_price),
--- × usd_rate when the item is bought in dollars. NULL when the item has no price at all.
-CREATE OR REPLACE FUNCTION public.inventory_unit_cost(p_purchase NUMERIC, p_last NUMERIC, p_currency TEXT)
-RETURNS NUMERIC LANGUAGE sql STABLE SET search_path = public AS $$
+-- The cost of one unit: COALESCE(NULLIF(purchase_price,0), last_purchase_price), in the item's own
+-- purchase_currency ('IQD' or 'USD'), never converted. NULL when the item has no price at all.
+-- Callers keep dinars and dollars apart (value_iqd / value_usd), by inventory.purchase_currency.
+CREATE OR REPLACE FUNCTION public.inventory_unit_cost(p_purchase NUMERIC, p_last NUMERIC)
+RETURNS NUMERIC LANGUAGE sql IMMUTABLE AS $$
     SELECT NULLIF(COALESCE(NULLIF(p_purchase, 0), p_last), 0)
-           * CASE WHEN p_currency = 'USD' THEN public.inventory_usd_rate() ELSE 1 END
 $$;
 
 -- ── 4. The classification ────────────────────────────────────────────────────
@@ -204,7 +198,6 @@ BEGIN
         'unclassified', (SELECT count(*) FROM public.inventory WHERE main_category_id IS NULL),
         'by_hand',      (SELECT count(*) FROM public.inventory WHERE classified_by_hand),
         'no_brand',     (SELECT count(*) FROM public.inventory WHERE brand_id IS NULL),
-        'usd_rate',     public.inventory_usd_rate(),
         'categories',   (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'sort', c.sort,
                                     'is_service', c.is_service, 'items', (SELECT count(*) FROM public.inventory i WHERE i.main_category_id = c.id))
                                     ORDER BY c.sort), '[]') FROM public.product_categories c),
@@ -304,28 +297,7 @@ END $$;
 REVOKE ALL ON FUNCTION public.brand_upsert(TEXT, TEXT[]) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.brand_upsert(TEXT, TEXT[]) TO authenticated;
 
--- «سعر الدولار»: the rate for items bought in dollars.
-CREATE OR REPLACE FUNCTION public.inventory_usd_rate_set(p_rate NUMERIC)
-RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE me public.employees%ROWTYPE; v NUMERIC;
-BEGIN
-    SELECT * INTO me FROM public.inventory_require_manager();
-    IF p_rate IS NULL OR p_rate <= 0 OR p_rate > 100000 THEN
-        RAISE EXCEPTION 'سعر الدولار غير صحيح.' USING ERRCODE = 'check_violation';
-    END IF;
-    UPDATE public.goal_settings SET usd_rate = p_rate, updated_at = now(), updated_by = me.id WHERE id
-    RETURNING usd_rate INTO v;
-    IF NOT FOUND THEN
-        RAISE EXCEPTION 'احفظ إعدادات «المهام الشهرية» أول مرة، بعدين سعر الدولار.' USING ERRCODE = 'no_data_found';
-    END IF;
-    RETURN jsonb_build_object('usd_rate', v);
-END $$;
-REVOKE ALL ON FUNCTION public.inventory_usd_rate_set(NUMERIC) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.inventory_usd_rate_set(NUMERIC) TO authenticated;
-
-REVOKE ALL ON FUNCTION public.inventory_usd_rate() FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.inventory_usd_rate() TO authenticated;
-GRANT EXECUTE ON FUNCTION public.inventory_unit_cost(NUMERIC, NUMERIC, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.inventory_unit_cost(NUMERIC, NUMERIC) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.inventory_norm(TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.inventory_guess_category(TEXT) TO authenticated;
 

@@ -5,10 +5,9 @@
 // from the item's name and its old «الصنف» (inventory.category); this page shows what it could not place
 // (no category, or «أخرى») so the owner can pick a category and brand for many items at once. Anything set
 // here is marked classified_by_hand, and the automatic pass never changes it again («رجوع للتلقائي» undoes that).
-// Also here: the brands (a value of the old «الصنف» becomes a brand only when the owner says so) and
-// «سعر الدولار» (goal_settings.usd_rate) for items bought in dollars.
+// Also here: the brands (a value of the old «الصنف» becomes a brand only when the owner says so).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckSquare, DollarSign, Hand, Loader2, Plus, RefreshCw, Search, Sparkles, Square, Tags, Undo2, Wand2 } from "lucide-react";
+import { CheckSquare, Hand, Loader2, Plus, RefreshCw, Search, Sparkles, Square, Tags, Undo2, Wand2 } from "lucide-react";
 import { useAuth } from "@/lib/AuthProvider";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
 import { attendanceMissing, dbMessage, enNum, rpc } from "@/lib/attendance";
@@ -17,7 +16,7 @@ import { supabase } from "@/lib/supabase";
 type Category = { id: string; name: string; sort: number; is_service: boolean; items: number };
 type Brand = { id: string; name: string; aliases: string[] };
 type Source = { value: string; items: number; brand_id: string | null };
-type Stats = { total: number; unclassified: number; by_hand: number; no_brand: number; usd_rate: number; categories: Category[]; sources: Source[] };
+type Stats = { total: number; unclassified: number; by_hand: number; no_brand: number; categories: Category[]; sources: Source[] };
 type Item = {
     id: string; name: string; item_code: string; category: string; branch_id: string | null; quantity: number | null;
     main_category_id: string | null; brand_id: string | null; classified_by_hand: boolean;
@@ -188,10 +187,7 @@ export default function ClassifyPage() {
                 <Chip active={view === ALL} onClick={() => setView(ALL)} label="الكل" n={stats.total} />
             </section>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                <UsdRate rate={stats.usd_rate} onSaved={reload} />
-                <NewBrand onSaved={reload} />
-            </div>
+            <NewBrand onSaved={reload} />
 
             <section className="glass-card p-4 rounded-2xl space-y-3">
                 <div className="flex flex-wrap items-center gap-2">
@@ -281,34 +277,6 @@ function Chip({ active, onClick, label, n, tone }: { active: boolean; onClick: (
             : tone === "amber" && n > 0 ? "bg-amber-500/10 text-amber-500 border-amber-500/30" : "bg-card border-border text-foreground"}`}>
         {label} <span className={`text-xs tabular-nums ${active ? "text-white/80" : "text-muted-foreground"}`}>{enNum(n)}</span>
     </button>;
-}
-
-// «سعر الدولار»: purchase prices in dollars × this = dinars (goal_settings.usd_rate).
-function UsdRate({ rate, onSaved }: { rate: number; onSaved: () => void }) {
-    const [value, setValue] = useState(String(rate));
-    const [busy, setBusy] = useState(false);
-    useEffect(() => { setValue(String(rate)); }, [rate]);
-    const n = Number(value);
-    const save = async () => {
-        if (!(n > 0)) { showError("السعر غير صحيح", "اكتب سعر الدولار بالدينار."); return; }
-        setBusy(true);
-        const { error } = await rpc("inventory_usd_rate_set", { p_rate: n });
-        setBusy(false);
-        if (error) { showError("ما انحفظ", dbMessage(error)); return; }
-        showSuccess("انحفظ", `الدولار = ${enNum(n)} د.ع`);
-        onSaved();
-    };
-    return <section className="glass-card p-4 rounded-2xl flex flex-wrap items-center gap-3">
-        <DollarSign size={18} className="text-rose-500" />
-        <label htmlFor="usd-rate" className="text-sm font-bold">سعر الدولار</label>
-        <input id="usd-rate" type="number" min={1} step={1} value={value} onChange={e => setValue(e.target.value)} dir="ltr"
-            className="w-28 px-3 py-2 rounded-xl bg-background border border-border text-sm text-center tabular-nums" />
-        <span className="text-sm text-muted-foreground">د.ع</span>
-        <button type="button" onClick={save} disabled={busy || !(n > 0) || n === Number(rate)}
-            className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold disabled:opacity-50">
-            {busy ? <Loader2 size={16} className="animate-spin" /> : "حفظ"}</button>
-        <p className="text-xs text-muted-foreground basis-full">للمواد المشتراة بالدولار: سعر الشراء × هذا السعر = قيمتها بالدينار بالملخص المخزني.</p>
-    </section>;
 }
 
 // «براند جديد»: a name and its other spellings (comma separated).
