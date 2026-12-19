@@ -301,5 +301,6 @@ It is not a page of its own and not in the sidebar. It is the third tab of the i
 
 ### Part «ج» stored (migration 20261250)
 - `sales_order_lines` holds part «ج» (labour, unlinked materials, direct-sale products with no sale lines), written when an order changes; the ledger reads it with a plain SELECT, no guess at read time.
+- A trigger never stops the change that fired it: errors are caught (RAISE WARNING 'sales_order_lines: …'), the order keeps its last lines, and the rebuild (order by order if one fails) skips only an order that still cannot be written.
 - Rewritten by triggers on: inspection_reports (status, selected_services, completed_at, created_at, order_type, branch_id, vehicle_id, report_number), inventory_sale_lines, inventory (category/brand/name of a linked product), clients.name, vehicles.client_id; full rebuild when goal_settings.sales_cutover or product_categories change; nightly full rebuild 03:20 Baghdad (brands/aliases/service names).
 - Live dry run 2026-12-19: 1152 lines, old vs new identical; check 1 unchanged; 365 days all branches: summary 580 ms, statement 922 ms, top sellers 276 ms (were 13.4 s, 11.1 s, 10.4 s); full rebuild 2.5 s.

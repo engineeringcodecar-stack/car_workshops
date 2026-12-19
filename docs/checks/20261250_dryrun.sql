@@ -113,18 +113,38 @@ BEGIN
 END $$;
 CREATE OR REPLACE FUNCTION public.sales_order_lines_rebuild()
 RETURNS INTEGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-BEGIN
-    DELETE FROM public.sales_order_lines;
-    RETURN public.sales_order_lines_refresh(ARRAY(
+DECLARE
+    v_ids UUID[] := ARRAY(
         SELECT r.id FROM public.inspection_reports r
-        WHERE r.status::text = 'تم الانتهاء' AND COALESCE(r.completed_at, r.created_at) >= public.sales_cutover_at()));
+        WHERE r.status::text = 'تم الانتهاء' AND COALESCE(r.completed_at, r.created_at) >= public.sales_cutover_at());
+    v_id UUID; n INTEGER := 0;
+BEGIN
+    BEGIN
+        DELETE FROM public.sales_order_lines;
+        RETURN public.sales_order_lines_refresh(v_ids);
+    EXCEPTION WHEN OTHERS THEN
+        RAISE WARNING 'sales_order_lines: rebuild, writing order by order: %', SQLERRM;
+    END;
+    DELETE FROM public.sales_order_lines;
+    FOREACH v_id IN ARRAY v_ids LOOP
+        BEGIN
+            n := n + public.sales_order_lines_refresh(ARRAY[v_id]);
+        EXCEPTION WHEN OTHERS THEN
+            RAISE WARNING 'sales_order_lines: order % skipped: %', v_id, SQLERRM;
+        END;
+    END LOOP;
+    RETURN n;
 END $$;
 CREATE OR REPLACE FUNCTION public.sales_order_lines_on_report()
 RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
     IF TG_OP = 'INSERT' AND NEW.status::text <> 'تم الانتهاء' THEN RETURN NULL; END IF;
     IF TG_OP = 'UPDATE' AND NEW.status::text <> 'تم الانتهاء' AND OLD.status::text <> 'تم الانتهاء' THEN RETURN NULL; END IF;
-    PERFORM public.sales_order_lines_refresh(ARRAY[NEW.id]);
+    BEGIN
+        PERFORM public.sales_order_lines_refresh(ARRAY[NEW.id]);
+    EXCEPTION WHEN OTHERS THEN
+        RAISE WARNING 'sales_order_lines: %', SQLERRM;
+    END;
     RETURN NULL;
 END $$;
 DROP TRIGGER IF EXISTS sales_order_lines_ins ON public.inspection_reports;
@@ -144,17 +164,21 @@ CREATE TRIGGER sales_order_lines_upd AFTER UPDATE ON public.inspection_reports
 CREATE OR REPLACE FUNCTION public.sales_order_lines_on_sale_lines()
 RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
-    IF TG_OP = 'INSERT' THEN
-        PERFORM public.sales_order_lines_refresh(ARRAY(SELECT DISTINCT n.report_id FROM new_rows n
-            JOIN public.inspection_reports r ON r.id = n.report_id AND r.order_type::text = 'sale'));
-    ELSIF TG_OP = 'DELETE' THEN
-        PERFORM public.sales_order_lines_refresh(ARRAY(SELECT DISTINCT o.report_id FROM old_rows o
-            JOIN public.inspection_reports r ON r.id = o.report_id AND r.order_type::text = 'sale'));
-    ELSE
-        PERFORM public.sales_order_lines_refresh(ARRAY(SELECT DISTINCT x.report_id
-            FROM (SELECT report_id FROM new_rows UNION SELECT report_id FROM old_rows) x
-            JOIN public.inspection_reports r ON r.id = x.report_id AND r.order_type::text = 'sale'));
-    END IF;
+    BEGIN
+        IF TG_OP = 'INSERT' THEN
+            PERFORM public.sales_order_lines_refresh(ARRAY(SELECT DISTINCT n.report_id FROM new_rows n
+                JOIN public.inspection_reports r ON r.id = n.report_id AND r.order_type::text = 'sale'));
+        ELSIF TG_OP = 'DELETE' THEN
+            PERFORM public.sales_order_lines_refresh(ARRAY(SELECT DISTINCT o.report_id FROM old_rows o
+                JOIN public.inspection_reports r ON r.id = o.report_id AND r.order_type::text = 'sale'));
+        ELSE
+            PERFORM public.sales_order_lines_refresh(ARRAY(SELECT DISTINCT x.report_id
+                FROM (SELECT report_id FROM new_rows UNION SELECT report_id FROM old_rows) x
+                JOIN public.inspection_reports r ON r.id = x.report_id AND r.order_type::text = 'sale'));
+        END IF;
+    EXCEPTION WHEN OTHERS THEN
+        RAISE WARNING 'sales_order_lines: %', SQLERRM;
+    END;
     RETURN NULL;
 END $$;
 DROP TRIGGER IF EXISTS sales_order_lines_isl_ins ON public.inventory_sale_lines;
@@ -169,16 +193,20 @@ CREATE TRIGGER sales_order_lines_isl_upd AFTER UPDATE ON public.inventory_sale_l
 CREATE OR REPLACE FUNCTION public.sales_order_lines_on_inventory()
 RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
-    IF TG_OP = 'UPDATE' THEN
-        PERFORM public.sales_order_lines_refresh(ARRAY(
-            SELECT DISTINCT s.report_id FROM old_rows o JOIN new_rows n ON n.id = o.id
-            JOIN public.sales_order_lines s ON s.inventory_id = o.id
-            WHERE o.main_category_id IS DISTINCT FROM n.main_category_id
-               OR o.brand_id IS DISTINCT FROM n.brand_id OR o.name IS DISTINCT FROM n.name));
-    ELSE
-        PERFORM public.sales_order_lines_refresh(ARRAY(
-            SELECT DISTINCT s.report_id FROM old_rows o JOIN public.sales_order_lines s ON s.inventory_id = o.id));
-    END IF;
+    BEGIN
+        IF TG_OP = 'UPDATE' THEN
+            PERFORM public.sales_order_lines_refresh(ARRAY(
+                SELECT DISTINCT s.report_id FROM old_rows o JOIN new_rows n ON n.id = o.id
+                JOIN public.sales_order_lines s ON s.inventory_id = o.id
+                WHERE o.main_category_id IS DISTINCT FROM n.main_category_id
+                   OR o.brand_id IS DISTINCT FROM n.brand_id OR o.name IS DISTINCT FROM n.name));
+        ELSE
+            PERFORM public.sales_order_lines_refresh(ARRAY(
+                SELECT DISTINCT s.report_id FROM old_rows o JOIN public.sales_order_lines s ON s.inventory_id = o.id));
+        END IF;
+    EXCEPTION WHEN OTHERS THEN
+        RAISE WARNING 'sales_order_lines: %', SQLERRM;
+    END;
     RETURN NULL;
 END $$;
 DROP TRIGGER IF EXISTS sales_order_lines_inv_upd ON public.inventory;
@@ -190,20 +218,24 @@ CREATE TRIGGER sales_order_lines_inv_del AFTER DELETE ON public.inventory
 CREATE OR REPLACE FUNCTION public.sales_order_lines_on_customer()
 RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
-    IF TG_TABLE_NAME = 'clients' THEN
-        PERFORM public.sales_order_lines_refresh(ARRAY(
-            SELECT DISTINCT s.report_id FROM old_rows o JOIN new_rows n ON n.id = o.id
-            JOIN public.vehicles v ON v.client_id = o.id
-            JOIN public.inspection_reports r ON r.vehicle_id = v.id
-            JOIN public.sales_order_lines s ON s.report_id = r.id
-            WHERE o.name IS DISTINCT FROM n.name));
-    ELSE
-        PERFORM public.sales_order_lines_refresh(ARRAY(
-            SELECT DISTINCT s.report_id FROM old_rows o JOIN new_rows n ON n.id = o.id
-            JOIN public.inspection_reports r ON r.vehicle_id = o.id
-            JOIN public.sales_order_lines s ON s.report_id = r.id
-            WHERE o.client_id IS DISTINCT FROM n.client_id));
-    END IF;
+    BEGIN
+        IF TG_TABLE_NAME = 'clients' THEN
+            PERFORM public.sales_order_lines_refresh(ARRAY(
+                SELECT DISTINCT s.report_id FROM old_rows o JOIN new_rows n ON n.id = o.id
+                JOIN public.vehicles v ON v.client_id = o.id
+                JOIN public.inspection_reports r ON r.vehicle_id = v.id
+                JOIN public.sales_order_lines s ON s.report_id = r.id
+                WHERE o.name IS DISTINCT FROM n.name));
+        ELSE
+            PERFORM public.sales_order_lines_refresh(ARRAY(
+                SELECT DISTINCT s.report_id FROM old_rows o JOIN new_rows n ON n.id = o.id
+                JOIN public.inspection_reports r ON r.vehicle_id = o.id
+                JOIN public.sales_order_lines s ON s.report_id = r.id
+                WHERE o.client_id IS DISTINCT FROM n.client_id));
+        END IF;
+    EXCEPTION WHEN OTHERS THEN
+        RAISE WARNING 'sales_order_lines: %', SQLERRM;
+    END;
     RETURN NULL;
 END $$;
 DROP TRIGGER IF EXISTS sales_order_lines_client_upd ON public.clients;
@@ -219,7 +251,11 @@ BEGIN
         SELECT 1 FROM old_rows o JOIN new_rows n ON n.id = o.id WHERE o.sales_cutover IS DISTINCT FROM n.sales_cutover) THEN
         RETURN NULL;
     END IF;
-    PERFORM public.sales_order_lines_rebuild();
+    BEGIN
+        PERFORM public.sales_order_lines_rebuild();
+    EXCEPTION WHEN OTHERS THEN
+        RAISE WARNING 'sales_order_lines: %', SQLERRM;
+    END;
     RETURN NULL;
 END $$;
 DROP TRIGGER IF EXISTS sales_order_lines_cutover ON public.goal_settings;
