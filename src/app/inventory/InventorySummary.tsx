@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { showError } from "@/lib/alerts";
 import { attendanceMissing, dbMessage, enNum, fmtBaghdad, rpc } from "@/lib/attendance";
-import { dec, iqdNum, usd } from "@/lib/salesLedger";
+import { dec, iqdNum, STICKY_BAR, STICKY_HEAD, usd, useStickyBar } from "@/lib/salesLedger";
 import { matchesWords, searchWords } from "@/lib/textMatch";
 import { goToUrlQuery, setUrlQuery, useUrlQuery } from "@/lib/useUrlQuery";
 
@@ -92,6 +92,14 @@ function useRpc<T>(fn: string, args: Record<string, unknown> | null, onMissing?:
     return { data: fresh ? res!.data : null, stale: res?.data ?? null, loading: !!args && !fresh, failed: fresh && !!res?.failed };
 }
 
+/** The filter bar, kept on top while scrolling (the table headers stay under it). */
+function StickyBar({ children }: { children: ReactNode }) {
+    const ref = useStickyBar<HTMLDivElement>();
+    return <div ref={ref} className={`${STICKY_BAR} -mx-1 px-1 pt-1 -mt-1`}>
+        <div className="glass-card rounded-2xl p-3 md:p-4 flex flex-wrap items-center gap-2 shadow-lg">{children}</div>
+    </div>;
+}
+
 export function InventorySummary({ branches }: { branches: Branch[] }) {
     const q = useUrlQuery();
     const branch = q.get("sbranch") ?? "";
@@ -112,7 +120,7 @@ export function InventorySummary({ branches }: { branches: Branch[] }) {
 
     const refresh = () => { cache.clear(); setTick(t => t + 1); };
     return <div className="space-y-5">
-        <div className="glass-card rounded-2xl p-3 md:p-4 flex flex-wrap items-center gap-2">
+        <StickyBar>
             <select value={branch} onChange={e => setUrlQuery({ sbranch: e.target.value }, { replace: true })}
                 className="px-3 py-2 rounded-xl bg-background border border-border text-sm" aria-label="الفرع">
                 <option value="">كل الفروع</option>
@@ -123,7 +131,7 @@ export function InventorySummary({ branches }: { branches: Branch[] }) {
                 className={`px-3 py-1.5 rounded-full text-sm font-bold border ${days === d ? "bg-rose-600 text-white border-rose-600" : "bg-card border-border"}`}>{d} يوم</button>)}
             <button type="button" onClick={refresh} className="ms-auto p-2.5 rounded-xl bg-muted border border-border" title="تحديث" aria-label="تحديث">
                 <RefreshCw size={16} /></button>
-        </div>
+        </StickyBar>
         {card
             ? <DrillScreen key={tick} card={card} cat={cat} brand={brand} branch={branch} days={days} />
             : <Overview key={tick} branch={branch} days={days} ready={filled} onMissing={() => setMissing(true)} />}
@@ -399,7 +407,7 @@ function DataTable({ data, metric, level, days, onOpen }: { data: Breakdown; met
     const what = level === "category" ? "قسم" : level === "brand" ? "براند" : "مادة";
     const searchLabel = level === "category" ? "بحث بالأقسام…" : level === "brand" ? "بحث بالبراندات…" : "بحث بالمواد…";
 
-    return <div className="glass-card rounded-2xl overflow-hidden">
+    return <div className="glass-card rounded-2xl">
         <div className="p-3 border-b border-border flex flex-wrap items-center gap-2">
             <div className="relative flex-1 min-w-[12rem] max-w-md">
                 <Search size={15} className="absolute top-1/2 -translate-y-1/2 start-3 text-muted-foreground" />
@@ -409,15 +417,15 @@ function DataTable({ data, metric, level, days, onOpen }: { data: Breakdown; met
             <span className="text-xs text-muted-foreground ms-auto">{enNum(rows.length)} {what}{rows.length !== data.rows.length ? ` من ${enNum(data.rows.length)}` : ""}</span>
             {/* Sort, on phones (on wider screens the table's headers sort). */}
             <select value={`${activeKey}|${activeDir}`} onChange={e => { const [k, d] = e.target.value.split("|"); setSort({ key: k, dir: Number(d) as 1 | -1 }); }}
-                className="md:hidden px-2 py-2 rounded-xl bg-background border border-border text-xs" aria-label="الترتيب">
+                className="xl:hidden px-2 py-2 rounded-xl bg-background border border-border text-xs" aria-label="الترتيب">
                 {cols.flatMap(c => [<option key={`${c.key}-d`} value={`${c.key}|-1`}>{c.label} ↓</option>, <option key={`${c.key}-a`} value={`${c.key}|1`}>{c.label} ↑</option>])}
             </select>
         </div>
         {!rows.length ? <div className="p-8 text-center text-sm text-muted-foreground">{data.rows.length ? "ماكو نتائج للبحث." : "ماكو شي هنا."}</div> : <>
             {/* Wide screens: the table, its header fixed while scrolling. */}
-            <div className="hidden md:block max-h-[65vh] overflow-auto">
+            <div className="hidden xl:block">
                 <table className="w-full text-sm">
-                    <thead className="sticky top-0 z-10 bg-card">
+                    <thead className={STICKY_HEAD}>
                         <tr className="border-b border-border">{cols.map(c => <th key={c.key} scope="col" aria-sort={activeKey === c.key ? (activeDir === 1 ? "ascending" : "descending") : "none"}
                             className={`px-3 py-2.5 font-bold text-xs text-muted-foreground whitespace-nowrap ${c.num ? "text-end" : "text-start"}`}>
                             <button type="button" onClick={() => clickSort(c.key)} className={`inline-flex items-center gap-1 hover:text-foreground ${activeKey === c.key ? "text-foreground" : ""}`}>
@@ -432,7 +440,7 @@ function DataTable({ data, metric, level, days, onOpen }: { data: Breakdown; met
                         {cols.map(c => <td key={c.key} className={`px-3 py-2 ${c.num ? "text-end tabular-nums whitespace-nowrap" : ""}`}>{c.show(r)}</td>)}
                         {onOpen && <td className="px-2 text-muted-foreground"><ChevronLeft size={14} /></td>}
                     </tr>)}</tbody>
-                    <tfoot className="sticky bottom-0 bg-card">
+                    <tfoot className="sticky bottom-0 z-10 bg-card shadow-[0_-1px_0_var(--color-border)]">
                         <tr className="border-t-2 border-border font-bold">
                             {cols.map((c, i) => <td key={c.key} className={`px-3 py-2.5 ${c.num ? "text-end tabular-nums whitespace-nowrap" : ""}`}>
                                 {i === 0 ? `المجموع (${enNum(rows.length)})` : c.total ? c.total(rows) : ""}</td>)}
@@ -442,7 +450,7 @@ function DataTable({ data, metric, level, days, onOpen }: { data: Breakdown; met
                 </table>
             </div>
             {/* Phones: a small card per row. */}
-            <div className="md:hidden divide-y divide-border/50">
+            <div className="xl:hidden divide-y divide-border/50">
                 {visible.map((r, i) => {
                     const [first, ...rest] = cols;
                     const pctCol = rest.find(c => c.key === "pct");
