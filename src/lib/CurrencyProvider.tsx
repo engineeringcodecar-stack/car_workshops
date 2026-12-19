@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
-import { getRatesCached, convert, formatCurrencyValue, CurrencyCode, Rates } from "@/lib/currencyService";
+import { IQD_PER_USD, getRatesCached, convert, formatCurrencyValue, CurrencyCode, Rates } from "@/lib/currencyService";
 
 export type Currency = CurrencyCode;
 
@@ -68,7 +68,7 @@ export function CurrencyProvider({ children }: { children: React.ReactNode }) {
 
     const formatCurrency = (amountInIQD: number) => {
         // if rates not ready, show IQD or do best-effort
-        const currentRates = rates ?? { IQD: 1, USD: 1 / 1310, EGP: 1 / 27 };
+        const currentRates = rates ?? { IQD: 1, USD: 1 / IQD_PER_USD, EGP: 1 / 27 };
 
         // convert IQD -> selected currency
         const converted = convert(amountInIQD, "IQD", currency as Currency, currentRates);

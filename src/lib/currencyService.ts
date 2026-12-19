@@ -1,8 +1,11 @@
 export type CurrencyCode = "IQD" | "USD" | "EGP";
 
+/** Dinars per dollar — the one fixed rate the whole system uses (market rate, Dec 2026). */
+export const IQD_PER_USD = 1670;
+
 const BASE = "IQD";
 const API_URL = `https://open.er-api.com/v6/latest/${BASE}`;
-const LS_KEY = "app_exchange_rates_v2";
+const LS_KEY = "app_exchange_rates_v3";
 const CACHE_DURATION = 6 * 60 * 60 * 1000; // 6 hours
 
 export type Rates = Record<string, number>; // rates: amount of <currency> per 1 IQD
@@ -10,7 +13,7 @@ export type Rates = Record<string, number>; // rates: amount of <currency> per 1
 // Fallback rates (per 1 IQD)
 const FALLBACK_RATES: Rates = {
   IQD: 1,
-  USD: 1 / 1310, 
+  USD: 1 / IQD_PER_USD,
   EGP: 1 / 27,  
 };
 
@@ -27,7 +30,7 @@ async function fetchRates(): Promise<Rates> {
   
   // Override specific rates with fixed expected values instead of fluctuating market rates
   data.rates.EGP = 1 / 27; 
-  data.rates.USD = 1 / 1310;
+  data.rates.USD = 1 / IQD_PER_USD;
 
   return { ...data.rates, IQD: 1 };
 }

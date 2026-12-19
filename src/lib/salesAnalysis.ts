@@ -5,9 +5,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- selected_services is free-form JSON */
 import { SERVICE_LABELS } from "./invoiceLines";
 import { SERVICE_LABEL } from "./serviceCatalog";
+import { IQD_PER_USD } from "./currencyService";
 
-/** Dinars per dollar for purchase prices kept in dollars (the same fixed rate as currencyService). */
-export const USD_TO_IQD = 1310;
+/** Dinars per dollar for purchase prices kept in dollars (the system-wide rate in currencyService). */
+export const USD_TO_IQD = IQD_PER_USD;
 
 export const CANCELLED = new Set(["ملغى", "ملغي", "cancelled"]);
 
