@@ -18,10 +18,15 @@ type Line = {
     inventory_id: string | null; item_name: string; main_category_id: string | null; brand_id: string | null;
     qty: number; unit: string | null; total: number; cost_iqd: number | null; cost_usd: number | null; profit_iqd: number | null;
     is_service: boolean; is_inter_branch: boolean; cost_currency: "IQD" | "USD" | null;
+    /** As sold (20261249): the invoice's quantity and unit («2 لتر»). qty / unit are the item's base unit. */
+    sale_qty?: number | null; sale_unit?: string | null;
 };
 type Totals = {
     lines: number; sales: number; cost_iqd: number; cost_usd: number; profit_iqd: number; profit_pct: number | null;
     unpriced_profit_lines: number; usd_cost_lines: number; invoices: number; discount: number;
+    // 20261249: materials with a dinar cost, and labour (sales = profit), apart.
+    goods_sales?: number; goods_profit?: number; goods_profit_pct?: number | null; goods_lines?: number;
+    labour_sales?: number; labour_profit?: number; labour_lines?: number; unpriced_sales?: number;
 };
 type Result = { lines: Line[]; totals: Totals; cutover: string };
 
@@ -32,7 +37,10 @@ const sourceTag = (l: Line) => l.source === "murabba" ? { t: "المربع", c: 
     : l.source === "system" ? { t: "مخزن", c: "bg-emerald-500/10 text-emerald-500 border-emerald-500/30" }
         : l.is_service ? { t: "خدمة", c: "bg-violet-500/10 text-violet-500 border-violet-500/30" }
             : { t: "غير مربوطة", c: "bg-amber-500/10 text-amber-500 border-amber-500/30" };
-const unitPrice = (l: Line) => (Number(l.qty) ? Number(l.total) / Number(l.qty) : null);
+/** The quantity and unit as sold (the base unit before migration 20261249). */
+const soldQty = (l: Line) => Number(l.sale_qty ?? l.qty);
+const soldUnit = (l: Line) => (l.sale_qty != null ? l.sale_unit : l.unit) || null;
+const unitPrice = (l: Line) => (soldQty(l) ? Number(l.total) / soldQty(l) : null);
 /** The line's cost in its own currency; null = unknown. */
 const costText = (l: Line) => l.cost_currency === "USD" ? usd(l.cost_usd) : l.cost_iqd == null ? null : iqdNum(l.cost_iqd);
 
@@ -98,8 +106,8 @@ export default function SalesStatementPage() {
             "المادة": l.item_name,
             "القسم": l.main_category_id ? n.category.get(l.main_category_id) || "" : "",
             "البراند": l.brand_id ? n.brand.get(l.brand_id) || "" : "",
-            "الكمية": Number(l.qty),
-            "الوحدة": l.unit || "",
+            "الكمية": soldQty(l),
+            "الوحدة": soldUnit(l) || "",
             "السعر": unitPrice(l),
             "المجموع": Number(l.total),
             "الكلفة (دينار)": l.cost_currency === "USD" ? null : l.cost_iqd == null ? null : Number(l.cost_iqd),
@@ -147,12 +155,18 @@ export default function SalesStatementPage() {
         {!missing && <section className="glass-card p-4 rounded-2xl space-y-4">
             <SalesFilterBar value={filters} onChange={change} lookups={lookups} withSearch />
 
-            {t && <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+            {t && <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
                 <Stat label="المبيعات (دينار)" value={iqdNum(t.sales)} sub={`${enNum(t.lines)} سطر · ${enNum(t.invoices)} فاتورة`} />
                 <Stat label="الكلفة بالدينار" value={iqdNum(t.cost_iqd)} />
                 <Stat label="الكلفة بالدولار" value={usd(t.cost_usd)} sub={t.usd_cost_lines ? `${enNum(t.usd_cost_lines)} سطر كلفته دولار` : undefined} />
-                <Stat label="الربح (دينار)" value={iqdNum(t.profit_iqd)} tone="good" sub={t.profit_pct == null ? undefined : `${t.profit_pct}% من مبيعاتها`} />
-                <Stat label="ربح غير محسوب" value={enNum(t.unpriced_profit_lines)} tone={t.unpriced_profit_lines ? "warn" : undefined} sub="سطر: كلفته دولار أو غير معروفة" />
+                {t.goods_sales != null ? <>
+                    {/* Two profits, never one figure: materials over the lines with a dinar cost, labour = its sales. */}
+                    <Stat label="ربح المواد (دينار)" value={iqdNum(t.goods_profit)} tone="good"
+                        sub={t.goods_profit_pct == null ? "ماكو مواد كلفتها بالدينار" : `${t.goods_profit_pct}% من ${iqdNum(t.goods_sales)} مبيعات مواد كلفتها معروفة`} />
+                    <Stat label="ربح الأجور (دينار)" value={iqdNum(t.labour_profit)} tone="good" sub={`المبيع = الربح · ${enNum(t.labour_lines || 0)} سطر`} />
+                </> : <Stat label="الربح (دينار)" value={iqdNum(t.profit_iqd)} tone="good" sub={t.profit_pct == null ? undefined : `${t.profit_pct}% من مبيعاتها`} />}
+                <Stat label="ربح غير محسوب" value={enNum(t.unpriced_profit_lines)} tone={t.unpriced_profit_lines ? "warn" : undefined}
+                    sub={t.unpriced_sales != null ? `سطر بمبيع ${iqdNum(t.unpriced_sales)}: كلفته دولار أو غير معروفة` : "سطر: كلفته دولار أو غير معروفة"} />
                 <Stat label="الخصم" value={iqdNum(t.discount)} sub="على الفواتير، ما يتبع القسم والبحث" />
             </div>}
 
@@ -183,7 +197,7 @@ export default function SalesStatementPage() {
                                         {l.is_inter_branch && <div className="text-[10px] text-sky-500 font-bold">بين الفروع</div>}</td>
                                     <td className="p-2"><div className="font-bold">{l.item_name}</div>
                                         <div className="text-[11px] text-muted-foreground">{[cat, brand].filter(Boolean).join(" · ") || "—"}</div></td>
-                                    <td className="p-2 text-end tabular-nums whitespace-nowrap"><span dir="ltr">{dec(l.qty)}</span>{l.unit && <span className="text-[11px] text-muted-foreground ms-1">{l.unit}</span>}</td>
+                                    <td className="p-2 text-end tabular-nums whitespace-nowrap"><span dir="ltr">{dec(soldQty(l))}</span>{soldUnit(l) && <span className="text-[11px] text-muted-foreground ms-1">{soldUnit(l)}</span>}</td>
                                     <td className="p-2 text-end tabular-nums" dir="ltr">{iqdNum(unitPrice(l))}</td>
                                     <td className="p-2 text-end tabular-nums font-bold" dir="ltr">{iqdNum(l.total)}</td>
                                     <td className="p-2 text-end tabular-nums" dir="ltr">{cost ?? <span className="text-[11px] text-muted-foreground">غير معروفة</span>}</td>

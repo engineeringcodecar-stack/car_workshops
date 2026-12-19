@@ -233,31 +233,45 @@ Returns one JSON object:
 
 ## 6) Pages
 
-### `/inventory-summary` «الملخص المخزني» (sidebar, under المخزن)
+### «الملخص المخزني»: a tab of `/inventory` (owner decision, 2026-12-19)
+It is not a page of its own and not in the sidebar. It is the third tab of the inventory page, next to «المواد» and «استيراد وتحديث», named «الملخص المخزني», shown to Owner and Admin only (the functions check it too).
 
 **Top bar:**
 - Branch: الكل / each branch.
-- Period for sales metrics: 30 / 90 / 365 days.
+- Period for sales metrics: 30 / 90 / 365 days. Stock and stagnant are always as of now (stagnant = 30 days, fixed).
 
-**Cards:**
-- قيمة المخزن
+**Cards** (all from `inventory_summary`):
+- قيمة المخزن: dinars and dollars, two figures, never added.
 - عدد المواد
-- قيمة الراكد
+- قيمة الراكد: dinars and dollars.
 - عدد الراكد
-- نسبة الراكد
+- نسبة الراكد: by items, plus by value per currency.
 - الأكثر مبيعاً (top 5)
 - الأكثر ربحاً (top 5)
 - المادة الأكثر ربحاً
 - نسبة المبيعات (bars by category)
+- Two warnings above the cards: items with stock and no purchase price (valued 0), and items with negative stock (left out).
 
-**Chart:** stagnant % on the Y axis, months on the X axis, last 12 months. Approximate months are lighter.
+**Chart:** stagnant % of the items in stock on the Y axis, months on the X axis, the last 12 months from `inventory_monthly_snapshot` plus «هسه». Approximate months are lighter, with the note «تقريبي — قبل بداية النظام».
 
-**Drill-down:**
-- Clicking any card opens a panel: **categories**, each with a value and its % of the card's total, sorted from largest to smallest.
-- Clicking a category shows its **brands** (for example زيوت → كاسترول، ليكوي مولي، شل… each with its %).
-- Clicking a brand shows its **items** (for example كاسترول → ماكناتك 5W30، GTX 20W50… with value, %, quantity, last sale, and stock).
-- A breadcrumb at the top (الملخص › الزيوت › كاسترول) with a back button.
-- On mobile, the panel goes full screen.
+**Drill-down: a list inside a list (accordion), not a side panel or breadcrumb:**
+- Clicking a card opens, right under its row, the card's categories: each with its value and its % of the card's total, largest first.
+- Clicking a category opens its brands under it; clicking a brand opens its items under it: value, %, quantity sold in the period, last sale, and stock (الرصيد) in the base unit.
+- Each level is indented with ▸/▾ and can be closed and opened again (a level once loaded is kept).
+- Each level is fetched from the server when it opens (`inventory_breakdown`, one level per call), never all at once.
+- On mobile: the same, at the screen's width.
+- Card → metric: قيمة المخزن → stock_value; عدد المواد → stock_items; قيمة الراكد → stagnant_value; عدد الراكد and نسبة الراكد → stagnant_items; الأكثر مبيعاً and نسبة المبيعات → sales; الأكثر ربحاً and المادة الأكثر ربحاً → profit.
+- «غير مصنف» / «بدون براند» come back with the nil uuid as their id and are asked for with it.
+
+### As built (migration 20261249)
+- `inventory_monthly_snapshot` keeps every value per currency: `stock_value_iqd/usd`, `stagnant_value_iqd/usd` (not one `stock_value`), plus `items_in_stock`, `stagnant_items`, `stagnant_pct` (by items), `approx`, `taken_at`.
+- `inventory_snapshot_take(p_month)` stores the end of an ended month per branch; an exact row (taken by the job) is never replaced by an approximate one. `inventory_snapshot_fill()` takes the missing months of the last 12 (and retakes approximate ones taken before the latest Murabba import); the tab calls it when it opens. pg_cron job `inventory-monthly-snapshot` at 00:10 Baghdad on the 1st (`10 21 28-31 * *` UTC, acting only when Baghdad's day is the 1st).
+- A month is approximate when it is before the cutover month, or taken more than a day after it ended (today's stock is used; the stagnant test uses that month's last 30 days of ledger sales).
+- Services (category «خدمات») are left out of stock. A stock service item with no buying price costs 0 and its profit is the sale, like labour.
+
+### «كشف مبيعات» fixes (2026-12-19)
+- Quantity: stock lines show the quantity as sold, `inventory_sale_lines.quantity` + `package_unit` («2 لتر»), from the ledger's `sale_qty` / `sale_unit`. The base unit (`qty` / `unit`) stays only for adding up (الأكثر مبيعاً, the drill-down).
+- Profit: two cards, never one figure. «ربح المواد» and its % over the materials with a dinar cost only (labour left out); «ربح الأجور» where the sales are the profit. «ربح غير محسوب» shows its lines and their sales.
 
 ### `/sales-statement` «كشف مبيعات»
 - **Filters:** date range, branch, category, brand, search, the inter-branch toggle.
@@ -278,7 +292,7 @@ Returns one JSON object:
 1. **Migration A + the «تصنيف المواد» page.** Then the owner reviews the classification.
 2. **Migration B + views and functions.** Then I import the Murabba data and check it against the numbers in section 3.
 3. **The «كشف مبيعات» and «الأكثر مبيعاً» pages.**
-4. **The snapshot + the «الملخص المخزني» page with drill-down.**
+4. **The snapshot + the «الملخص المخزني» tab of /inventory with the accordion drill-down** (migration 20261249).
 5. **Acceptance tests** on Preview, for all branches and per branch, then the owner reviews, then merge.
 
 ## Notes

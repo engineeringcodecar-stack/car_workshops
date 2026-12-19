@@ -4,7 +4,7 @@ import { useBranchFilter } from "@/lib/useBranchFilter";
 import { type ChangeEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 import { issueLabel, parseInventorySheet, type ImportIssue, type ImportMode, type ParsedRow } from "@/lib/inventoryImport";
-import { Download, FileUp, Loader2, Package, Pencil, Plus, RefreshCw, Search, ShieldAlert, Upload } from "lucide-react";
+import { Download, FileUp, Loader2, Package, Pencil, PieChart, Plus, RefreshCw, Search, ShieldAlert, Upload } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
@@ -15,6 +15,7 @@ import {
 } from "@/lib/inventory";
 import { StatTile } from "@/components/shared/StatTile";
 import { ItemEditor } from "./ItemEditor";
+import { InventorySummary } from "./InventorySummary";
 import { ALL_PRICE_FIELDS, formatPurchase, formatPurchaseSums, importedPurchaseCurrency, type InventoryPriceField } from "@/lib/inventoryPrices";
 import { priceColumnsFor } from "@/lib/permissions";
 import { useCan } from "@/lib/useCan";
@@ -197,7 +198,8 @@ export default function InventoryPage() {
     const [onlyLow, setOnlyLow] = useState(false);
     const [kind, setKind] = useState<"materials" | "services" | "all">("materials");
     const [shown, setShown] = useState(PAGE_ROWS);
-    const [activeTab, setActiveTab] = useState<"list" | "import">("list");
+    // «الملخص المخزني» (summary): Owner and Admin only.
+    const [activeTab, setActiveTab] = useState<"list" | "import" | "summary">("list");
     const [mode, setMode] = useState<ImportMode>("full");
     const [workbook, setWorkbook] = useState<XLSX.WorkBook | null>(null);
     const [fileName, setFileName] = useState("");
@@ -428,10 +430,11 @@ export default function InventoryPage() {
                     <button onClick={() => setActiveTab("list")} className={`px-4 py-2 rounded-xl border font-bold ${activeTab === "list" ? "bg-rose-600 text-white border-rose-500" : "bg-card border-border"}`}>المواد</button>
                     {canAdd && <button onClick={() => setAdding(true)} className="px-4 py-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-emerald-400 font-bold flex items-center gap-1.5"><Plus size={16} /> إضافة مادة</button>}
                     {canImport && <button onClick={() => setActiveTab("import")} className={`px-4 py-2 rounded-xl border font-bold ${activeTab === "import" ? "bg-rose-600 text-white border-rose-500" : "bg-card border-border"}`}><FileUp size={16} className="inline ml-2" />استيراد وتحديث</button>}
+                    {isAdmin && <button onClick={() => setActiveTab("summary")} className={`px-4 py-2 rounded-xl border font-bold ${activeTab === "summary" ? "bg-rose-600 text-white border-rose-500" : "bg-card border-border"}`}><PieChart size={16} className="inline ml-2" />الملخص المخزني</button>}
                 </div>
             </div>
 
-            {activeTab === "list" || !canImport ? <>
+            {activeTab === "summary" && isAdmin ? <InventorySummary branches={branches} /> : activeTab === "list" || !canImport ? <>
                 {(editing || adding) && <ItemEditor item={adding ? null : editing} units={unitOptions} priceFields={priceFields} branches={branches}
                     branchId={(allBranches && selectedBranch) || employeeBranchId || ""} canPickBranch={allBranches} canDelete={canDelete} existing={items}
                     onClose={() => { setEditing(null); setAdding(false); }} onSaved={() => { setEditing(null); setAdding(false); fetchInventory(); }} onRefresh={fetchInventory} />}
