@@ -4,7 +4,8 @@ import { useBranchFilter } from "@/lib/useBranchFilter";
 import { type ChangeEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 import { issueLabel, parseInventorySheet, type ImportIssue, type ImportMode, type ParsedRow } from "@/lib/inventoryImport";
-import { Download, FileUp, Loader2, Package, Pencil, PieChart, Plus, RefreshCw, Search, ShieldAlert, Upload } from "lucide-react";
+import { ChartPie, Download, FileUp, List, Loader2, Package, Pencil, Plus, RefreshCw, Search, ShieldAlert, Upload } from "lucide-react";
+import { setUrlQuery, useUrlQuery } from "@/lib/useUrlQuery";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
@@ -171,6 +172,9 @@ const defaultVisibleColumnKeys = (prices: Set<string>) => INVENTORY_COLUMNS
 // The stock fields every account reads; each price column is added only when the account may see it.
 const BASE_FIELDS = "id,branch_id,item_code,murabba_id,name,category,quantity,min_quantity,base_unit,unit1,unit2,unit3,unit1_to_unit2,unit2_to_unit3,supplier,store,location,notes,created_at,purchase_currency";
 
+/** The page's tab buttons: one size and shape, the chosen one filled. */
+const tabCls = (on: boolean) => `px-4 py-2 rounded-xl border font-bold flex items-center gap-2 transition ${on ? "bg-rose-600 text-white border-rose-500 shadow-sm" : "bg-card border-border hover:border-rose-500/40"}`;
+
 export default function InventoryPage() {
     const { employeeRole, employeeBranchId, employeeId, permissions, permissionsReady, allowedPages, loading: authLoading } = useAuth();
     const can = useCan();
@@ -199,7 +203,12 @@ export default function InventoryPage() {
     const [kind, setKind] = useState<"materials" | "services" | "all">("materials");
     const [shown, setShown] = useState(PAGE_ROWS);
     // «الملخص المخزني» (summary): Owner and Admin only.
-    const [activeTab, setActiveTab] = useState<"list" | "import" | "summary">("list");
+    // The tab is kept in the address (?tab=import / ?tab=summary), so a reload or the back button returns to it.
+    const query = useUrlQuery();
+    const tabParam = query.get("tab");
+    const activeTab: "list" | "import" | "summary" = tabParam === "import" || tabParam === "summary" ? tabParam : "list";
+    const setActiveTab = (t: "list" | "import" | "summary") =>
+        setUrlQuery({ tab: t === "list" ? null : t }, { drop: ["card", "cat", "brand", "sbranch", "days"] });
     const [mode, setMode] = useState<ImportMode>("full");
     const [workbook, setWorkbook] = useState<XLSX.WorkBook | null>(null);
     const [fileName, setFileName] = useState("");
@@ -427,10 +436,10 @@ export default function InventoryPage() {
                     <p className="text-muted-foreground mt-2">مخزون كل فرع بوحدة التعبئة، مع أسعار التعبئة والتحويلات.</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                    <button onClick={() => setActiveTab("list")} className={`px-4 py-2 rounded-xl border font-bold ${activeTab === "list" ? "bg-rose-600 text-white border-rose-500" : "bg-card border-border"}`}>المواد</button>
+                    <button onClick={() => setActiveTab("list")} aria-pressed={activeTab === "list"} className={tabCls(activeTab === "list")}><List size={16} />المواد</button>
                     {canAdd && <button onClick={() => setAdding(true)} className="px-4 py-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-emerald-400 font-bold flex items-center gap-1.5"><Plus size={16} /> إضافة مادة</button>}
-                    {canImport && <button onClick={() => setActiveTab("import")} className={`px-4 py-2 rounded-xl border font-bold ${activeTab === "import" ? "bg-rose-600 text-white border-rose-500" : "bg-card border-border"}`}><FileUp size={16} className="inline ml-2" />استيراد وتحديث</button>}
-                    {isAdmin && <button onClick={() => setActiveTab("summary")} className={`px-4 py-2 rounded-xl border font-bold ${activeTab === "summary" ? "bg-rose-600 text-white border-rose-500" : "bg-card border-border"}`}><PieChart size={16} className="inline ml-2" />الملخص المخزني</button>}
+                    {canImport && <button onClick={() => setActiveTab("import")} aria-pressed={activeTab === "import"} className={tabCls(activeTab === "import")}><FileUp size={16} />استيراد وتحديث</button>}
+                    {isAdmin && <button onClick={() => setActiveTab("summary")} aria-pressed={activeTab === "summary"} className={tabCls(activeTab === "summary")}><ChartPie size={16} />الملخص المخزني</button>}
                 </div>
             </div>
 

@@ -304,3 +304,13 @@ It is not a page of its own and not in the sidebar. It is the third tab of the i
 - A trigger never stops the change that fired it: errors are caught (RAISE WARNING 'sales_order_lines: …'), the order keeps its last lines, and the rebuild (order by order if one fails) skips only an order that still cannot be written.
 - Rewritten by triggers on: inspection_reports (status, selected_services, completed_at, created_at, order_type, branch_id, vehicle_id, report_number), inventory_sale_lines, inventory (category/brand/name of a linked product), clients.name, vehicles.client_id; full rebuild when goal_settings.sales_cutover or product_categories change; nightly full rebuild 03:20 Baghdad (brands/aliases/service names).
 - Live dry run 2026-12-19: 1152 lines, old vs new identical; check 1 unchanged; 365 days all branches: summary 580 ms, statement 922 ms, top sellers 276 ms (were 13.4 s, 11.1 s, 10.4 s); full rebuild 2.5 s.
+
+## الواجهة: شاشات بدل القوائم المنسدلة (2026-12-19)
+
+- «الملخص المخزني» زر تبويب بأيقونة، بنفس شكل «المواد» و«استيراد وتحديث». التبويب المفتوح محفوظ بالرابط (`?tab=summary`).
+- التنقل بشاشات: البطاقات › الأقسام › البراندات › المواد. كل شاشة فوكها زر «رجوع» (مستوى واحد) ومسار ينضغط.
+- الرابط يحفظ المستوى: `?tab=summary&card=…&cat=…&brand=…` (ويه `sbranch` و`days` إذا غير 30). زر الرجوع بالمتصفح والتحديث يرجعون لنفس الشاشة.
+- البطاقات: صف أول 5 (قيمة المخزن، عدد المواد، قيمة الراكد، عدد الراكد، نسبة الراكد)، صف ثاني 4 (الأكثر مبيعاً، الأكثر ربحاً، المادة الأكثر ربحاً، نسبة المبيعات)، بعدهم الرسم.
+- الرسم الشهري: خط منحني، نقطة لكل شهر ويه الرقم عند التمرير، الأشهر التقريبية خط متقطع وأفتح، المحور نسبة مئوية.
+- الجداول: رأس ثابت، أرقام على جهة وحدة بفواصل، دينار ودولار بعمودين، شريط النسبة، صفوف متناوبة، سطر مجموع، ترتيب من الأكبر وبالضغط على الرأس، بحث. بالموبايل كل صف كارت.
+- ملاحظة: «الكمية المباعة» بالمواد ما تحسب النقل بين الفروع، بس «آخر بيع» يحسبه، فممكن مادة تبين «—» بالكمية ويه آخر بيع قريب.
