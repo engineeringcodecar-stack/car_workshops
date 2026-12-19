@@ -18,7 +18,7 @@ export const APP_PAGES: AppPage[] = [
     { key: 'reports', href: '/reports', label: 'الفواتير' },
     { key: 'technician-report', href: '/technician-report', label: 'تقرير الفنيين' },
     { key: 'financial-reports', href: '/financial-reports', label: 'التقارير المالية' },
-    { key: 'sales-reports', href: '/sales-reports', label: 'تقارير المبيعات' },
+    { key: 'sales-reports', href: '/sales-reports', label: 'نظام المبيعات' },
     { key: 'sales-plan', href: '/sales-plan', label: 'خطة المبيعات الشهرية' },
     { key: 'inventory', href: '/inventory', label: 'المخزن الموحد' },
     { key: 'hr', href: '/hr/employees', label: 'الموظفون' },

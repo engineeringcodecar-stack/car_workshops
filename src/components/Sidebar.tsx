@@ -186,7 +186,7 @@ export function Sidebar() {
             items: [
                 { href: "/reports", label: "الفواتير", icon: <FileText size={20} />, roles: ["Owner", "Admin", "BranchManager", "Supervisor"] },
                 { href: "/financial-reports", label: "التقارير المالية", icon: <FileSpreadsheet size={20} />, roles: ["Owner", "Admin"] },
-                { href: "/sales-reports", label: "تقارير المبيعات", icon: <TrendingUp size={20} />, roles: ["Owner", "Admin", "BranchManager", "Supervisor"] },
+                { href: "/sales-reports", label: "نظام المبيعات", icon: <TrendingUp size={20} />, roles: ["Owner", "Admin", "BranchManager", "Supervisor"] },
                 { href: "/technician-report", label: "تقرير الفنيين", icon: <Wrench size={20} />, roles: ["Owner", "Admin", "BranchManager", "Supervisor"] },
                 { href: "/sales-plan", label: "خطة المبيعات الشهرية", icon: <Target size={20} />, roles: ["Owner", "Admin", "BranchManager", "Supervisor"] },
             ]
