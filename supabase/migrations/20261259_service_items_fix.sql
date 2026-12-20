@@ -2,13 +2,17 @@
 --
 -- On 2026-12-20 16:07–16:10 the old template import («استيراد رصيد») wrote balances onto 32 items marked
 -- item_kind = 'service'. The list was reviewed by the owner:
---   1) 28 are real materials (tyres, oils, coolant, filters, discs, wipers): back to item_kind 'product',
---      the balance is kept, and the main category moves out of «خدمات» to the right one (classified by hand,
+--   1) 28 are real materials (tyres, oils, coolant, filters, discs, wipers), and 5 more with no balance
+--      (WD40, SP1546, three «شرح» front shocks): back to item_kind 'product', the balance is kept, and the main category moves out of «خدمات» to the right one (classified by hand,
 --      so the automatic classifier leaves it there).
 --   2) 4 are real services (اجور فتح كيس، تعديل ويل، سحب زيت محترك ×2): balance 0 and minimum 0, each change
 --      kept in inventory_transactions as «تحويل إلى خدمة». «تعديل ويل» moves from «أخرى» to «خدمات».
 --   3) A guard on inventory: an item with item_kind = 'service' is always saved with quantity 0 and
 --      min_quantity 0, whatever writes it (the old import that is still on the site included).
+--   4) A guard on inventory_transactions: no movement is written for a service (the old import would log
+--      «0 ← 9» while the balance stays 0). The one row kept is the change to 0 itself (quantity_after 0,
+--      quantity_changed not 0): «تحويل إلى خدمة» when an item becomes a service, so its last balance stays
+--      on record.
 -- Nothing is deleted.
 
 DO $$
@@ -43,13 +47,19 @@ BEGIN
         ('199f03fb-f0fd-4145-a671-dde22d87b45b', 'ماء راديتر'),    -- ماء اخضر مانول 1L
         ('6a4d40f9-96c2-4e50-a1eb-fdc52f5e4495', 'ماء راديتر'),    -- ماء امريكي 1L احمر
         ('d99419f7-68c0-4b94-8653-52aa8f062717', 'ماء راديتر'),    -- ماء امريكي 1L اخضر
-        ('9912ea70-6050-40aa-9508-79fe3424056d', 'ماسحات'))        -- ماسحات بوش جوكر حجم 24
+        ('9912ea70-6050-40aa-9508-79fe3424056d', 'ماسحات'),        -- ماسحات بوش جوكر حجم 24
+        -- five more with no balance (owner, 2026-12-20)
+        ('b173c6b1-1ced-4189-9162-25116a95a440', 'مضافات ومنظفات'), -- WD40
+        ('346d665d-6a81-41af-9f27-284101f01647', 'أخرى'),          -- SP1546
+        ('10247e35-cb82-467e-86d5-a469fe88c270', 'أخرى'),          -- شرح لاريدو 2016 امامي مكسيكا 36ملم
+        ('e46d6a40-b245-4a80-8ea2-578b352d2ca4', 'أخرى'),          -- شرح ماليبو امامي
+        ('de447aff-03d4-43ef-8f97-4f8e3c5ad91f', 'أخرى'))          -- شرح ماليبو امامي 477 كيس شفاف
     UPDATE public.inventory i
     SET item_kind = 'product', main_category_id = c.id, classified_by_hand = TRUE
     FROM m JOIN public.product_categories c ON c.name = m.cat
     WHERE i.id = m.id AND i.item_kind = 'service';
     GET DIAGNOSTICS v_n = ROW_COUNT;
-    IF v_n <> 28 THEN RAISE EXCEPTION '20261259: expected 28 materials, found %', v_n; END IF;
+    IF v_n <> 33 THEN RAISE EXCEPTION '20261259: expected 33 materials, found %', v_n; END IF;
 
     -- 2) The four real services: balance and minimum to 0, the change logged.
     INSERT INTO public.inventory_transactions (branch_id, inventory_id, item_code, item_name, transaction_type,
@@ -89,3 +99,22 @@ DROP TRIGGER IF EXISTS inventory_service_no_stock ON public.inventory;
 CREATE TRIGGER inventory_service_no_stock
     BEFORE INSERT OR UPDATE ON public.inventory
     FOR EACH ROW EXECUTE FUNCTION public.inventory_service_no_stock();
+
+-- 4) The guard on the moves: a service has no stock movements.
+CREATE OR REPLACE FUNCTION public.inventory_transactions_skip_service()
+RETURNS TRIGGER LANGUAGE plpgsql SET search_path = public AS $$
+BEGIN
+    IF NEW.inventory_id IS NOT NULL
+       AND EXISTS (SELECT 1 FROM public.inventory i WHERE i.id = NEW.inventory_id AND i.item_kind = 'service')
+       AND NOT (COALESCE(NEW.quantity_after, 0) = 0 AND COALESCE(NEW.quantity_changed, 0) <> 0) THEN
+        RETURN NULL;
+    END IF;
+    RETURN NEW;
+END $$;
+COMMENT ON FUNCTION public.inventory_transactions_skip_service() IS
+    'BEFORE INSERT on inventory_transactions: a movement of a service is not written, except its change to 0 (20261259).';
+
+DROP TRIGGER IF EXISTS inventory_transactions_skip_service ON public.inventory_transactions;
+CREATE TRIGGER inventory_transactions_skip_service
+    BEFORE INSERT ON public.inventory_transactions
+    FOR EACH ROW EXECUTE FUNCTION public.inventory_transactions_skip_service();
