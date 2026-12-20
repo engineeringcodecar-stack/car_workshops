@@ -72,7 +72,7 @@ export function BranchPicker({ branches, value, onChange, fixedName }: {
 
 // ── Period ──────────────────────────────────────────────────────────────────────────────────────
 
-export const PERIODS = [7, 14, 30, 60, 90] as const;
+export const PERIODS = [30, 90, 180, 365] as const;
 
 /** now: when the sales were read (kept by the page, so rendering stays pure). */
 export function PeriodPicker({ value, onChange, ledgerStart, now }: { value: number; onChange: (d: number) => void; ledgerStart: number | null; now: number }) {

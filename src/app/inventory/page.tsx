@@ -4,7 +4,7 @@ import { useBranchFilter } from "@/lib/useBranchFilter";
 import { type ChangeEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 import { issueLabel, parseInventorySheet, type ImportIssue, type ImportMode, type ParsedRow } from "@/lib/inventoryImport";
-import { Boxes, Download, FileUp, Loader2, Package, Pencil, Plus, RefreshCw, Search, ShieldAlert, ShoppingCart, Snowflake, TrendingUp, Upload } from "lucide-react";
+import { AlertTriangle, Boxes, ClipboardCheck, Download, FileUp, Loader2, Package, Pencil, Plus, RefreshCw, Search, ShieldAlert, ShoppingCart, Snowflake, TrendingUp, Upload } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
@@ -19,8 +19,11 @@ import { ALL_PRICE_FIELDS, formatPurchase, formatPurchaseSums, importedPurchaseC
 import { priceColumnsFor } from "@/lib/permissions";
 import { useCan } from "@/lib/useCan";
 import { matchesWords, searchWords } from "@/lib/textMatch";
-import { fetchAllPaged } from "@/lib/paged";
-import { CategoryChips, ItemCards, orderQuantity, ShortageList, StatusTiles, type Category, type ShortageRow, type StockStatus } from "./StockOverview";
+import { CategoryChips, ItemCards, StatusTiles, type Category, type StockStatus } from "./StockOverview";
+import { ItemDetails } from "./ItemDetails";
+import { PurchasePlan, type BuyRow } from "./PurchasePlan";
+import { ItemAlertsPanel, StockCount, type AlertRow, type CountRow } from "./AlertsAndCount";
+import { ALERT_ORDER, ALERTS, decide, itemAlerts, normName, type BuyPlan, type ItemAlert } from "./itemRules";
 import { BranchPicker, formatCount, InsightPanels, PeriodPicker, Section, type InsightRow } from "./StockInsights";
 import { StagnantPlan, type StagnantRow, ACTIONS as STAGNANT_ACTIONS } from "./StagnantPlan";
 
@@ -170,9 +173,13 @@ const stockState = (item: InventoryRow): "service" | "out" | "low" | "ok" => {
 const PAGE_ROWS = 100;
 const DAY = 86_400_000;
 /** Sales of an item in the chosen period, from inventory_sale_lines, in stock units (as item.quantity). */
-type Stats = { qty: number; rev: number; last: string | null };
-type SaleLine = { t: number; at: string; q: number; rev: number };
-const NO_SALES: Stats = { qty: 0, rev: 0, last: null };
+/** n: sale lines (an item with lines but no known quantity still sold); profit only where the cost is known. */
+type Stats = { qty: number; rev: number; last: string | null; n: number; profit: number; profitRev: number; usdRev: number };
+/** One bucket of sales (a week, or a month before 120 days): stock units, money, cost (old system) or none (new). */
+type SaleLine = { t: number; at: string; q: number; rev: number; cost: number | null; usd: number; cur: boolean };
+/** As /api/inventory/sales sends it: [item, unit, bucket, qty, total, cost, totalUsd, last]. */
+type RawSale = [string, string, string, number | null, number | null, number | null, number | null, string | null];
+const NO_SALES: Stats = { qty: 0, rev: 0, last: null, n: 0, profit: 0, profitRev: 0, usdRev: 0 };
 /** «كل الفروع»: one row per item (same «ت» in every branch), its stock added up; members = the branch rows. */
 type ViewRow = InventoryRow & { members?: InventoryRow[] };
 const itemKey = (i: InventoryRow) => String(i.murabba_id || i.item_code || i.name || "").trim();
@@ -228,20 +235,27 @@ export default function InventoryPage() {
     const [search, setSearch] = useState("");
     const [status, setStatus] = useState<StockStatus>("all");
     const [category, setCategory] = useState(""); // "" = every main category
-    const [showShortages, setShowShortages] = useState(false);
+    const [detailId, setDetailId] = useState<string | null>(null); // the item page open
+    const [buyPlan, setBuyPlan] = useState<BuyPlan>({ coverDays: 30, growth: 0 });
     const [categories, setCategories] = useState<Category[]>([]);
-    const [saleLines, setSaleLines] = useState<Map<string, SaleLine[]>>(new Map());
+    const [rawSales, setRawSales] = useState<RawSale[]>([]);
     const [salesAt, setSalesAt] = useState(0); // when the sales were read: «now» for the period
     const [ledgerStart, setLedgerStart] = useState<number | null>(null);
-    const [period, setPeriod] = useState(30);
+    const [period, setPeriod] = useState(90);
     // Which sections are open (each folds; remembered on this device). Open unless closed.
     const [open, setOpen] = useState<Record<string, boolean>>(() => {
         if (typeof window === "undefined") return {};
         try { const v = JSON.parse(localStorage.getItem("inventorySections") || "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; }
     });
     useEffect(() => { try { localStorage.setItem("inventorySections", JSON.stringify(open)); } catch {} }, [open]);
-    const isOpen = (k: string) => open[k] !== false;
-    const toggle = (k: string) => setOpen(o => ({ ...o, [k]: o[k] === false }));
+    // The working lists (alerts, count) start closed; the rest open.
+    const startsOpen = (k: string) => k !== "alerts" && k !== "count";
+    const isOpen = (k: string) => open[k] ?? startsOpen(k);
+    const toggle = (k: string) => setOpen(o => ({ ...o, [k]: !(o[k] ?? startsOpen(k)) }));
+    const goTo = (k: string) => {
+        setOpen(o => ({ ...o, [k]: true }));
+        setTimeout(() => document.getElementById(`inventory-${k}`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+    };
     const listOpen = open.list !== false;
     const setListOpen = (v: boolean) => setOpen(o => (o.list !== false) === v ? o : { ...o, list: v });
     const [kind, setKind] = useState<"materials" | "services" | "all">("materials");
@@ -326,32 +340,19 @@ export default function InventoryPage() {
         fetchBranches().catch(error => showError("تعذر تحميل الفروع", errorMessage(error)));
     }, [isAuthorized, fetchBranches]);
 
-    // The last 90 days of sales per item (every visible branch), for the period figures. A failure only hides those.
+    // A year of sales per item (the old system's history, then the new ledger), from the server:
+    // sales_history is for sales managers only, so /api/inventory/sales reads it within what this account may see.
     const fetchSales = useCallback(async () => {
-        const branchFilter = allBranches ? "" : employeeBranchId;
-        if (!allBranches && !branchFilter) return;
-        const now = Date.now();
-        const since = new Date(now - 90 * DAY).toISOString();
+        if (!allBranches && !employeeBranchId) return;
         try {
-            type Line = { inventory_id: string | null; created_at: string; stock_quantity: number | null; quantity: number | null; total_price: number | null };
-            const lines = await fetchAllPaged<Line>((from, to) => {
-                let q = supabase.from("inventory_sale_lines").select("inventory_id,created_at,stock_quantity,quantity,total_price")
-                    .gte("created_at", since).order("created_at").order("id").range(from, to);
-                if (branchFilter) q = q.eq("branch_id", branchFilter);
-                return q as unknown as PromiseLike<{ data: Line[] | null; error: unknown }>;
-            });
-            const map = new Map<string, SaleLine[]>();
-            for (const l of lines) {
-                if (!l.inventory_id) continue;
-                const line = { t: new Date(l.created_at).getTime(), at: l.created_at, q: Math.abs(Number(l.stock_quantity ?? l.quantity ?? 0)), rev: Number(l.total_price || 0) };
-                const list = map.get(l.inventory_id);
-                if (list) list.push(line); else map.set(l.inventory_id, [line]);
-            }
-            setSaleLines(map);
-            setLedgerStart(lines.length ? new Date(lines[0].created_at).getTime() : null);
-            setSalesAt(now);
+            const res = await fetch("/api/inventory/sales", { cache: "no-store" });
+            const body = await res.json();
+            if (!res.ok) throw new Error(body?.error || "تعذر قراءة المبيعات");
+            setRawSales(Array.isArray(body.rows) ? body.rows : []);
+            setLedgerStart(body.since ? new Date(body.since).getTime() : null);
+            setSalesAt(Date.now());
         } catch {
-            setSaleLines(new Map());
+            setRawSales([]); // only the sales figures go missing
         }
     }, [allBranches, employeeBranchId]);
 
@@ -373,26 +374,58 @@ export default function InventoryPage() {
     const branchItems = useMemo(() => allBranches && selectedBranch ? items.filter(i => i.branch_id === selectedBranch) : items, [items, allBranches, selectedBranch]);
     const viewItems = useMemo<ViewRow[]>(() => combined ? combineBranches(branchItems) : branchItems, [combined, branchItems]);
 
-    // Sales in the period. The days counted stop at the first day of the ledger (it is new).
+    // The sales in stock units: a line sold by another packaging («لتر» of a carton) is converted;
+    // an unknown packaging keeps its money and date but no quantity.
+    const itemById = useMemo(() => new Map(items.map(i => [i.id, i])), [items]);
+    const saleLines = useMemo(() => {
+        const map = new Map<string, SaleLine[]>();
+        for (const [id, unit, w, q, t, ci, tu, l] of rawSales) {
+            const item = itemById.get(id);
+            if (!item) continue;
+            let qty = Number(q || 0);
+            if (unit && unit !== "#") { try { qty *= stockUnitsPerPackage(item, unit); } catch { qty = 0; } }
+            const line: SaleLine = { t: Date.parse(w), at: l || w, q: qty, rev: Number(t || 0), cost: ci === null || ci === undefined ? null : Number(ci), usd: Number(tu || 0), cur: unit === "#" };
+            const list = map.get(id);
+            if (list) list.push(line); else map.set(id, [line]);
+        }
+        return map;
+    }, [rawSales, itemById]);
+    // Sales in the period. Profit: the old system's cost of each sale, or today's purchase price for the new
+    // ledger; dollar-bought items are left out (no exchange rate is stored), and so are sales with no cost.
     const periodStats = useMemo(() => {
         const since = salesAt - period * DAY;
         const m = new Map<string, Stats>();
         for (const [id, lines] of saleLines) {
-            let qty = 0, rev = 0, last: string | null = null;
-            for (const l of lines) if (l.t >= since) { qty += l.q; rev += l.rev; if (!last || l.at > last) last = l.at; }
-            if (qty || rev) m.set(id, { qty, rev, last });
+            const item = itemById.get(id);
+            const pp = item && item.purchase_currency !== "USD" ? Number(item.purchase_price || 0) : 0;
+            const st: Stats = { ...NO_SALES };
+            for (const l of lines) {
+                if (l.t < since) continue;
+                st.n++; st.qty += l.q; st.rev += l.rev;
+                if (!st.last || l.at > st.last) st.last = l.at;
+                if (l.usd) st.usdRev += l.usd;
+                else if (l.cost) { st.profit += l.rev - l.cost; st.profitRev += l.rev; }
+                else if (l.cur && pp > 0) { st.profit += l.rev - l.q * pp; st.profitRev += l.rev; }
+                else if (l.cur && item?.purchase_currency === "USD") st.usdRev += l.rev;
+            }
+            if (st.n) m.set(id, st);
         }
         return m;
-    }, [saleLines, salesAt, period]);
+    }, [saleLines, salesAt, period, itemById]);
     const effDays = ledgerStart && salesAt ? Math.max(1, Math.min(period, (salesAt - ledgerStart) / DAY)) : period;
     const statsOf = useCallback((row: ViewRow): Stats => {
         if (!row.members) return periodStats.get(row.id) || NO_SALES;
-        let qty = 0, rev = 0, last: string | null = null;
-        for (const m of row.members) { const s = periodStats.get(m.id); if (!s) continue; qty += s.qty; rev += s.rev; if (s.last && (!last || s.last > last)) last = s.last; }
-        return { qty, rev, last };
+        const t: Stats = { ...NO_SALES };
+        for (const m of row.members) {
+            const s = periodStats.get(m.id);
+            if (!s) continue;
+            t.qty += s.qty; t.rev += s.rev; t.n += s.n; t.profit += s.profit; t.profitRev += s.profitRev; t.usdRev += s.usdRev;
+            if (s.last && (!t.last || s.last > t.last)) t.last = s.last;
+        }
+        return t;
     }, [periodStats]);
     /** In stock but no sale in the period. */
-    const isStagnant = useCallback((row: ViewRow) => stockState(row) !== "service" && Number(row.quantity || 0) > 0 && !statsOf(row).qty, [statsOf]);
+    const isStagnant = useCallback((row: ViewRow) => stockState(row) !== "service" && Number(row.quantity || 0) > 0 && !statsOf(row).n, [statsOf]);
     /** Days the stock lasts at the period's pace; null with no sales or no stock. */
     const coverOf = useCallback((row: ViewRow) => {
         const rate = statsOf(row).qty / effDays, q = Number(row.quantity || 0);
@@ -436,37 +469,17 @@ export default function InventoryPage() {
         return m;
     }, [viewItems, kind]);
     const categoryName = useMemo(() => new Map(categories.map(c => [c.id, c.name])), [categories]);
-    const branchName = useCallback((i: InventoryRow) => i.branches?.name || branches.find(b => b.id === i.branch_id)?.name || "", [branches]);
+    const branchName = useCallback((i: { branch_id: string; branches?: { name: string } | null }) => i.branches?.name || branches.find(b => b.id === i.branch_id)?.name || "", [branches]);
     // The same item in every branch, to say where else a missing item is.
     const byKey = useMemo(() => {
         const m = new Map<string, InventoryRow[]>();
         for (const i of items) { const k = itemKey(i); const g = m.get(k); if (g) g.push(i); else m.set(k, [i]); }
         return m;
     }, [items]);
-    // What to buy (per branch): out or low, sold in the period; the fastest selling first.
-    const shortages = useMemo<ShortageRow[]>(() => branchItems
-        .filter(i => { const st = stockState(i); return (st === "out" || st === "low") && (periodStats.get(i.id)?.qty || 0) > 0; })
-        .map(i => {
-            const s = periodStats.get(i.id)!;
-            const min = Number(i.min_quantity ?? 5);
-            const qty = Number(i.quantity || 0);
-            const month = s.qty / effDays * 30;
-            const elsewhere = (byKey.get(itemKey(i)) || []).filter(o => o.branch_id !== i.branch_id && Number(o.quantity || 0) > 0)
-                .map(o => `${branchName(o)} ${formatInventoryStock(o)}`).join(" • ");
-            return {
-                id: i.id, name: i.name, code: codeOf(i),
-                category: (i.main_category_id && categoryName.get(i.main_category_id)) || i.category || "—",
-                branch: branchName(i), stock: String(formatInventoryStock(i)), quantity: qty, min, sold30: month, last: s.last,
-                need: orderQuantity(qty, min, month), unit: unitOf(i), elsewhere,
-            };
-        })
-        .sort((a, b) => b.sold30 - a.sold30),
-    [branchItems, periodStats, effDays, byKey, branchName, categoryName]);
-
     // The panels above the list.
     const insights = useMemo(() => {
         const materials = viewItems.filter(i => stockState(i) !== "service");
-        const find = (i: InventoryRow) => codeOf(i) || i.name;
+        const find = (i: InventoryRow) => i.id; // opens the item page
         const withStats = materials.map(i => ({ i, s: statsOf(i) }));
         const soldTop = withStats.filter(x => x.s.qty > 0).sort((a, b) => b.s.qty - a.s.qty).slice(0, 5);
         const sold: InsightRow[] = soldTop.map(({ i, s }) => ({
@@ -476,16 +489,9 @@ export default function InventoryPage() {
         let profit: InsightRow[] | null = null, usdSold = 0;
         if (canSee("purchase_price")) {
             const rows: { i: InventoryRow; p: number; rev: number }[] = [];
-            for (const { i } of withStats) {
-                let p = 0, rev = 0;
-                for (const m of i.members || [i]) {
-                    const s = periodStats.get(m.id);
-                    if (!s) continue;
-                    if (m.purchase_currency === "USD") { usdSold++; continue; } // no exchange rate is stored
-                    if (!Number(m.purchase_price)) continue;
-                    p += s.rev - s.qty * Number(m.purchase_price); rev += s.rev;
-                }
-                if (p > 0) rows.push({ i, p, rev });
+            for (const { i, s } of withStats) {
+                if (s.usdRev) usdSold++;
+                if (s.profit > 0) rows.push({ i, p: s.profit, rev: s.profitRev });
             }
             const top = rows.sort((a, b) => b.p - a.p).slice(0, 5);
             profit = top.map(({ i, p, rev }) => ({
@@ -511,7 +517,7 @@ export default function InventoryPage() {
         }));
         const stagnantValue = prices ? formatPurchaseSums(stagnantRows.flatMap(i => (i.members || [i]).map(m => ({ amount: Math.max(0, Number(m.quantity || 0)) * Number(m.purchase_price || 0), currency: m.purchase_currency })))) : null;
         return { sold, profit, cover, stagnant, stagnantCount: stagnantRows.length, stagnantValue, usdSold };
-    }, [viewItems, statsOf, periodStats, coverOf, isStagnant, canSee, categoryName]);
+    }, [viewItems, statsOf, coverOf, isStagnant, canSee, categoryName]);
 
     // «الراكد وخطة التصريف»: per branch row (an action is taken in a branch), the most money first.
     const lastSaleAll = useMemo(() => {
@@ -530,7 +536,7 @@ export default function InventoryPage() {
             const q = Number(i.quantity || 0);
             const pp = Number(i.purchase_price || 0), usd = i.purchase_currency === "USD";
             if (money && q > 0 && !usd) stockValue += q * pp;
-            if (q <= 0 || periodStats.get(i.id)?.qty) continue;
+            if (q <= 0 || periodStats.get(i.id)?.n) continue;
             const added = i.created_at ? new Date(i.created_at).getTime() : null;
             if (added && added > since) { newCount++; continue; } // too new to call stagnant
             const cat = (i.main_category_id && categoryName.get(i.main_category_id)) || i.category || "";
@@ -543,11 +549,10 @@ export default function InventoryPage() {
             const high = money ? value >= 250_000 : q >= 10;
             let action: StagnantRow["action"], actionText: string, price: string | null = null;
             if (target) { action = "transfer"; actionText = `انقلها لـ${branchName(target.o)} — باعت ${formatCount(target.sold)} ${unitOf(i)}`; }
-            else if (!last && high && i.supplier) { action = "return"; actionText = `راجع ${i.supplier} للإرجاع أو التبديل`; }
-            else if (CONSUMABLE.test(cat + " " + i.name)) { action = "offer"; actionText = "يقترحها المشرف بالصيانة على سيارات الساحة"; }
-            else if (high) { action = "discount"; actionText = "عرض أو خصم لتصريفها"; }
+            else if (CONSUMABLE.test(cat + " " + i.name)) { action = "offer"; actionText = "باقة ويه الصيانة — المشرفين يعرضوها على سيارات الساحة"; }
+            else if (high || (added && salesAt - added > 365 * DAY)) { action = "discount"; actionText = last ? "عرض سعر للزبائن — آخر بيع قبل فترة طويلة" : "عرض سعر — ما انباعت أبداً بالسجل"; }
             else { action = "watch"; actionText = "قيمتها قليلة — راقبها"; }
-            if (sell && sp > 0 && (action === "discount" || action === "offer" || action === "return")) {
+            if (sell && sp > 0 && (action === "discount" || action === "offer")) {
                 // A sale price: 15% off, never under the purchase price + 5% (dinar items, when it is visible).
                 const floor = money && !usd && pp > 0 ? pp * 1.05 : sp * 0.8;
                 const p = Math.ceil(Math.max(floor, sp * 0.85) / 250) * 250;
@@ -577,10 +582,141 @@ export default function InventoryPage() {
         XLSX.writeFile(wb, `خطة_تصريف_الراكد_${new Date().toISOString().slice(0, 10)}.xlsx`);
     };
 
-    const findInList = (text: string) => {
-        setStatus("all"); setCategory(""); setSearch(text); setListOpen(true);
-        setTimeout(() => document.getElementById("inventory-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+    // ── Alerts, decisions, purchasing, counting ─────────────────────────────────────────────────
+    const otherCategoryId = useMemo(() => categories.find(c => c.name.trim() === "أخرى")?.id || null, [categories]);
+    const duplicates = useMemo(() => {
+        const seen = new Map<string, string>(), dup = new Set<string>();
+        for (const i of items) {
+            if (isServiceItem(i)) continue;
+            const k = `${i.branch_id}|${normName(i.name)}`, first = seen.get(k);
+            if (first) { dup.add(first); dup.add(i.id); } else seen.set(k, i.id);
+        }
+        return dup;
+    }, [items]);
+    const alertsOf = useCallback((i: InventoryRow) => itemAlerts(i, { sell: canSee("sell_price"), cost: canSee("purchase_price"), otherCategoryId, duplicate: duplicates.has(i.id) }), [canSee, otherCategoryId, duplicates]);
+    const decisionOf = useCallback((row: ViewRow) => {
+        const s = statsOf(row);
+        return decide(Number(row.quantity || 0), Number(row.min_quantity ?? 5), s.qty / effDays, s.n > 0, buyPlan);
+    }, [statsOf, effDays, buyPlan]);
+    const openDetail = useCallback((id: string) => setDetailId(id), []);
+
+    // «المشتريات»: per branch row (each branch is supplied), most urgent first.
+    const purchase = useMemo(() => {
+        const money = canSee("purchase_price");
+        const rows: BuyRow[] = [];
+        let watch = 0;
+        for (const i of branchItems) {
+            if (stockState(i) === "service") continue;
+            const d = decisionOf(i);
+            if (d.kind === "watch") { watch++; continue; }
+            if (d.kind !== "buy") continue;
+            const s = statsOf(i), pp = Number(i.purchase_price || 0), usd = i.purchase_currency === "USD";
+            const elsewhere = (byKey.get(itemKey(i)) || []).filter(o => o.branch_id !== i.branch_id && Number(o.quantity || 0) > 0)
+                .map(o => `${branchName(o)} ${formatInventoryStock(o)}`).join(" • ");
+            rows.push({
+                id: i.id, name: i.name, code: codeOf(i), branch: branchName(i), supplier: (i.supplier || "").trim(),
+                stock: String(formatInventoryStock(i)), out: Number(i.quantity || 0) <= 0, unit: unitOf(i),
+                month: s.qty / effDays * 30, cover: d.cover, order: d.order, elsewhere,
+                cost: money ? (!usd ? d.order * pp : 0) : null, costUsd: money ? (usd ? d.order * pp : 0) : null,
+            });
+        }
+        rows.sort((a, b) => (a.cover ?? 0) - (b.cover ?? 0) || b.month - a.month);
+        return { rows, watch };
+    }, [branchItems, decisionOf, statsOf, effDays, byKey, branchName, canSee]);
+    const exportPurchases = (rows: BuyRow[]) => {
+        const money = canSee("purchase_price");
+        const wb = XLSX.utils.book_new();
+        const bySupplier = new Map<string, BuyRow[]>();
+        for (const r of rows) { const k = r.supplier || "بدون مورد"; bySupplier.set(k, [...(bySupplier.get(k) || []), r]); }
+        const used = new Set<string>();
+        for (const [supplier, list] of bySupplier) {
+            let name = supplier.replace(/[\\/?*:[\]]/g, " ").trim().slice(0, 28) || "مورد";
+            for (let n = 2; used.has(name); n++) name = `${name.slice(0, 25)} ${n}`;
+            used.add(name);
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(list.map((r, i) => ({
+                "#": i + 1, "الفرع": r.branch, "ت / كود المادة": r.code, "إسم المادة": r.name, "الرصيد": r.out ? "نافد" : r.stock,
+                "بيع الشهر": Math.round(r.month), "تكفي (يوم)": r.cover === null ? "" : Math.round(r.cover), "الكمية المطلوبة": r.order, "التعبئة": r.unit,
+                ...(money ? { "الكلفة التقديرية (د.ع)": Math.round(r.cost || 0), "الكلفة بالدولار": r.costUsd ? Math.round(r.costUsd) : "" } : {}),
+                "موجودة بفرع ثاني": r.elsewhere,
+            }))), name);
+        }
+        XLSX.writeFile(wb, `طلبيات_المشتريات_${new Date().toISOString().slice(0, 10)}.xlsx`);
     };
+
+    const alertRows = useMemo<AlertRow[]>(() => branchItems
+        .filter(i => stockState(i) !== "service")
+        .map(i => ({ id: i.id, name: i.name, code: codeOf(i), branch: branchName(i), alerts: alertsOf(i) }))
+        .filter(r => r.alerts.length)
+        .sort((a, b) => ALERT_ORDER.indexOf(a.alerts[0].kind) - ALERT_ORDER.indexOf(b.alerts[0].kind) || b.alerts.length - a.alerts.length),
+    [branchItems, alertsOf, branchName]);
+    const exportAlerts = (rows: AlertRow[]) => {
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows.map((r, i) => ({
+            "#": i + 1, "الفرع": r.branch, "ت / كود المادة": r.code, "إسم المادة": r.name,
+            "التنبيهات": r.alerts.map(a => `${ALERTS[a.kind].label} (${a.text})`).join(" • "),
+        }))), "تنبيهات المواد");
+        XLSX.writeFile(wb, `تنبيهات_المواد_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    };
+
+    // «الجرد»: one branch. ABC by a year of sales money; each class counted on its cycle, spread over the weeks
+    // (A in 4 weeks, B in 13, C in 26) so a few items are counted every week; a negative stock is counted now.
+    const countBranch = allBranches ? selectedBranch : (employeeBranchId || "");
+    const countRows = useMemo<CountRow[]>(() => {
+        if (!countBranch || !salesAt) return [];
+        const yearSince = salesAt - 365 * DAY;
+        const ranked = items.filter(i => i.branch_id === countBranch && stockState(i) !== "service")
+            .map(i => ({ i, rev: (saleLines.get(i.id) || []).reduce((s, l) => l.t >= yearSince ? s + l.rev : s, 0) }))
+            .filter(x => x.rev > 0 || Number(x.i.quantity || 0) !== 0)
+            .sort((a, b) => b.rev - a.rev);
+        const total = ranked.reduce((s, x) => s + x.rev, 0);
+        const week = Math.floor(salesAt / (7 * DAY));
+        const seen = { A: 0, B: 0, C: 0 };
+        let acc = 0;
+        return ranked.map(({ i, rev }) => {
+            const cls: CountRow["cls"] = rev > 0 && acc < total * 0.8 ? "A" : rev > 0 && acc < total * 0.95 ? "B" : "C";
+            acc += rev;
+            const k = seen[cls]++, cycle = cls === "A" ? 4 : cls === "B" ? 13 : 26;
+            return {
+                id: i.id, name: i.name, code: codeOf(i), unit: unitOf(i), store: i.store || "", location: i.location || "", cls,
+                urgent: Number(i.quantity || 0) < 0 ? "رصيد سالب: انباع أكثر من الموجود" : null, due: k % cycle === week % cycle,
+            };
+        });
+    }, [items, countBranch, saleLines, salesAt]);
+    const exportCount = (rows: CountRow[]) => {
+        const branch = branches.find(b => b.id === countBranch)?.name || "";
+        // The sheet is named and laid out for «استيراد وتحديث ← تحديث الكميات»: ت + الفرع find the item;
+        // العدد is left empty (a blind count) and a row left empty is not changed by the import.
+        const sheet = rows.map(r => ({ "الفرع": branch, "ت": r.code, "إسم المادة": r.name, "العدد": "", "التعبئة": r.unit, "المخزن": r.store, "الموقع": r.location, "الصنف": r.cls, "ملاحظة": r.urgent || "" }));
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sheet), "تحديث الكميات");
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
+            ["طريقة الجرد"],
+            ["1. اكتب بعمود «العدد» اللي تشوفه بعينك، بوحدة «التعبئة» المكتوبة (كسر الكارتون يكتب 2.5)."],
+            ["2. واحد يعد وواحد يكتب؛ مواد الصنف A يعيد عدها شخص ثاني."],
+            ["3. امشِ بالترتيب: الورقة مرتبة حسب المخزن والموقع."],
+            ["4. السطر اللي ما تعده اتركه فارغ: ما يتغير رصيده."],
+            ["5. ارفع الورقة من المخزن الموحد ← استيراد وتحديث ← تحديث الكميات، وراجع الفروقات الكبيرة قبل الاعتماد."],
+        ]), "تعليمات");
+        XLSX.writeFile(wb, `جرد_${branch}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    };
+
+    // The item page: the row opened (one branch, or every branch in «كل الفروع») and the item in every branch.
+    const detail = useMemo(() => {
+        if (!detailId) return null;
+        const row: ViewRow | undefined = viewItems.find(r => r.id === detailId) || items.find(r => r.id === detailId);
+        if (!row) return null;
+        const scope = row.members || [row];
+        const kinds = new Map<string, ItemAlert>();
+        for (const m of scope) for (const a of alertsOf(m)) if (!kinds.has(a.kind)) kinds.set(a.kind, a);
+        const s = statsOf(row), d = decisionOf(row);
+        return {
+            row, scope, siblings: byKey.get(itemKey(row)) || scope,
+            lines: scope.flatMap(m => saleLines.get(m.id) || []),
+            stats: s, decision: d, alerts: [...kinds.values()],
+            category: (row.main_category_id && categoryName.get(row.main_category_id)) || "",
+        };
+    }, [detailId, viewItems, items, alertsOf, statsOf, decisionOf, byKey, saleLines, categoryName]);
+
 
     // Back to the first page whenever the list changes.
     // A search, a status or a category opens the list by itself.
@@ -703,17 +839,6 @@ export default function InventoryPage() {
         XLSX.writeFile(wb, "تصدير_المخزن_الموحد.xlsx");
     };
 
-    const exportShortages = () => {
-        const rows = shortages.map((r, i) => ({
-            "#": i + 1, "الفرع": r.branch, "ت / كود المادة": r.code, "إسم المادة": r.name, "القسم": r.category,
-            "الرصيد": r.quantity <= 0 ? "نافد" : r.stock, "الحد الأدنى": r.min,
-            "بيع شهر (تقدير)": Math.round(r.sold30), "الكمية المقترحة": r.need, "التعبئة": r.unit, "موجودة بفرع ثاني": r.elsewhere || "",
-        }));
-        const wb = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), "النواقص");
-        XLSX.writeFile(wb, `قائمة_النواقص_${new Date().toISOString().slice(0, 10)}.xlsx`);
-    };
-
     if (authLoading) {
         return <div className="min-h-screen flex items-center justify-center" dir="rtl"><Loader2 className="animate-spin text-rose-500" size={36} /></div>;
     }
@@ -737,6 +862,12 @@ export default function InventoryPage() {
             </div>
 
             {activeTab === "list" || !canImport ? <>
+                {detail && <ItemDetails item={detail.row} rows={detail.scope} siblings={detail.siblings} lines={detail.lines}
+                    stockOf={i => String(formatInventoryStock(i))} branchName={branchName} now={salesAt} category={detail.category} period={period}
+                    sold={detail.stats} profit={canSee("purchase_price") ? { profit: detail.stats.profit, rev: detail.stats.profitRev } : null}
+                    cover={detail.decision.cover} decision={detail.decision.kind} order={detail.decision.order} alerts={detail.alerts}
+                    canSell={canSee("sell_price")} canCost={canSee("purchase_price")} canEdit={canEdit}
+                    onEdit={i => { setDetailId(null); setEditing(items.find(x => x.id === i.id) || null); }} onClose={() => setDetailId(null)} />}
                 {(editing || adding) && <ItemEditor item={adding ? null : editing} units={unitOptions} priceFields={priceFields} branches={branches}
                     branchId={(allBranches && selectedBranch) || employeeBranchId || ""} canPickBranch={allBranches} canDelete={canDelete} existing={items}
                     onClose={() => { setEditing(null); setAdding(false); }} onSaved={() => { setEditing(null); setAdding(false); fetchInventory(); }} onRefresh={fetchInventory} />}
@@ -769,28 +900,44 @@ export default function InventoryPage() {
                 </div>
                 <Section open={isOpen("status")} onToggle={() => toggle("status")} title="حالة المخزن" icon={<Package size={18} />} tone="text-rose-400 bg-rose-500/10"
                     sub={combined ? "مجموع كل الفروع" : (branches.find(b => b.id === (allBranches ? selectedBranch : employeeBranchId))?.name || "")}
-                    actions={<button onClick={() => setShowShortages(v => !v)}
-                        className={`px-3 py-2 rounded-xl border text-sm font-bold flex items-center gap-1.5 ${showShortages ? "bg-amber-500 text-black border-amber-400" : "border-amber-500/40 bg-amber-500/10 text-amber-300"}`}>
-                        <ShoppingCart size={16} /> النواقص للشراء{shortages.length ? ` (${shortages.length.toLocaleString("en-US")})` : ""}
-                    </button>}>
+                    actions={<>
+                        <button onClick={() => goTo("purchases")} className="px-3 py-2 rounded-xl border text-sm font-bold flex items-center gap-1.5 border-amber-500/40 bg-amber-500/10 text-amber-300">
+                            <ShoppingCart size={16} /> المشتريات{purchase.rows.length ? ` (${purchase.rows.length.toLocaleString("en-US")})` : ""}
+                        </button>
+                        {alertRows.length > 0 && <button onClick={() => goTo("alerts")} className="px-3 py-2 rounded-xl border text-sm font-bold flex items-center gap-1.5 border-border text-muted-foreground hover:text-foreground">
+                            <AlertTriangle size={16} className="text-amber-400" /> تنبيهات ({alertRows.length.toLocaleString("en-US")})
+                        </button>}
+                    </>}>
                     <StatusTiles counts={counts} period={period} active={status} onPick={s => { setStatus(s); if (s !== "all" && kind === "services") setKind("materials"); }}
                         extra={canSee("purchase_price")
                             ? <StatTile title="قيمة الرصيد بسعر الشراء" value={formatPurchaseSums(branchItems.filter(i => !isServiceItem(i)).map(i => ({ amount: Number(i.quantity || 0) * Number(i.purchase_price || 0), currency: i.purchase_currency })))} hint={`${counts.withStock.toLocaleString("en-US")} مادة لها رصيد`} />
                             : undefined} />
-                    {showShortages && <ShortageList rows={shortages} onExport={exportShortages} onClose={() => setShowShortages(false)} />}
+                </Section>
+                <Section id="inventory-alerts" open={isOpen("alerts")} onToggle={() => toggle("alerts")} title="تنبيهات المواد" icon={<AlertTriangle size={18} />} tone="text-amber-400 bg-amber-500/10"
+                    sub={`${formatCount(alertRows.length)} مادة بسجلها ملاحظة: بدون صنف، بدون مورد، أسعار، هامش، رصيد سالب...`}>
+                    <ItemAlertsPanel rows={alertRows} showBranch={combined} onOpen={openDetail} onExport={exportAlerts} />
                 </Section>
                 <Section open={isOpen("sales")} onToggle={() => toggle("sales")} title="البيع والربح" sub={`آخر ${period} يوم • ${combined ? "كل الفروع" : "الفرع المختار"}`} icon={<TrendingUp size={18} />} tone="text-emerald-400 bg-emerald-500/10"
                     actions={<PeriodPicker value={period} onChange={setPeriod} ledgerStart={ledgerStart} now={salesAt} />}>
-                    <InsightPanels period={period} onFind={findInList} sold={insights.sold} profit={insights.profit} cover={insights.cover} stagnant={insights.stagnant}
+                    <InsightPanels period={period} onFind={openDetail} sold={insights.sold} profit={insights.profit} cover={insights.cover} stagnant={insights.stagnant}
                         profitFoot={insights.usdSold ? "المواد المشتراة بالدولار ما داخلة بحساب الربح (ماكو سعر صرف مخزون)." : "الربح = المبيع − الكمية × سعر الشراء الحالي."}
-                        stagnantFoot={<>{formatCount(insights.stagnantCount)} مادة راكدة{insights.stagnantValue ? <> • قيمتها {insights.stagnantValue}</> : null}{insights.stagnantCount > 0 && <> — <button type="button" className="underline text-sky-300" onClick={() => { setOpen(o => ({ ...o, stagnant: true })); setTimeout(() => document.getElementById("inventory-stagnant")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); }}>التفاصيل وخطة التصريف</button></>}</>} />
+                        stagnantFoot={<>{formatCount(insights.stagnantCount)} مادة راكدة{insights.stagnantValue ? <> • قيمتها {insights.stagnantValue}</> : null}{insights.stagnantCount > 0 && <> — <button type="button" className="underline text-sky-300" onClick={() => goTo("stagnant")}>التفاصيل وخطة التصريف</button></>}</>} />
                 </Section>
-                <Section id="inventory-stagnant" open={isOpen("stagnant")} onToggle={() => toggle("stagnant")} title="الراكد وخطة التصريف" icon={<Snowflake size={18} />} tone="text-sky-400 bg-sky-500/10"
+                <Section id="inventory-purchases" open={isOpen("purchases")} onToggle={() => toggle("purchases")} title="المشتريات" icon={<ShoppingCart size={18} />} tone="text-amber-400 bg-amber-500/10"
+                    sub={`${formatCount(purchase.rows.length)} مادة تحتاج شراء • حسب بيع آخر ${period} يوم`}>
+                    <PurchasePlan rows={purchase.rows} plan={buyPlan} onPlan={setBuyPlan} watch={purchase.watch} sales={stagnantPlan.rows.length}
+                        money={canSee("purchase_price")} onOpen={openDetail} onExport={exportPurchases} onGoSales={() => goTo("stagnant")} />
+                </Section>
+                <Section id="inventory-stagnant" open={isOpen("stagnant")} onToggle={() => toggle("stagnant")} title="الراكد ← قسم المبيعات" icon={<Snowflake size={18} />} tone="text-sky-400 bg-sky-500/10"
                     sub={`${formatCount(stagnantPlan.rows.length)} مادة ما انباعت آخر ${period} يوم${stagnantPlan.value ? ` • ${formatCount(stagnantPlan.value)} د.ع واگفة` : ""}`}
                     actions={<PeriodPicker value={period} onChange={setPeriod} ledgerStart={ledgerStart} now={salesAt} />}>
                     <StagnantPlan rows={stagnantPlan.rows} period={period} newCount={stagnantPlan.newCount} money={canSee("purchase_price")}
                         stockValue={stagnantPlan.stockValue} showBranches={combined} ledgerDays={ledgerStart && salesAt ? Math.max(1, Math.ceil((salesAt - ledgerStart) / DAY)) : null}
-                        onFind={findInList} onExport={exportStagnant} />
+                        onFind={openDetail} onExport={exportStagnant} />
+                </Section>
+                <Section id="inventory-count" open={isOpen("count")} onToggle={() => toggle("count")} title="الجرد" icon={<ClipboardCheck size={18} />} tone="text-emerald-400 bg-emerald-500/10"
+                    sub="جرد دوري حسب أهمية المادة (ABC) • ورقة جرد أعمى ترجع بالاستيراد">
+                    <StockCount rows={countRows} branch={countBranch ? (branches.find(b => b.id === countBranch)?.name || "الفرع") : null} onExport={exportCount} />
                 </Section>
                 <Section id="inventory-list" open={listOpen} onToggle={() => toggle("list")} title="قائمة المواد" icon={<Boxes size={18} />} tone="text-sky-400 bg-sky-500/10"
                     sub={<span className="tabular-nums">{filteredItems.length.toLocaleString("en-US")} من {(kind === "services" ? counts.services : kind === "all" ? counts.materials + counts.services : counts.materials).toLocaleString("en-US")}{status !== "all" ? " • مفلترة حسب الحالة" : ""}{combined ? " • مجموع كل الفروع" : ""}</span>}
@@ -807,7 +954,7 @@ export default function InventoryPage() {
                 <div className="md:hidden">
                     {loading ? <div className="p-12 text-center"><Loader2 className="animate-spin inline ml-2" />جارٍ تحميل المخزن...</div>
                         : filteredItems.length === 0 ? <div className="glass-card rounded-2xl p-10 text-center text-muted-foreground">لا توجد مواد مطابقة.</div>
-                        : <ItemCards canEdit={canEdit} onEdit={id => setEditing(items.find(i => i.id === id) || null)}
+                        : <ItemCards canEdit={canEdit} onEdit={id => setEditing(items.find(i => i.id === id) || null)} onOpen={openDetail}
                             items={filteredItems.slice(0, shown).map(item => {
                                 const st = statsOf(item), cover = coverOf(item);
                                 return {
@@ -833,14 +980,14 @@ export default function InventoryPage() {
                                         const state = stockState(item);
                                         const stockCls = state === "out" ? "text-rose-400" : state === "low" ? "text-amber-400" : state === "service" ? "text-muted-foreground" : "text-emerald-400";
                                         const st = statsOf(item), cover = coverOf(item), stagnant = isStagnant(item);
-                                        return <tr key={item.id} className="border-t border-border/70 hover:bg-muted/30">
+                                        return <tr key={item.id} onClick={() => setDetailId(item.id)} className="border-t border-border/70 hover:bg-muted/30 cursor-pointer" title="تفاصيل المادة وحركاتها">
                                             {activeColumns.map(column => <td key={column.key} className={`p-2 ${column.key === "code" ? "font-mono" : ""} ${column.key === "name" ? "font-bold" : ""} ${column.key === "stock" ? `font-bold ${stockCls}` : ""}`}>
                                                 {column.key === "stock" && state === "service" ? "خدمة" : column.key === "stock" && state === "out" ? (Number(item.quantity || 0) < 0 ? <>نافد <span dir="ltr">({column.value(item, branches)})</span></> : "نافد") : column.value(item, branches)}
                                                 {column.key === "name" && item.members && <div className="text-[11px] font-normal text-sky-300/90">{item.members.map(m => `${branchName(m)} ${formatInventoryStock(m)}`).join(" • ")}</div>}
                                             </td>)}
                                             <td className="p-2 tabular-nums whitespace-nowrap">{st.qty ? `${formatCount(st.qty)} ${unitOf(item)}` : stagnant ? <span className="text-sky-400 text-xs">راكدة</span> : "—"}</td>
                                             <td className={`p-2 tabular-nums whitespace-nowrap ${cover !== null && cover < 7 ? "text-rose-400 font-bold" : cover !== null && cover < 14 ? "text-amber-400" : ""}`}>{cover !== null ? days(cover) : "—"}</td>
-                                            {canEdit && <td className="p-1.5">{!item.members && <button onClick={() => setEditing(item)} title="تعديل المادة" aria-label={`تعديل ${item.name}`} className="p-2 rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-muted"><Pencil size={15} /></button>}</td>}
+                                            {canEdit && <td className="p-1.5">{!item.members && <button onClick={e => { e.stopPropagation(); setEditing(item); }} title="تعديل المادة" aria-label={`تعديل ${item.name}`} className="p-2 rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-muted"><Pencil size={15} /></button>}</td>}
                                         </tr>;
                                     })}
                         </tbody>

@@ -155,7 +155,7 @@ export type CardItem = { id: string; name: string; code: string; category: strin
     /** Sold in the period and how long the stock lasts at that pace, when there were sales. */
     sold?: string | null; cover?: string | null; perBranch?: string | null; editable?: boolean };
 
-export function ItemCards({ items, canEdit, onEdit }: { items: CardItem[]; canEdit: boolean; onEdit: (id: string) => void }) {
+export function ItemCards({ items, canEdit, onEdit, onOpen }: { items: CardItem[]; canEdit: boolean; onEdit: (id: string) => void; onOpen?: (id: string) => void }) {
     return (
         <div className="space-y-2">
             {items.map(it => {
@@ -164,7 +164,7 @@ export function ItemCards({ items, canEdit, onEdit }: { items: CardItem[]; canEd
                 return (
                     <div key={it.id} className="glass-card rounded-2xl border border-border p-3 flex gap-3 overflow-hidden relative">
                         <span className={`absolute right-0 top-0 bottom-0 w-1 ${bar}`} aria-hidden />
-                        <div className="flex-1 min-w-0 pr-1.5">
+                        <div role="button" tabIndex={0} onClick={() => onOpen?.(it.id)} onKeyDown={e => { if (e.key === "Enter") onOpen?.(it.id); }} className="flex-1 min-w-0 pr-1.5 cursor-pointer">
                             <div className="font-bold leading-snug">{it.name}</div>
                             <div className="text-xs text-muted-foreground mt-0.5 truncate">
                                 {[it.code, it.category, it.branch].filter(Boolean).join(" · ")}

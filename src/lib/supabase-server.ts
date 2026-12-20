@@ -152,7 +152,7 @@ async function resolveCaller(): Promise<CallerResult> {
 }
 
 export type EmployeeGuardResult =
-    | { ok: true; supabaseAdmin: SupabaseClient<Database>; userId: string; role: UserRole; branchId: string | null; isAdmin: boolean }
+    | { ok: true; supabaseAdmin: SupabaseClient<Database>; userId: string; role: UserRole; branchId: string | null; isAdmin: boolean; permissions: string[] }
     | { ok: false; error: string };
 
 /**
@@ -165,7 +165,7 @@ export async function requireEmployee(): Promise<EmployeeGuardResult> {
     if (!caller.ok) return caller;
     return {
         ok: true, supabaseAdmin: caller.supabaseAdmin, userId: caller.userId, role: caller.role,
-        branchId: caller.branchId, isAdmin: ADMIN_ROLES.includes(caller.role),
+        branchId: caller.branchId, isAdmin: ADMIN_ROLES.includes(caller.role), permissions: caller.permissions,
     };
 }
 

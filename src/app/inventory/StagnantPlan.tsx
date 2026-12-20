@@ -4,14 +4,14 @@
 // Everything here is worked out on screen from the stock and the sales ledger; nothing is saved.
 // Actions, in this order of preference:
 //   transfer — the same item sells in another branch: move it there (no money spent).
-//   return   — never sold in the ledger, worth a lot, and has a supplier: ask to return or swap it.
-//   offer    — a service consumable (oil, filters…): supervisors offer it on the yard cars at the next service.
-//   discount — worth a lot: a sale price, never under the purchase price.
+//   offer    — to the sales department, as a service package: a consumable (oil, filters…) the supervisors
+//              offer on the yard cars at the next service.
+//   discount — to the sales department, as an offer: a sale price, never under the purchase price.
 //   watch    — little money in it: leave it and look again later.
 import { useMemo, useState } from "react";
-import { ArrowLeftRight, BadgePercent, Download, Eye, Undo2, Wrench } from "lucide-react";
+import { ArrowLeftRight, BadgePercent, Download, Eye, Wrench } from "lucide-react";
 
-export type StagnantAction = "transfer" | "return" | "offer" | "discount" | "watch";
+export type StagnantAction = "transfer" | "offer" | "discount" | "watch";
 export type StagnantRow = {
     id: string; name: string; code: string; branch: string; category: string;
     stock: string; qty: number; unit: string;
@@ -26,12 +26,11 @@ const iqd = (n: number) => `${en(n)} د.ع`;
 
 export const ACTIONS: Record<StagnantAction, { label: string; icon: React.ReactNode; tone: string }> = {
     transfer: { label: "نقل لفرع ثاني", icon: <ArrowLeftRight size={14} />, tone: "text-sky-300 bg-sky-500/15 border-sky-500/30" },
-    return: { label: "إرجاع للمورد", icon: <Undo2 size={14} />, tone: "text-violet-300 bg-violet-500/15 border-violet-500/30" },
-    offer: { label: "عرض بالصيانة", icon: <Wrench size={14} />, tone: "text-emerald-300 bg-emerald-500/15 border-emerald-500/30" },
-    discount: { label: "خصم / عرض سعر", icon: <BadgePercent size={14} />, tone: "text-amber-300 bg-amber-500/15 border-amber-500/30" },
+    offer: { label: "للمبيعات: باقة صيانة", icon: <Wrench size={14} />, tone: "text-emerald-300 bg-emerald-500/15 border-emerald-500/30" },
+    discount: { label: "للمبيعات: عرض سعر", icon: <BadgePercent size={14} />, tone: "text-amber-300 bg-amber-500/15 border-amber-500/30" },
     watch: { label: "مراقبة", icon: <Eye size={14} />, tone: "text-muted-foreground bg-muted/60 border-border" },
 };
-const ORDER: StagnantAction[] = ["transfer", "return", "offer", "discount", "watch"];
+const ORDER: StagnantAction[] = ["transfer", "offer", "discount", "watch"];
 
 const ageLabel = (d: number | null) => d === null ? "—" : d >= 365 ? `${(d / 365).toFixed(1)} سنة` : d >= 60 ? `${Math.round(d / 30)} شهر` : `${Math.round(d)} يوم`;
 
@@ -117,8 +116,11 @@ export function StagnantPlan({ rows, period, newCount, money, stockValue, showBr
 
             <div className="rounded-2xl border border-border bg-background/40 p-3 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h4 className="font-bold text-sm">خطة التصريف</h4>
-                    <button type="button" onClick={() => onExport(list)} className="px-3 py-1.5 rounded-xl border border-emerald-500/30 text-emerald-400 text-sm font-bold flex items-center gap-1.5"><Download size={15} /> تصدير الخطة</button>
+                    <div>
+                        <h4 className="font-bold text-sm">خطة التصريف</h4>
+                        <p className="text-[11px] text-muted-foreground mt-0.5">اللي ما تنباع بفرعها: تنتقل للفرع اللي يبيعها، أو تتحول لقسم المبيعات يسويلها خطة بيع (باقة ويه الصيانة أو عرض سعر).</p>
+                    </div>
+                    <button type="button" onClick={() => onExport(list)} className="px-3 py-1.5 rounded-xl border border-emerald-500/30 text-emerald-400 text-sm font-bold flex items-center gap-1.5"><Download size={15} /> تصدير لقسم المبيعات</button>
                 </div>
                 <div className="flex gap-2 overflow-x-auto pb-1">
                     <button type="button" onClick={() => setAction("")} className={`shrink-0 px-3 py-1.5 rounded-xl border text-xs font-bold ${action === "" ? "bg-rose-600 text-white border-rose-500" : "bg-card border-border text-muted-foreground"}`}>الكل {en(rows.length)}</button>
@@ -135,7 +137,7 @@ export function StagnantPlan({ rows, period, newCount, money, stockValue, showBr
                 {/* Phone: cards; wider: a table. Ordered by the money in each item. */}
                 <div className="md:hidden space-y-2">
                     {list.slice(0, shown).map((r, i) => (
-                        <button key={r.id} type="button" onClick={() => onFind(r.code || r.name)} className="w-full text-right rounded-xl border border-border p-3 bg-card/60">
+                        <button key={r.id} type="button" onClick={() => onFind(r.id)} className="w-full text-right rounded-xl border border-border p-3 bg-card/60">
                             <div className="flex items-start gap-2">
                                 <span className="text-[11px] text-muted-foreground tabular-nums mt-0.5">{i + 1}</span>
                                 <div className="flex-1 min-w-0">
@@ -162,7 +164,7 @@ export function StagnantPlan({ rows, period, newCount, money, stockValue, showBr
                         </thead>
                         <tbody>
                             {list.slice(0, shown).map((r, i) => (
-                                <tr key={r.id} className="border-t border-border/70 hover:bg-muted/30 cursor-pointer" onClick={() => onFind(r.code || r.name)} title="عرضها بالقائمة">
+                                <tr key={r.id} className="border-t border-border/70 hover:bg-muted/30 cursor-pointer" onClick={() => onFind(r.id)} title="عرضها بالقائمة">
                                     <td className="p-2 text-muted-foreground tabular-nums">{i + 1}</td>
                                     <td className="p-2"><div className="font-bold">{r.name}</div><div className="text-[11px] text-muted-foreground">{[r.code, r.category].filter(Boolean).join(" · ")}</div></td>
                                     {showBranches && <td className="p-2 text-muted-foreground whitespace-nowrap">{r.branch}</td>}
