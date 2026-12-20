@@ -296,6 +296,13 @@ export function Profit({ v, why, extra }: { v: number | string | null | undefine
     </span>;
 }
 
+/** The first three of a ranking: gold, silver, bronze (cards on «الأكثر مبيعاً» and «البيع والربح»). */
+export const MEDALS = [
+    { ring: "border-amber-400/60 bg-gradient-to-br from-amber-400/15 to-transparent", badge: "bg-amber-400 text-amber-950" },
+    { ring: "border-slate-300/50 bg-gradient-to-br from-slate-300/10 to-transparent", badge: "bg-slate-300 text-slate-900" },
+    { ring: "border-orange-500/50 bg-gradient-to-br from-orange-500/10 to-transparent", badge: "bg-orange-500 text-orange-950" },
+];
+
 /** A share bar with its number. */
 export function ShareBar({ pct, max = 100, wide }: { pct: number | null | undefined; max?: number; wide?: boolean }) {
     const p = Math.max(0, Math.min(100, (100 * Number(pct || 0)) / (max || 100)));

@@ -16,7 +16,7 @@ import { addDays, baghdadDay, dbMessage, enNum, fmtBaghdad, monthStart, rpc } fr
 import { supabase } from "@/lib/supabase";
 import { foldText } from "@/lib/textMatch";
 import {
-    dec, EmptyState, filterArgs, iqdNum, ManagersOnly, NUM, Profit, type SalesFilters, SalesFilterBar, ShareBar, Skel,
+    dec, EmptyState, filterArgs, iqdNum, ManagersOnly, MEDALS, NUM, Profit, type SalesFilters, SalesFilterBar, ShareBar, Skel,
     SkeletonCards, SkeletonRows, STICKY_HEAD, unpricedWhy, useLookups, useRpcCall, useSalesFilters,
 } from "@/lib/salesLedger";
 import { SmoothLineChart } from "@/components/SmoothLineChart";
@@ -106,11 +106,6 @@ function OrderSwitch({ order }: { order: Order }) {
 const mainValue = (it: Item, order: Order): ReactNode => order === "qty" ? <>{dec(it.qty)}</>
     : order === "profit" ? <Profit v={it.profit_iqd} extra={it.unpriced_profit_lines} /> : <>{iqdNum(it.sales)} <span className="text-xs text-muted-foreground font-normal">د.ع</span></>;
 const meta = (it: Item, names: Names) => [it.main_category_id && names.category.get(it.main_category_id), it.brand_id && names.brand.get(it.brand_id)].filter(Boolean).join(" · ");
-const MEDALS = [
-    { ring: "border-amber-400/60 bg-gradient-to-br from-amber-400/15 to-transparent", badge: "bg-amber-400 text-amber-950" },
-    { ring: "border-slate-300/50 bg-gradient-to-br from-slate-300/10 to-transparent", badge: "bg-slate-300 text-slate-900" },
-    { ring: "border-orange-500/50 bg-gradient-to-br from-orange-500/10 to-transparent", badge: "bg-orange-500 text-orange-950" },
-];
 
 function Podium({ items, order, names, onOpen }: { items: Item[]; order: Order; names: Names; onOpen: (it: Item) => void }) {
     return <div className="grid grid-cols-1 md:grid-cols-3 gap-3">{items.map((it, i) => <button key={itemKey(it)} type="button" onClick={() => onOpen(it)}

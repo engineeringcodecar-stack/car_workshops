@@ -1,8 +1,8 @@
 "use client";
 
 // «الملخص المخزني»: the third tab of /inventory (Owner and Admin; inventory summary, phase 4, migrations 20261249
-// and 20261251). Six sub-tabs (owner, 2026-12-20: the manager's stock features, in our look): «نظرة عامة»,
-// «البيع والربح», «المشتريات», «الراكد والتصريف», «الجرد», «تنبيهات المواد». No dropdowns and no accordions:
+// and 20261251). Seven sub-tabs (owner, 2026-12-20: the manager's stock features, in our look): «نظرة عامة»,
+// «البيع والربح», «المشتريات», «الراكد والتصريف», «الجرد», «تنبيهات المواد», and «الرقابة» (20261257). No dropdowns and no accordions:
 // a choice is a row of pills and opening something is a new screen (رجوع + the path), kept in the address
 // (?tab=summary&sub=…&…, plus sbranch and days), so the browser's back button and a reload come back to it.
 // «نظرة عامة» keeps its screens: the cards (inventory_summary) → a card's categories → a category's brands →
@@ -21,6 +21,7 @@ import { type Ctx, useInsights } from "./summary/ctx";
 import { ItemScreen } from "./summary/ItemScreen";
 import { STATUS_ORDER, type Status } from "./summary/model";
 import { type Col, type Crumb, GridTable, Pills, rpcCache, Spinner, TabIntro, useRpc } from "./summary/shared";
+import { OversightTab } from "./summary/Oversight";
 import { AlertsTab, BuyTab, CountTab, SalesTab, StagnantTab, StatusScreen, StatusStrip } from "./summary/Tabs";
 
 type Branch = { id: string; name: string };
@@ -63,14 +64,15 @@ const CARDS: Record<CardKey, { title: string; metric: Metric; icon: typeof Walle
 };
 const isCard = (k: string | null): k is CardKey => !!k && k in CARDS;
 
-type Sub = "overview" | "sales" | "buy" | "stagnant" | "count" | "alerts";
+type Sub = "overview" | "sales" | "buy" | "stagnant" | "count" | "alerts" | "oversight";
 const SUBS: { k: Sub; label: string }[] = [
     { k: "overview", label: "نظرة عامة" }, { k: "sales", label: "البيع والربح" }, { k: "buy", label: "المشتريات" },
     { k: "stagnant", label: "الراكد والتصريف" }, { k: "count", label: "الجرد" }, { k: "alerts", label: "تنبيهات المواد" },
+    { k: "oversight", label: "الرقابة" },
 ];
 const isSub = (k: string | null): k is Sub => SUBS.some(s => s.k === k);
 /** The address keys of the screens inside the sub-tabs (dropped when another sub-tab opens). */
-const SCREEN_KEYS = ["card", "cat", "brand", "status", "view", "supplier", "group", "act", "kind", "cover", "growth", "item"];
+const SCREEN_KEYS = ["card", "cat", "brand", "status", "view", "supplier", "group", "act", "kind", "cover", "growth", "item", "who"];
 
 /** The filter bar, kept on top while scrolling (the table headers stay under it). */
 function StickyBar({ children }: { children: ReactNode }) {
@@ -93,7 +95,7 @@ export function InventorySummary({ branches }: { branches: Branch[] }) {
     const [insMissing, setInsMissing] = useState(false);
     // The chosen sub-tab in sight on a phone (the row scrolls sideways).
     const navRef = useRef<HTMLElement>(null);
-    useEffect(() => { navRef.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [sub]);
+    useEffect(() => { navRef.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "center" }); }, [sub]);
 
     // Past months of the stagnant chart: taken once per opening when missing (the monthly job takes the rest).
     const fill = useRpc<{ months_taken: number }>("inventory_snapshot_fill", {}, () => setMissing(true));
@@ -140,6 +142,7 @@ export function InventorySummary({ branches }: { branches: Branch[] }) {
     else if (sub === "buy") body = needIns(c => <BuyTab ctx={c} q={q} root={root} />);
     else if (sub === "stagnant") body = needIns(c => <StagnantTab ctx={c} q={q} root={root} />);
     else if (sub === "count") body = needIns(c => <CountTab ctx={c} q={q} branches={branches} />);
+    else if (sub === "oversight") body = needIns(c => <OversightTab ctx={c} q={q} />);
     else body = needIns(c => <AlertsTab ctx={c} q={q} />);
 
     return <div className="space-y-5">

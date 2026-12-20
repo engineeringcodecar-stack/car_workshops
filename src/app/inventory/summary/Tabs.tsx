@@ -6,11 +6,11 @@
 // browser's back button and a reload come back to it.
 import { type ReactNode, useMemo } from "react";
 import {
-    AlertTriangle, ArrowLeftRight, BadgeDollarSign, CalendarClock, ClipboardCheck, Eye, Hourglass, Package, PackageCheck, PackageMinus,
+    AlertTriangle, ArrowLeftRight, BadgeDollarSign, ChevronLeft, CalendarClock, ClipboardCheck, Eye, Hourglass, Package, PackageCheck, PackageMinus,
     PackageX, ShoppingCart, Snowflake, TrendingUp, Truck,
 } from "lucide-react";
 import { enNum } from "@/lib/attendance";
-import { iqdNum, usd } from "@/lib/salesLedger";
+import { iqdNum, MEDALS, ShareBar, usd } from "@/lib/salesLedger";
 import { setUrlQuery } from "@/lib/useUrlQuery";
 import type { Ctx } from "./ctx";
 import {
@@ -116,7 +116,10 @@ export function SalesTab({ ctx, view }: { ctx: Ctx; view: string | null }) {
     const qty: Col<Item> = { key: "qty", label: `الكمية (${ctx.days} يوم)`, num: true, get: i => i.pq,
         show: i => <>{qtyText(i, i.pq)}{i.badUnitLines > 0 && <span className="block text-[10px] text-amber-500">{enNum(i.badUnitLines)} سطر بوحدة غير معروفة</span>}</> };
     const sales: Col<Item> = { key: "sales", label: "المبيعات (د.ع)", num: true, get: i => i.ps, show: i => iqdNum(Math.round(i.ps)), total: rows => iqdNum(Math.round(sumOf(rows, i => i.ps))) };
-    const share: Col<Item> = { key: "share", label: "النسبة", num: true, get: i => i.ps, show: i => totalSales ? `${(Math.round(1000 * i.ps / totalSales) / 10).toFixed(1)}%` : dash };
+    const pctOf = (i: Item) => (totalSales ? (100 * i.ps) / totalSales : null);
+    const maxPct = Math.max(...selling.map(i => pctOf(i) ?? 0), 1);
+    const share: Col<Item> = { key: "share", label: "النسبة من المبيعات", num: true, get: i => i.ps,
+        show: i => <span className="block w-40 xl:w-48 ms-auto xl:ms-0"><ShareBar pct={pctOf(i)} max={maxPct} wide /></span> };
     const profit: Col<Item> = { key: "profit", label: "الربح (د.ع)", num: true, get: i => i.pp,
         show: i => <>{i.pp == null ? dash : <span className={i.pp < 0 ? "text-red-500" : ""}>{iqdNum(Math.round(i.pp))}</span>}
             {i.pu > 0 && <span className="block text-[10px] text-amber-500">{enNum(i.pu)} سطر ربحه غير محسوب</span>}</>,
@@ -153,6 +156,11 @@ export function SalesTab({ ctx, view }: { ctx: Ctx; view: string | null }) {
         <Pills value={v} onChange={set} label="عرض" options={[
             { v: "top", label: "الأكثر مبيعاً" }, ...(money ? [{ v: "profit" as const, label: "الأكثر ربحاً" }] : []), { v: "runout", label: "شكد تكفي", count: runout.length },
         ]} />
+        {v !== "runout" && <TopThree ctx={ctx} items={[...(v === "profit" ? selling.filter(i => i.pp != null) : selling)]
+            .sort((a, b) => v === "profit" ? (b.pp ?? 0) - (a.pp ?? 0) : b.ps - a.ps).slice(0, 3)}
+            main={i => v === "profit" ? `${iqdNum(Math.round(i.pp ?? 0))} د.ع` : `${iqdNum(Math.round(i.ps))} د.ع`}
+            sub={i => v === "profit" ? `ربح من مبيعات ${iqdNum(Math.round(i.ps))} د.ع${i.ps > 0 && i.pp != null ? ` · هامش ${Math.round(100 * i.pp / i.ps)}%` : ""}` : `الكمية ${qtyText(i, i.pq)}`}
+            pct={pctOf} />}
         {v === "top" && <GridTable key="top" rows={selling} rowKey={i => i.id} search={searchOf(ctx)} onOpen={i => openItem(i.id)}
             cols={[name, qty, sales, share, lastCol<Item>(i => i), stockCol<Item>(i => i)]} defaultSort={{ key: "sales", dir: -1 }} empty="ماكو مبيعات بالفترة." />}
         {v === "profit" && <GridTable key="profit" rows={selling.filter(i => i.pp != null)} rowKey={i => i.id} search={searchOf(ctx)} onOpen={i => openItem(i.id)}
@@ -160,6 +168,23 @@ export function SalesTab({ ctx, view }: { ctx: Ctx; view: string | null }) {
         {v === "runout" && <GridTable key="runout" rows={runout} rowKey={r => r.i.id} search={r => searchOf(ctx)(r.i)} onOpen={r => openItem(r.i.id)}
             cols={rCols} defaultSort={{ key: "left", dir: 1 }} empty="ماكو مادة قريبة تخلص: كل اللي ينباع يكفي أكثر من 30 يوم." />}
     </div>;
+}
+
+/** The first three of «الأكثر مبيعاً» / «الأكثر ربحاً» as cards (gold, silver, bronze); the table follows. */
+function TopThree({ ctx, items, main, sub, pct }: { ctx: Ctx; items: Item[]; main: (i: Item) => string; sub: (i: Item) => string; pct: (i: Item) => number | null }) {
+    if (!items.length) return null;
+    return <div className="grid grid-cols-1 md:grid-cols-3 gap-3">{items.map((it, n) => <button key={it.id} type="button" onClick={() => openItem(it.id)}
+        className={`group text-start glass-card rounded-2xl p-4 border-2 ${MEDALS[n].ring} hover:shadow-lg transition flex flex-col gap-2 min-w-0`}>
+        <div className="flex items-center gap-2">
+            <span className={`w-9 h-9 rounded-full grid place-items-center font-bold text-lg shrink-0 ${MEDALS[n].badge}`}>{n + 1}</span>
+            <span className="flex-1 min-w-0"><span className="block font-bold truncate" title={it.name}>{it.name}</span>
+                <span className="block text-[11px] text-muted-foreground truncate">{[ctx.branch ? null : ctx.branchName(it.branch), ctx.catName(it.cat), it.brand ? ctx.brandName(it.brand) : null].filter(Boolean).join(" · ")}</span></span>
+            <ChevronLeft size={16} className="text-muted-foreground group-hover:text-rose-500 shrink-0" aria-hidden />
+        </div>
+        <div className="text-2xl font-bold tabular-nums" dir="ltr">{main(it)}</div>
+        <ShareBar pct={pct(it)} wide />
+        <div className="text-[11px] text-muted-foreground">{sub(it)}</div>
+    </button>)}</div>;
 }
 
 // ── «المشتريات» ─────────────────────────────────────────────────────────────────────────────────────

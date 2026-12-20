@@ -127,10 +127,10 @@ export function Tile({ icon, title, value, sub, tone, onOpen, active }: {
             <span className="flex-1 text-sm font-bold text-muted-foreground leading-tight">{title}</span>
             {onOpen && <ChevronLeft size={16} className="text-muted-foreground group-hover:text-rose-500 transition shrink-0" aria-hidden />}
         </div>
-        <div className="text-xl sm:text-2xl font-bold tabular-nums truncate w-full" dir="auto">{value}</div>
+        <div className="text-lg sm:text-2xl font-bold tabular-nums truncate w-full" dir="auto">{value}</div>
         {sub && <div className="text-[11px] text-muted-foreground w-full">{sub}</div>}
     </>;
-    const cls = `group text-start glass-card rounded-2xl p-4 border flex flex-col gap-2 min-w-0 ${active ? "border-rose-500 ring-1 ring-rose-500/40" : "border-border"}`;
+    const cls = `group text-start glass-card rounded-2xl p-3 sm:p-4 border flex flex-col gap-1.5 sm:gap-2 min-w-0 ${active ? "border-rose-500 ring-1 ring-rose-500/40" : "border-border"}`;
     return onOpen ? <button type="button" onClick={onOpen} aria-pressed={active} className={`${cls} hover:border-rose-500/50 hover:shadow-md transition`}>{body}</button>
         : <div className={cls}>{body}</div>;
 }
