@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
 import { Bell, CheckCircle, PackageOpen, Wrench, Clock, RefreshCw } from "lucide-react";
+import { isServiceKind } from "@/lib/inventory";
 
 type Alert = {
     id: string;
@@ -27,9 +28,11 @@ export default function AlertsPage() {
         const sysAlerts: Alert[] = [];
 
         // 1. Check Inventory
-        const { data: lowStock } = await supabase.from('inventory').select('name, quantity, min_quantity').lt('quantity', 10);
+        // «*» so item_kind is read where migration 20261252 is in: a service (غسل، أجور…) has no stock to run out.
+        const { data: lowStock } = await supabase.from('inventory').select('*').lt('quantity', 10);
         if (lowStock) {
-            lowStock.forEach(item => {
+            (lowStock as { name: string; quantity: number; min_quantity: number | null; item_kind?: string | null }[])
+                .filter(item => !isServiceKind(item)).forEach(item => {
                 const isCrit = item.quantity === 0;
                 sysAlerts.push({
                     id: Math.random().toString(),

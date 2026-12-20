@@ -10,7 +10,7 @@
 // reads negative (20261215_negative_stock.sql). One at zero or below is marked «نافد» and keeps a
 // «طلب توفير» button that opens a parts request for it.
 import { useEffect, useMemo, useState } from "react";
-import { formatInventoryStock, packagingOptions, getBaseUnit, isServiceItem, type InventoryPackaging } from "@/lib/inventory";
+import { formatInventoryStock, packagingOptions, getBaseUnit, isServiceItem, isServiceKind, type InventoryPackaging } from "@/lib/inventory";
 import { decimalsOnly, withCommasDecimal } from "@/lib/format";
 import { supabase } from "@/lib/supabase";
 import { fetchBranchStock } from "./serviceStock";
@@ -22,7 +22,7 @@ export type StockLine = {
     id: string; kind: "stock"; label: string; status: string; qty: string; price: string; notes?: string;
     stock: { inventory_id: string; name: string; code: string | null; packageUnit: string; qty: string; unitPrice: string };
 };
-type Item = InventoryPackaging & { id: string; name: string; item_code: string | null; murabba_id: string | null; category?: string | null };
+type Item = InventoryPackaging & { id: string; name: string; item_code: string | null; murabba_id: string | null; category?: string | null; item_kind?: string | null };
 
 export const isStockLine = (line: unknown): line is StockLine =>
     !!line && typeof line === "object" && (line as { kind?: unknown }).kind === "stock";
@@ -106,7 +106,8 @@ export default function StockMaterials({ branchId, lines, onChange, request, rep
     const usedBy = (item: Item) => lines.filter(l => l.stock.inventory_id === item.id)
         .reduce((t, l) => t + (parseFloat(l.qty) || 0) * perPackage(item, l.stock.packageUnit), 0);
     const EPS = 1e-9;
-    const usable = (item: Item) => baseAvailable(item) > 0;
+    // A service (item_kind) has no balance: always usable, never short.
+    const usable = (item: Item) => isServiceKind(item) || baseAvailable(item) > 0;
     // Every item that matches, the ones in stock first.
     const matches = useMemo(() => {
         const words = searchWords(search); // every word anywhere, any order, one Arabic spelling
@@ -120,7 +121,7 @@ export default function StockMaterials({ branchId, lines, onChange, request, rep
     const options = picked ? packagingOptions(picked) : [];
     const chosen = options.find(o => o.unit === unit);
     const left = picked ? Math.max(0, baseAvailable(picked) - usedBy(picked)) : 0;
-    const tooMuch = !!picked && !!chosen && (parseFloat(qty) || 0) * chosen.stockPerUnit > left + EPS;
+    const tooMuch = !!picked && !isServiceKind(picked) && !!chosen && (parseFloat(qty) || 0) * chosen.stockPerUnit > left + EPS;
 
     const pick = (item: Item) => {
         setPickId(item.id);
@@ -145,13 +146,13 @@ export default function StockMaterials({ branchId, lines, onChange, request, rep
             {lines.map(line => {
                 const item = byId.get(line.stock.inventory_id);
                 const foreign = loaded && !item;
-                const short = !!item && usedBy(item) > baseAvailable(item) + EPS;
+                const short = !!item && !isServiceKind(item) && usedBy(item) > baseAvailable(item) + EPS;
                 return <div key={line.id} className={`flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 ${foreign ? "border-rose-500/40 bg-rose-500/5" : short ? "border-amber-500/40 bg-amber-500/5" : "border-border bg-background/40"}`}>
                     <div className="flex-1 min-w-[160px]">
                         <div className="text-sm font-bold">{line.stock.name} <span className="text-muted-foreground font-normal">— {line.stock.packageUnit}</span></div>
                         <div className={`text-xs ${foreign ? "text-rose-400 font-bold" : short ? "text-amber-400 font-bold" : "text-muted-foreground"}`}>{foreign ? "هذه المادة ليست من مخزن هذا الفرع — احذفها واختر من مخزن الفرع"
                             : short ? `الكمية${lines.filter(l => l.stock.inventory_id === item.id).length > 1 ? " (مجموع سطور هذه المادة)" : ""} أكبر من المتوفر (${formatInventoryStock({ ...item, quantity: baseAvailable(item) })}) — عند إنهاء الأمر يصبح رصيدها بالسالب`
-                            : `${Number(line.stock.unitPrice).toLocaleString("en-US")} د.ع للـ${line.stock.packageUnit}${item ? ` • المتوفر: ${formatInventoryStock(item)}` : ""}`}</div>
+                            : `${Number(line.stock.unitPrice).toLocaleString("en-US")} د.ع للـ${line.stock.packageUnit}${item && !isServiceKind(item) ? ` • المتوفر: ${formatInventoryStock(item)}` : ""}`}</div>
                     </div>
                     <input type="text" inputMode="decimal" aria-label="الكمية" value={withCommasDecimal(line.qty)} onChange={e => setLineQty(line, decimalsOnly(e.target.value))} className="input-field text-xs py-1.5 w-20 text-center" />
                     <span className="text-sm font-bold w-28 text-left" dir="ltr">{Number(line.price || 0).toLocaleString("en-US")} د.ع</span>
@@ -180,7 +181,8 @@ export default function StockMaterials({ branchId, lines, onChange, request, rep
                                     className="shrink-0 flex items-center gap-1 rounded-lg border border-amber-500/40 px-2 py-1 text-xs font-bold text-amber-400 hover:bg-amber-500/10">
                                     <PackageSearch size={12} /> طلب توفير
                                 </button>
-                            </> : <span className="shrink-0 text-xs text-emerald-400" dir="ltr">{formatInventoryStock(i)}</span>}
+                            </> : isServiceKind(i) ? <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-bold text-muted-foreground" dir="rtl">خدمة</span>
+                            : <span className="shrink-0 text-xs text-emerald-400" dir="ltr">{formatInventoryStock(i)}</span>}
                         </div>;
                     })}
             </div>
