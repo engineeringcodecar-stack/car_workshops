@@ -4,7 +4,7 @@ import { useBranchFilter } from "@/lib/useBranchFilter";
 import { type ChangeEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 import { issueLabel, parseInventorySheet, type ImportIssue, type ImportMode, type ParsedRow } from "@/lib/inventoryImport";
-import { ChevronDown, Download, FileUp, Loader2, Package, Pencil, Plus, RefreshCw, Search, ShieldAlert, ShoppingCart, Upload } from "lucide-react";
+import { Boxes, ChevronDown, Download, FileUp, Loader2, Package, Pencil, Plus, RefreshCw, Search, ShieldAlert, ShoppingCart, TrendingUp, Upload } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
@@ -21,7 +21,7 @@ import { useCan } from "@/lib/useCan";
 import { matchesWords, searchWords } from "@/lib/textMatch";
 import { fetchAllPaged } from "@/lib/paged";
 import { CategoryChips, ItemCards, orderQuantity, ShortageList, StatusTiles, type Category, type ShortageRow, type StockStatus } from "./StockOverview";
-import { BranchPicker, formatCount, InsightPanels, PeriodPicker, type InsightRow } from "./StockInsights";
+import { BranchPicker, formatCount, InsightPanels, PeriodPicker, Section, type InsightRow } from "./StockInsights";
 
 type Branch = { id: string; name: string };
 type InventoryRow = {
@@ -233,7 +233,7 @@ export default function InventoryPage() {
     const [salesAt, setSalesAt] = useState(0); // when the sales were read: «now» for the period
     const [ledgerStart, setLedgerStart] = useState<number | null>(null);
     const [period, setPeriod] = useState(30);
-    const [listOpen, setListOpen] = useState(false);
+    const [listOpen, setListOpen] = useState(true);
     const [kind, setKind] = useState<"materials" | "services" | "all">("materials");
     const [shown, setShown] = useState(PAGE_ROWS);
     const [activeTab, setActiveTab] = useState<"list" | "import">("list");
@@ -499,6 +499,10 @@ export default function InventoryPage() {
         return { sold, profit, cover, stagnant, stagnantCount: stagnantRows.length, stagnantValue, usdSold };
     }, [viewItems, statsOf, periodStats, coverOf, isStagnant, canSee, categoryName]);
 
+    const findStatus = (st: StockStatus) => {
+        setStatus(st); setListOpen(true);
+        setTimeout(() => document.getElementById("inventory-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+    };
     const findInList = (text: string) => {
         setStatus("all"); setCategory(""); setSearch(text); setListOpen(true);
         setTimeout(() => document.getElementById("inventory-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
@@ -689,33 +693,38 @@ export default function InventoryPage() {
                         <button onClick={exportInventory} className="px-3 py-2 rounded-xl border border-emerald-500/30 text-emerald-400 font-bold text-sm"><Download size={16} className="inline ml-1.5" />تصدير</button>
                     </div>
                 </div>
-                <PeriodPicker value={period} onChange={setPeriod} ledgerStart={ledgerStart} now={salesAt} />
-                <StatusTiles counts={counts} period={period} active={status} onPick={s => { setStatus(s); if (s !== "all" && kind === "services") setKind("materials"); }}
-                    extra={canSee("purchase_price")
-                        ? <StatTile title="قيمة الرصيد بسعر الشراء" value={formatPurchaseSums(branchItems.filter(i => !isServiceItem(i)).map(i => ({ amount: Number(i.quantity || 0) * Number(i.purchase_price || 0), currency: i.purchase_currency })))} hint={`${counts.materials.toLocaleString("en-US")} مادة • ${counts.services.toLocaleString("en-US")} خدمة`} />
-                        : <StatTile icon={<Package size={18} />} tone="text-rose-400 bg-rose-500/10" title="المواد" value={counts.materials.toLocaleString("en-US")} hint={`منها ${counts.withStock.toLocaleString("en-US")} لها رصيد`} />} />
-                <InsightPanels period={period} onFind={findInList} sold={insights.sold} profit={insights.profit} cover={insights.cover} stagnant={insights.stagnant}
-                    profitFoot={insights.usdSold ? "المواد المشتراة بالدولار ما داخلة بحساب الربح (ماكو سعر صرف مخزون)." : "الربح = المبيع − الكمية × سعر الشراء الحالي."}
-                    stagnantFoot={<>{formatCount(insights.stagnantCount)} مادة راكدة{insights.stagnantValue ? <> • قيمتها {insights.stagnantValue}</> : null}{insights.stagnantCount > 6 && <> — <button type="button" className="underline text-sky-300" onClick={() => { setStatus("stagnant"); setListOpen(true); }}>عرض الكل</button></>}</>} />
-                <div className="flex flex-wrap gap-2">
-                    {([["materials", `المواد (${counts.materials})`], ["services", `الخدمات والأجور (${counts.services})`], ["all", "الكل"]] as const).map(([k, label]) =>
-                        <button key={k} onClick={() => setKind(k)} className={`px-4 py-2 rounded-xl border text-sm font-bold ${kind === k ? "bg-rose-600 text-white border-rose-500" : "bg-card border-border text-muted-foreground"}`}>{label}</button>)}
-                    <button onClick={() => setShowShortages(v => !v)}
-                        className={`px-4 py-2 rounded-xl border text-sm font-bold flex items-center gap-1.5 md:mr-auto ${showShortages ? "bg-amber-500 text-black border-amber-400" : "border-amber-500/40 bg-amber-500/10 text-amber-300"}`}>
-                        <ShoppingCart size={16} /> قائمة النواقص للشراء{shortages.length ? ` (${shortages.length.toLocaleString("en-US")})` : ""}
-                    </button>
-                </div>
-                {showShortages && <ShortageList rows={shortages} onExport={exportShortages} onClose={() => setShowShortages(false)} />}
+                <Section title="حالة المخزن" icon={<Package size={18} />} tone="text-rose-400 bg-rose-500/10"
+                    sub={combined ? "مجموع كل الفروع" : (branches.find(b => b.id === (allBranches ? selectedBranch : employeeBranchId))?.name || "")}
+                    actions={<button onClick={() => setShowShortages(v => !v)}
+                        className={`px-3 py-2 rounded-xl border text-sm font-bold flex items-center gap-1.5 ${showShortages ? "bg-amber-500 text-black border-amber-400" : "border-amber-500/40 bg-amber-500/10 text-amber-300"}`}>
+                        <ShoppingCart size={16} /> النواقص للشراء{shortages.length ? ` (${shortages.length.toLocaleString("en-US")})` : ""}
+                    </button>}>
+                    <StatusTiles counts={counts} period={period} active={status} onPick={s => { setStatus(s); if (s !== "all" && kind === "services") setKind("materials"); }}
+                        extra={canSee("purchase_price")
+                            ? <StatTile title="قيمة الرصيد بسعر الشراء" value={formatPurchaseSums(branchItems.filter(i => !isServiceItem(i)).map(i => ({ amount: Number(i.quantity || 0) * Number(i.purchase_price || 0), currency: i.purchase_currency })))} hint={`${counts.withStock.toLocaleString("en-US")} مادة لها رصيد`} />
+                            : undefined} />
+                    {showShortages && <ShortageList rows={shortages} onExport={exportShortages} onClose={() => setShowShortages(false)} />}
+                </Section>
+                <Section title="البيع والربح" icon={<TrendingUp size={18} />} tone="text-emerald-400 bg-emerald-500/10"
+                    actions={<PeriodPicker value={period} onChange={setPeriod} ledgerStart={ledgerStart} now={salesAt} />}>
+                    <InsightPanels period={period} onFind={findInList} sold={insights.sold} profit={insights.profit} cover={insights.cover} stagnant={insights.stagnant}
+                        profitFoot={insights.usdSold ? "المواد المشتراة بالدولار ما داخلة بحساب الربح (ماكو سعر صرف مخزون)." : "الربح = المبيع − الكمية × سعر الشراء الحالي."}
+                        stagnantFoot={<>{formatCount(insights.stagnantCount)} مادة راكدة{insights.stagnantValue ? <> • قيمتها {insights.stagnantValue}</> : null}{insights.stagnantCount > 6 && <> — <button type="button" className="underline text-sky-300" onClick={() => findStatus("stagnant")}>عرض الكل</button></>}</>} />
+                </Section>
+                <Section id="inventory-list" title="قائمة المواد" icon={<Boxes size={18} />} tone="text-sky-400 bg-sky-500/10"
+                    sub={<span className="tabular-nums">{filteredItems.length.toLocaleString("en-US")} من {(kind === "services" ? counts.services : kind === "all" ? counts.materials + counts.services : counts.materials).toLocaleString("en-US")}{status !== "all" ? " • مفلترة حسب الحالة" : ""}{combined ? " • مجموع كل الفروع" : ""}</span>}
+                    actions={<>
+                        <div className="flex rounded-xl border border-border overflow-hidden text-sm font-bold" role="group" aria-label="النوع">
+                            {([["materials", "المواد"], ["services", "الخدمات والأجور"], ["all", "الكل"]] as const).map(([k, label]) =>
+                                <button key={k} onClick={() => setKind(k)} aria-pressed={kind === k} className={`px-3 py-1.5 ${kind === k ? "bg-rose-600 text-white" : "bg-card text-muted-foreground hover:bg-muted"}`}>{label}</button>)}
+                        </div>
+                        {(status !== "all" || category || search) && <button onClick={() => { setStatus("all"); setCategory(""); setSearch(""); }} className="px-3 py-1.5 rounded-xl border border-border text-sm text-muted-foreground hover:text-foreground">مسح الفلاتر</button>}
+                        <button type="button" onClick={() => setListOpen(v => !v)} aria-expanded={listOpen}
+                            className="px-3 py-1.5 rounded-xl border border-border text-sm font-bold flex items-center gap-1.5 hover:bg-muted">
+                            {listOpen ? "تصغير" : "عرض"} <ChevronDown size={16} className={`transition-transform ${listOpen ? "rotate-180" : ""}`} />
+                        </button>
+                    </>}>
                 <CategoryChips categories={categories} counts={categoryCounts} active={category} onPick={setCategory} />
-                {/* The list itself, folded by default: the figures above come first. */}
-                <button id="inventory-list" type="button" onClick={() => setListOpen(v => !v)} aria-expanded={listOpen}
-                    className="w-full glass-card rounded-2xl border border-border px-4 py-3 flex items-center gap-3 text-right hover:bg-muted/30 scroll-mt-4">
-                    <Package size={18} className="text-rose-400" />
-                    <span className="font-bold">قائمة المواد</span>
-                    <span className="text-sm text-muted-foreground tabular-nums">{filteredItems.length.toLocaleString("en-US")} مادة{combined ? " • مجموع كل الفروع" : ""}</span>
-                    <span className="mr-auto text-xs text-muted-foreground hidden sm:inline">{listOpen ? "تصغير" : "اضغط للعرض، أو ابحث / اختار حالة أو قسم"}</span>
-                    <ChevronDown size={18} className={`transition-transform ${listOpen ? "rotate-180" : ""}`} />
-                </button>
                 {listOpen && <>
                 {/* Phone: one card per item; from md up, the table with the chosen columns. */}
                 <div className="md:hidden">
@@ -767,6 +776,7 @@ export default function InventoryPage() {
                     </div>
                 )}
                 </>}
+                </Section>
             </> : <div className="max-w-5xl space-y-5">
                 <div className="glass-card rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
                     <div><h2 className="font-bold text-lg">ملف المخزن</h2><p className="text-sm text-muted-foreground mt-1">ارفع ملف النموذج، اختر ورقة البيانات، ثم راجع المعاينة قبل التطبيق.</p></div>

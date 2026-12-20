@@ -7,7 +7,7 @@
 //   to order; exported to Excel for the supplier.
 // - ItemCards: the list as cards on a phone, in place of the wide table.
 import type { ReactNode } from "react";
-import { AlertTriangle, CheckCircle2, Download, PackageX, Pencil, ShoppingCart, Snowflake, X } from "lucide-react";
+import { AlertTriangle, Boxes, CheckCircle2, Download, PackageX, Pencil, ShoppingCart, Snowflake, X } from "lucide-react";
 
 export type StockStatus = "all" | "ok" | "low" | "out" | "stagnant";
 export type StockState = "service" | "out" | "low" | "ok";
@@ -20,36 +20,38 @@ const en = (n: number) => Math.round(n).toLocaleString("en-US");
 // ── Status tiles ────────────────────────────────────────────────────────────────────────────────
 
 export function StatusTiles({ counts, active, onPick, extra, period = 30 }: {
-    counts: { ok: number; low: number; out: number; stagnant: number };
+    counts: { materials: number; ok: number; low: number; out: number; stagnant: number };
     active: StockStatus;
     onPick: (s: StockStatus) => void;
     extra?: ReactNode;
     period?: number;
 }) {
-    const tiles: { key: Exclude<StockStatus, "all">; title: string; value: number; hint: string; icon: ReactNode; tone: string; ring: string }[] = [
+    const tiles: { key: StockStatus; title: string; value: number; hint: string; icon: ReactNode; tone: string; ring: string }[] = [
+        { key: "all", title: "كل المواد", value: counts.materials, hint: "كل المواد بدون فلتر", icon: <Boxes size={18} />, tone: "text-rose-400 bg-rose-500/10", ring: "border-rose-500/60" },
         { key: "ok", title: "متوفرة", value: counts.ok, hint: "رصيدها فوق الحد الأدنى", icon: <CheckCircle2 size={18} />, tone: "text-emerald-400 bg-emerald-500/10", ring: "border-emerald-500/60" },
         { key: "low", title: "منخفضة", value: counts.low, hint: "وصلت الحد الأدنى أو أقل", icon: <AlertTriangle size={18} />, tone: "text-amber-400 bg-amber-500/10", ring: "border-amber-500/60" },
         { key: "out", title: "نافدة", value: counts.out, hint: "رصيدها صفر", icon: <PackageX size={18} />, tone: "text-rose-400 bg-rose-500/10", ring: "border-rose-500/60" },
         { key: "stagnant", title: "راكدة", value: counts.stagnant, hint: `عندها رصيد وما انباعت ${period} يوم`, icon: <Snowflake size={18} />, tone: "text-sky-400 bg-sky-500/10", ring: "border-sky-500/60" },
     ];
     return (
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className={`grid grid-cols-2 sm:grid-cols-3 ${extra ? "lg:grid-cols-4 xl:grid-cols-7" : "xl:grid-cols-5"} gap-2.5`}>
             {tiles.map(t => {
                 const on = active === t.key;
                 return (
                     <button key={t.key} type="button" onClick={() => onPick(on ? "all" : t.key)}
-                        className={`glass-card rounded-2xl border p-3 text-right transition-colors min-w-0 ${on ? `${t.ring} bg-muted/40` : "border-border hover:border-muted-foreground/40"}`}
+                        className={`glass-card rounded-2xl border p-3 text-right transition-colors min-w-0 ${t.key === "all" ? "col-span-2 sm:col-span-1" : ""} ${on ? `${t.ring} bg-muted/50 ring-1 ring-inset ${t.ring.replace("border-", "ring-")}` : "border-border hover:border-muted-foreground/40"}`}
                         aria-pressed={on} title={on ? "إلغاء الفلتر" : `عرض ${t.title} فقط`}>
                         <div className="flex items-center gap-2.5">
                             <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${t.tone}`}>{t.icon}</span>
                             <span className="text-sm font-bold text-muted-foreground">{t.title}</span>
                         </div>
                         <div className="mt-2 text-2xl font-black tabular-nums">{en(t.value)}</div>
-                        <p className="mt-1 text-xs text-muted-foreground">{on ? "اضغط مرة ثانية لإلغاء الفلتر" : t.hint}</p>
+                        <p className="mt-0.5 text-[11px] text-muted-foreground truncate">{on && t.key !== "all" ? "اضغط مرة ثانية للإلغاء" : t.hint}</p>
                     </button>
                 );
             })}
-            {extra}
+            {/* The money tile takes two places, so its figure stays on one or two lines. */}
+            {extra && <div className="col-span-2 sm:col-span-1 lg:col-span-2 xl:col-span-2 flex [&>*]:flex-1 [&>*]:min-w-0">{extra}</div>}
         </div>
     );
 }

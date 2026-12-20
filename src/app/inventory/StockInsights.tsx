@@ -9,6 +9,27 @@ import { Building2, CalendarDays, Hourglass, Snowflake, TrendingUp, Trophy } fro
 
 const en = (n: number) => Math.round(n).toLocaleString("en-US");
 
+// ── Section frame ───────────────────────────────────────────────────────────────────────────────
+
+/** One block of the page: a coloured icon, a title, its own tools on the left, then the content. */
+export function Section({ id, title, sub, icon, tone, actions, children }: {
+    id?: string; title: string; sub?: ReactNode; icon: ReactNode; tone: string; actions?: ReactNode; children?: ReactNode;
+}) {
+    return (
+        <section id={id} className="rounded-3xl border border-border bg-card/40 p-3 md:p-4 space-y-3 scroll-mt-4">
+            <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${tone}`}>{icon}</span>
+                <div className="min-w-0">
+                    <h2 className="font-bold leading-tight">{title}</h2>
+                    {sub && <div className="text-xs text-muted-foreground mt-0.5">{sub}</div>}
+                </div>
+                {actions && <div className="mr-auto flex flex-wrap items-center gap-2">{actions}</div>}
+            </header>
+            {children}
+        </section>
+    );
+}
+
 // ── Branch picker ───────────────────────────────────────────────────────────────────────────────
 
 export function BranchPicker({ branches, value, onChange, fixedName }: {
@@ -73,7 +94,7 @@ function Panel({ title, icon, tone, rows, empty, foot, onFind }: {
     title: string; icon: ReactNode; tone: string; rows: InsightRow[]; empty: string; foot?: ReactNode; onFind: (text: string) => void;
 }) {
     return (
-        <div className="glass-card rounded-2xl border border-border p-3 flex flex-col min-w-0">
+        <div className="glass-card rounded-2xl border border-border p-3 flex flex-col min-w-0 w-[85%] shrink-0 snap-start sm:w-auto">
             <h3 className="font-bold text-sm flex items-center gap-2 mb-2">
                 <span className={`w-7 h-7 rounded-lg flex items-center justify-center ${tone}`}>{icon}</span>{title}
             </h3>
@@ -111,7 +132,8 @@ export function InsightPanels({ sold, profit, cover, stagnant, stagnantFoot, pro
     onFind: (text: string) => void;
 }) {
     return (
-        <div className={`grid grid-cols-1 sm:grid-cols-2 ${profit ? "xl:grid-cols-4" : "xl:grid-cols-3"} gap-3`}>
+        // Phone: the panels side by side, swiped; wider screens: a grid.
+        <div className={`flex gap-3 overflow-x-auto snap-x snap-mandatory pb-1 sm:grid sm:overflow-visible sm:grid-cols-2 ${profit ? "xl:grid-cols-4" : "xl:grid-cols-3"}`}>
             <Panel title={`الأكثر مبيعاً (${period} يوم)`} icon={<TrendingUp size={15} />} tone="text-emerald-400 bg-emerald-500/10"
                 rows={sold} empty="ماكو مبيعات بهاي الفترة." onFind={onFind} />
             {profit && <Panel title={`الأكثر ربحاً (${period} يوم)`} icon={<Trophy size={15} />} tone="text-amber-400 bg-amber-500/10"
