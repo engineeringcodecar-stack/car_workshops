@@ -2,7 +2,7 @@
 
 import { carsCount } from "@/lib/format";
 import DashboardGoalCards from "@/components/goals/DashboardGoalCards";
-import NeedsAttentionCard from "@/components/NeedsAttentionCard";
+import AdvisorCard from "@/components/advisor/AdvisorCard";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { useAuth } from "@/lib/AuthProvider";
 import {
@@ -337,10 +337,10 @@ export default function Home() {
                     </div>
                 </div>
 
-                {/* Action-oriented hero: role-aware list of what this account must act on now
-                    (handovers, materials to pick up, invoices to close, delayed orders). Each
-                    item links straight to the screen where that action happens. */}
-                <NeedsAttentionCard />
+                {/* «المستشار الذكي» in place of «يحتاج انتباهك»: ask about a car (oil, quantity,
+                    filters from the workshop's own records), and suggestions for the cars in the yard
+                    by the day's goals and the stagnant stock. The announcements stay on top of it. */}
+                <AdvisorCard />
 
                 {/* Below the attention hero: ساحة الورشة summary + مهامي in a two-column row,
                     then الأهداف الشهرية at full width (own progress for staff, overview for owners). */}

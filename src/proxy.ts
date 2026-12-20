@@ -12,7 +12,7 @@ const PUBLIC_PREFIXES = ["/login", "/b/", "/share/", "/api/"];
 // address on the public site does not reveal the login page. A page missing from this
 // list only loses the redirect: it still shows nothing without a session.
 const APP_SECTIONS = new Set([
-    "accounting", "alerts", "announcements", "attendance", "analytics", "assistant", "audit", "contracts", "credit", "customers",
+    "accounting", "advisor", "alerts", "announcements", "attendance", "analytics", "assistant", "audit", "contracts", "credit", "customers",
     "dashboard", "documents", "employees", "my", "inventory", "sales-reports", "sales-plan", "financial-reports", "goals", "hr", "inspection",
     "oversight", "parts-requests", "payroll", "print", "reception", "reports",
     "settings", "sticker", "suggestions", "technician-report", "warranty",

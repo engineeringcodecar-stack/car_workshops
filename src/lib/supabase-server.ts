@@ -151,6 +151,24 @@ async function resolveCaller(): Promise<CallerResult> {
     };
 }
 
+export type EmployeeGuardResult =
+    | { ok: true; supabaseAdmin: SupabaseClient<Database>; userId: string; role: UserRole; branchId: string | null; isAdmin: boolean }
+    | { ok: false; error: string };
+
+/**
+ * Any signed-in employee, with the branch they are limited to. For read-only features every
+ * account may use, such as «المستشار الذكي»; callers must scope what they read to `branchId`
+ * unless `isAdmin`.
+ */
+export async function requireEmployee(): Promise<EmployeeGuardResult> {
+    const caller = await resolveCaller();
+    if (!caller.ok) return caller;
+    return {
+        ok: true, supabaseAdmin: caller.supabaseAdmin, userId: caller.userId, role: caller.role,
+        branchId: caller.branchId, isAdmin: ADMIN_ROLES.includes(caller.role),
+    };
+}
+
 /**
  * Strict gate: Owner/Admin only. For actions that go beyond account management
  * (e.g. the AI assistant, which runs arbitrary read-only SQL).
