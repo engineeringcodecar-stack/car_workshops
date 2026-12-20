@@ -4,7 +4,7 @@ import { useBranchFilter } from "@/lib/useBranchFilter";
 import { type ChangeEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 import { issueLabel, parseInventorySheet, type ImportIssue, type ImportMode, type ParsedRow } from "@/lib/inventoryImport";
-import { Download, FileUp, Loader2, Package, Pencil, Plus, RefreshCw, Search, ShieldAlert, ShoppingCart, Upload } from "lucide-react";
+import { ChevronDown, Download, FileUp, Loader2, Package, Pencil, Plus, RefreshCw, Search, ShieldAlert, ShoppingCart, Upload } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
@@ -20,7 +20,8 @@ import { priceColumnsFor } from "@/lib/permissions";
 import { useCan } from "@/lib/useCan";
 import { matchesWords, searchWords } from "@/lib/textMatch";
 import { fetchAllPaged } from "@/lib/paged";
-import { CategoryChips, ItemCards, orderQuantity, ShortageList, StatusTiles, type Category, type SaleStats, type ShortageRow, type StockStatus } from "./StockOverview";
+import { CategoryChips, ItemCards, orderQuantity, ShortageList, StatusTiles, type Category, type ShortageRow, type StockStatus } from "./StockOverview";
+import { BranchPicker, formatCount, InsightPanels, PeriodPicker, type InsightRow } from "./StockInsights";
 
 type Branch = { id: string; name: string };
 type InventoryRow = {
@@ -167,9 +168,32 @@ const stockState = (item: InventoryRow): "service" | "out" | "low" | "ok" => {
 };
 const PAGE_ROWS = 100;
 const DAY = 86_400_000;
-/** In stock but no sale in the last 30 days (the sales ledger, inventory_sale_lines). */
-const isStagnant = (item: InventoryRow, sales: Map<string, SaleStats>) =>
-    stockState(item) !== "service" && Number(item.quantity || 0) > 0 && !(sales.get(item.id)?.sold30);
+/** Sales of an item in the chosen period, from inventory_sale_lines, in stock units (as item.quantity). */
+type Stats = { qty: number; rev: number; last: string | null };
+type SaleLine = { t: number; at: string; q: number; rev: number };
+const NO_SALES: Stats = { qty: 0, rev: 0, last: null };
+/** «كل الفروع»: one row per item (same «ت» in every branch), its stock added up; members = the branch rows. */
+type ViewRow = InventoryRow & { members?: InventoryRow[] };
+const itemKey = (i: InventoryRow) => String(i.murabba_id || i.item_code || i.name || "").trim();
+function combineBranches(rows: InventoryRow[]): ViewRow[] {
+    const groups = new Map<string, InventoryRow[]>();
+    for (const r of rows) { const k = itemKey(r); const g = groups.get(k); if (g) g.push(r); else groups.set(k, [r]); }
+    const out: ViewRow[] = [];
+    for (const [k, g] of groups) {
+        if (g.length === 1) { out.push(g[0]); continue; }
+        const first = g[0];
+        out.push({
+            ...first, id: `all:${k}`, branch_id: "", branches: { name: `${g.length} فروع` },
+            quantity: g.reduce((s, r) => s + Number(r.quantity || 0), 0),
+            min_quantity: g.reduce((s, r) => s + Number(r.min_quantity ?? 5), 0),
+            members: g,
+        });
+    }
+    return out;
+}
+const unitOf = (i: InventoryRow) => i.base_unit || i.unit1 || "قطعة";
+const codeOf = (i: InventoryRow) => String(i.murabba_id || i.item_code || "");
+const days = (d: number) => d >= 365 ? "+سنة" : `${formatCount(Math.max(1, d))} يوم`;
 
 const priceColumnKeys = INVENTORY_COLUMNS.filter(column => column.price).map(column => column.key);
 const defaultVisibleColumnKeys = (prices: Set<string>) => INVENTORY_COLUMNS
@@ -205,7 +229,11 @@ export default function InventoryPage() {
     const [category, setCategory] = useState(""); // "" = every main category
     const [showShortages, setShowShortages] = useState(false);
     const [categories, setCategories] = useState<Category[]>([]);
-    const [sales, setSales] = useState<Map<string, SaleStats>>(new Map());
+    const [saleLines, setSaleLines] = useState<Map<string, SaleLine[]>>(new Map());
+    const [salesAt, setSalesAt] = useState(0); // when the sales were read: «now» for the period
+    const [ledgerStart, setLedgerStart] = useState<number | null>(null);
+    const [period, setPeriod] = useState(30);
+    const [listOpen, setListOpen] = useState(false);
     const [kind, setKind] = useState<"materials" | "services" | "all">("materials");
     const [shown, setShown] = useState(PAGE_ROWS);
     const [activeTab, setActiveTab] = useState<"list" | "import">("list");
@@ -260,7 +288,9 @@ export default function InventoryPage() {
                 let query = supabase.from("inventory")
                     .select(fields)
                     .order("name").range(from, from + pageSize - 1);
-                const branchFilter = allBranches ? selectedBranch : employeeBranchId;
+                // Every branch at once for an account that sees them all (switching branch is then instant,
+                // and the shortage list can say which other branch has an item); else its own branch.
+                const branchFilter = allBranches ? "" : employeeBranchId;
                 if (!allBranches && !branchFilter) break; // an account with no branch sees no stock
                 if (branchFilter) query = query.eq("branch_id", branchFilter);
                 const { data, error } = await query;
@@ -279,42 +309,41 @@ export default function InventoryPage() {
         } finally {
             setLoading(false);
         }
-    }, [selectedBranch, priceFields, allBranches, employeeBranchId]);
+    }, [priceFields, allBranches, employeeBranchId]);
 
     useEffect(() => {
         if (!isAuthorized) return;
         fetchBranches().catch(error => showError("تعذر تحميل الفروع", errorMessage(error)));
     }, [isAuthorized, fetchBranches]);
 
-    // The last 60 days of sales per item, for «راكدة» and the shortage list. A failure only hides those.
+    // The last 90 days of sales per item (every visible branch), for the period figures. A failure only hides those.
     const fetchSales = useCallback(async () => {
-        const branchFilter = allBranches ? selectedBranch : employeeBranchId;
+        const branchFilter = allBranches ? "" : employeeBranchId;
         if (!allBranches && !branchFilter) return;
-        const since = new Date(Date.now() - 60 * DAY).toISOString();
-        const cut30 = Date.now() - 30 * DAY;
+        const now = Date.now();
+        const since = new Date(now - 90 * DAY).toISOString();
         try {
-            type Line = { inventory_id: string | null; created_at: string; stock_quantity: number | null; quantity: number | null };
+            type Line = { inventory_id: string | null; created_at: string; stock_quantity: number | null; quantity: number | null; total_price: number | null };
             const lines = await fetchAllPaged<Line>((from, to) => {
-                let q = supabase.from("inventory_sale_lines").select("inventory_id,created_at,stock_quantity,quantity")
+                let q = supabase.from("inventory_sale_lines").select("inventory_id,created_at,stock_quantity,quantity,total_price")
                     .gte("created_at", since).order("created_at").order("id").range(from, to);
                 if (branchFilter) q = q.eq("branch_id", branchFilter);
                 return q as unknown as PromiseLike<{ data: Line[] | null; error: unknown }>;
             });
-            const map = new Map<string, SaleStats>();
+            const map = new Map<string, SaleLine[]>();
             for (const l of lines) {
                 if (!l.inventory_id) continue;
-                const qty = Math.abs(Number(l.stock_quantity ?? l.quantity ?? 0));
-                const cur = map.get(l.inventory_id) || { last: l.created_at, sold30: 0, sold60: 0 };
-                cur.sold60 += qty;
-                if (new Date(l.created_at).getTime() >= cut30) cur.sold30 += qty;
-                if (l.created_at > cur.last) cur.last = l.created_at;
-                map.set(l.inventory_id, cur);
+                const line = { t: new Date(l.created_at).getTime(), at: l.created_at, q: Math.abs(Number(l.stock_quantity ?? l.quantity ?? 0)), rev: Number(l.total_price || 0) };
+                const list = map.get(l.inventory_id);
+                if (list) list.push(line); else map.set(l.inventory_id, [line]);
             }
-            setSales(map);
+            setSaleLines(map);
+            setLedgerStart(lines.length ? new Date(lines[0].created_at).getTime() : null);
+            setSalesAt(now);
         } catch {
-            setSales(new Map());
+            setSaleLines(new Map());
         }
-    }, [allBranches, selectedBranch, employeeBranchId]);
+    }, [allBranches, employeeBranchId]);
 
     useEffect(() => {
         if (isAuthorized) fetchInventory();
@@ -329,33 +358,64 @@ export default function InventoryPage() {
             .then(({ data }: { data: Category[] | null }) => setCategories(data || []));
     }, [isAuthorized]);
 
+    // The branch picked on screen; «كل الفروع» shows each item once with its stock added up.
+    const combined = allBranches && !selectedBranch;
+    const branchItems = useMemo(() => allBranches && selectedBranch ? items.filter(i => i.branch_id === selectedBranch) : items, [items, allBranches, selectedBranch]);
+    const viewItems = useMemo<ViewRow[]>(() => combined ? combineBranches(branchItems) : branchItems, [combined, branchItems]);
+
+    // Sales in the period. The days counted stop at the first day of the ledger (it is new).
+    const periodStats = useMemo(() => {
+        const since = salesAt - period * DAY;
+        const m = new Map<string, Stats>();
+        for (const [id, lines] of saleLines) {
+            let qty = 0, rev = 0, last: string | null = null;
+            for (const l of lines) if (l.t >= since) { qty += l.q; rev += l.rev; if (!last || l.at > last) last = l.at; }
+            if (qty || rev) m.set(id, { qty, rev, last });
+        }
+        return m;
+    }, [saleLines, salesAt, period]);
+    const effDays = ledgerStart && salesAt ? Math.max(1, Math.min(period, (salesAt - ledgerStart) / DAY)) : period;
+    const statsOf = useCallback((row: ViewRow): Stats => {
+        if (!row.members) return periodStats.get(row.id) || NO_SALES;
+        let qty = 0, rev = 0, last: string | null = null;
+        for (const m of row.members) { const s = periodStats.get(m.id); if (!s) continue; qty += s.qty; rev += s.rev; if (s.last && (!last || s.last > last)) last = s.last; }
+        return { qty, rev, last };
+    }, [periodStats]);
+    /** In stock but no sale in the period. */
+    const isStagnant = useCallback((row: ViewRow) => stockState(row) !== "service" && Number(row.quantity || 0) > 0 && !statsOf(row).qty, [statsOf]);
+    /** Days the stock lasts at the period's pace; null with no sales or no stock. */
+    const coverOf = useCallback((row: ViewRow) => {
+        const rate = statsOf(row).qty / effDays, q = Number(row.quantity || 0);
+        return rate > 0 && q > 0 ? q / rate : null;
+    }, [statsOf, effDays]);
+
     const words = useMemo(() => searchWords(search), [search]);
-    const filteredItems = useMemo(() => items.filter(item => {
+    const filteredItems = useMemo(() => viewItems.filter(item => {
         // Every word anywhere in the item, in any order («لكوي رصاصي»), one Arabic spelling.
         const matches = matchesWords(words, item.name, item.item_code, item.murabba_id, item.category, item.supplier, item.store, item.branches?.name);
         const state = stockState(item);
         const kindOk = kind === "all" || (kind === "services" ? state === "service" : state !== "service");
-        const statusOk = status === "all" || (status === "stagnant" ? isStagnant(item, sales) : state === status);
+        const statusOk = status === "all" || (status === "stagnant" ? isStagnant(item) : state === status);
         const categoryOk = !category || item.main_category_id === category;
         return matches && kindOk && statusOk && categoryOk;
-    }), [items, words, kind, status, category, sales]);
+    }), [viewItems, words, kind, status, category, isStagnant]);
     const counts = useMemo(() => {
         const c = { materials: 0, services: 0, low: 0, out: 0, ok: 0, stagnant: 0, withStock: 0 };
-        items.forEach(i => {
+        viewItems.forEach(i => {
             const st = stockState(i);
             if (st === "service") { c.services++; return; }
             c.materials++;
             if (st === "low") c.low++;
             if (st === "ok") c.ok++;
             if (st === "out") c.out++; else c.withStock++;
-            if (isStagnant(i, sales)) c.stagnant++;
+            if (isStagnant(i)) c.stagnant++;
         });
         return c;
-    }, [items, sales]);
+    }, [viewItems, isStagnant]);
     // Per main category, for the chips: the items of the chosen kind, and how many are out.
     const categoryCounts = useMemo(() => {
         const m = new Map<string, { total: number; out: number }>();
-        for (const i of items) {
+        for (const i of viewItems) {
             const st = stockState(i);
             if (!i.main_category_id || (kind === "materials" && st === "service") || (kind === "services" && st !== "service")) continue;
             const c = m.get(i.main_category_id) || { total: 0, out: 0 };
@@ -364,29 +424,94 @@ export default function InventoryPage() {
             m.set(i.main_category_id, c);
         }
         return m;
-    }, [items, kind]);
+    }, [viewItems, kind]);
     const categoryName = useMemo(() => new Map(categories.map(c => [c.id, c.name])), [categories]);
-    // What to buy: out or low, sold in the last 60 days; the most sold first.
-    const shortages = useMemo<ShortageRow[]>(() => items
-        .filter(i => { const st = stockState(i); return (st === "out" || st === "low") && (sales.get(i.id)?.sold60 || 0) > 0; })
+    const branchName = useCallback((i: InventoryRow) => i.branches?.name || branches.find(b => b.id === i.branch_id)?.name || "", [branches]);
+    // The same item in every branch, to say where else a missing item is.
+    const byKey = useMemo(() => {
+        const m = new Map<string, InventoryRow[]>();
+        for (const i of items) { const k = itemKey(i); const g = m.get(k); if (g) g.push(i); else m.set(k, [i]); }
+        return m;
+    }, [items]);
+    // What to buy (per branch): out or low, sold in the period; the fastest selling first.
+    const shortages = useMemo<ShortageRow[]>(() => branchItems
+        .filter(i => { const st = stockState(i); return (st === "out" || st === "low") && (periodStats.get(i.id)?.qty || 0) > 0; })
         .map(i => {
-            const s = sales.get(i.id)!;
+            const s = periodStats.get(i.id)!;
             const min = Number(i.min_quantity ?? 5);
             const qty = Number(i.quantity || 0);
+            const month = s.qty / effDays * 30;
+            const elsewhere = (byKey.get(itemKey(i)) || []).filter(o => o.branch_id !== i.branch_id && Number(o.quantity || 0) > 0)
+                .map(o => `${branchName(o)} ${formatInventoryStock(o)}`).join(" • ");
             return {
-                id: i.id, name: i.name, code: i.murabba_id || i.item_code || "",
+                id: i.id, name: i.name, code: codeOf(i),
                 category: (i.main_category_id && categoryName.get(i.main_category_id)) || i.category || "—",
-                branch: i.branches?.name || branches.find(b => b.id === i.branch_id)?.name || "",
-                stock: String(formatInventoryStock(i)), quantity: qty, min, sold30: s.sold30, last: s.last,
-                need: orderQuantity(qty, min, s.sold30), unit: i.base_unit || i.unit1 || "قطعة",
+                branch: branchName(i), stock: String(formatInventoryStock(i)), quantity: qty, min, sold30: month, last: s.last,
+                need: orderQuantity(qty, min, month), unit: unitOf(i), elsewhere,
             };
         })
-        .sort((a, b) => b.sold30 - a.sold30 || (sales.get(b.id)?.sold60 || 0) - (sales.get(a.id)?.sold60 || 0)),
-    [items, sales, categoryName, branches]);
+        .sort((a, b) => b.sold30 - a.sold30),
+    [branchItems, periodStats, effDays, byKey, branchName, categoryName]);
+
+    // The panels above the list.
+    const insights = useMemo(() => {
+        const materials = viewItems.filter(i => stockState(i) !== "service");
+        const find = (i: InventoryRow) => codeOf(i) || i.name;
+        const withStats = materials.map(i => ({ i, s: statsOf(i) }));
+        const sold: InsightRow[] = withStats.filter(x => x.s.qty > 0).sort((a, b) => b.s.qty - a.s.qty).slice(0, 6).map(({ i, s }) => ({
+            key: i.id, name: i.name, find: find(i), value: `${formatCount(s.qty)} ${unitOf(i)}`, tone: "text-emerald-400",
+            sub: canSee("sell_price") && s.rev ? `${formatCount(s.rev)} د.ع` : (i.main_category_id && categoryName.get(i.main_category_id)) || i.category || undefined,
+        }));
+        let profit: InsightRow[] | null = null, usdSold = 0;
+        if (canSee("purchase_price")) {
+            const rows: { i: InventoryRow; p: number; rev: number }[] = [];
+            for (const { i } of withStats) {
+                let p = 0, rev = 0;
+                for (const m of i.members || [i]) {
+                    const s = periodStats.get(m.id);
+                    if (!s) continue;
+                    if (m.purchase_currency === "USD") { usdSold++; continue; } // no exchange rate is stored
+                    if (!Number(m.purchase_price)) continue;
+                    p += s.rev - s.qty * Number(m.purchase_price); rev += s.rev;
+                }
+                if (p > 0) rows.push({ i, p, rev });
+            }
+            profit = rows.sort((a, b) => b.p - a.p).slice(0, 6).map(({ i, p, rev }) => ({
+                key: i.id, name: i.name, find: find(i), value: `${formatCount(p)} د.ع`, tone: "text-amber-400",
+                sub: rev ? `هامش ${Math.round(p / rev * 100)}%` : undefined,
+            }));
+        }
+        const cover: InsightRow[] = materials.map(i => ({ i, d: coverOf(i) })).filter((x): x is { i: ViewRow; d: number } => x.d !== null)
+            .sort((a, b) => a.d - b.d).slice(0, 6).map(({ i, d }) => ({
+                key: i.id, name: i.name, find: find(i), value: days(d),
+                tone: d < 7 ? "text-rose-400" : d < 14 ? "text-amber-400" : "text-emerald-400",
+                sub: `الرصيد ${formatInventoryStock(i)}`,
+            }));
+        const stagnantRows = materials.filter(isStagnant);
+        const value = (i: ViewRow) => (i.members || [i]).reduce((s, m) => s + (m.purchase_currency === "USD" ? 0 : Math.max(0, Number(m.quantity || 0)) * Number(m.purchase_price || 0)), 0);
+        const prices = canSee("purchase_price");
+        const stagnant: InsightRow[] = [...stagnantRows].sort((a, b) => prices ? value(b) - value(a) : Number(b.quantity) - Number(a.quantity)).slice(0, 6).map(i => ({
+            key: i.id, name: i.name, find: find(i), tone: "text-sky-400",
+            value: prices && value(i) ? `${formatCount(value(i))} د.ع` : String(formatInventoryStock(i)),
+            sub: prices ? `الرصيد ${formatInventoryStock(i)}` : (i.main_category_id && categoryName.get(i.main_category_id)) || undefined,
+        }));
+        const stagnantValue = prices ? formatPurchaseSums(stagnantRows.flatMap(i => (i.members || [i]).map(m => ({ amount: Math.max(0, Number(m.quantity || 0)) * Number(m.purchase_price || 0), currency: m.purchase_currency })))) : null;
+        return { sold, profit, cover, stagnant, stagnantCount: stagnantRows.length, stagnantValue, usdSold };
+    }, [viewItems, statsOf, periodStats, coverOf, isStagnant, canSee, categoryName]);
+
+    const findInList = (text: string) => {
+        setStatus("all"); setCategory(""); setSearch(text); setListOpen(true);
+        setTimeout(() => document.getElementById("inventory-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+    };
+
     // Back to the first page whenever the list changes.
-    const listKey = `${search}|${status}|${category}|${kind}|${selectedBranch}`;
+    // A search, a status or a category opens the list by itself.
+    const listKey = `${search}|${status}|${category}|${kind}|${selectedBranch}|${period}`;
     const [lastKey, setLastKey] = useState(listKey);
-    if (lastKey !== listKey) { setLastKey(listKey); setShown(PAGE_ROWS); }
+    if (lastKey !== listKey) {
+        setLastKey(listKey); setShown(PAGE_ROWS);
+        if (search.trim() || status !== "all" || category) setListOpen(true);
+    }
 
     const unitOptions = useMemo(() => [...new Set([...INVENTORY_UNITS, ...items.flatMap(i => [i.base_unit, i.unit1, i.unit2, i.unit3])
         .map(u => String(u || "").trim()).filter(Boolean)])], [items]);
@@ -504,7 +629,7 @@ export default function InventoryPage() {
         const rows = shortages.map((r, i) => ({
             "#": i + 1, "الفرع": r.branch, "ت / كود المادة": r.code, "إسم المادة": r.name, "القسم": r.category,
             "الرصيد": r.quantity <= 0 ? "نافد" : r.stock, "الحد الأدنى": r.min,
-            "انباع آخر 30 يوم": Math.round(r.sold30), "الكمية المقترحة": r.need, "التعبئة": r.unit,
+            "بيع شهر (تقدير)": Math.round(r.sold30), "الكمية المقترحة": r.need, "التعبئة": r.unit, "موجودة بفرع ثاني": r.elsewhere || "",
         }));
         const wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), "النواقص");
@@ -542,10 +667,36 @@ export default function InventoryPage() {
                         كل المواد رصيدها صفر: الأرصدة لم تُدخل بعد. تُدخل مرة واحدة عند الجرد (ساعة الصفر) من «استيراد وتحديث ← تحديث الكميات»، وبعدها يظهر النافد والمنخفض الحقيقي.
                     </div>
                 )}
-                <StatusTiles counts={counts} active={status} onPick={s => { setStatus(s); if (s !== "all" && kind === "services") setKind("materials"); }}
+                {/* The branch first (right), then the search and the list tools. */}
+                <div className="glass-card rounded-2xl p-3 flex flex-wrap items-center gap-2 relative z-20">
+                    <BranchPicker branches={branches} value={allBranches ? selectedBranch : (employeeBranchId || "")} onChange={setSelectedBranch}
+                        fixedName={allBranches ? undefined : (branches.find(b => b.id === employeeBranchId)?.name || null)} />
+                    <div className="relative flex-1 min-w-[220px]"><Search size={17} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground" /><input value={search} onChange={e => setSearch(e.target.value)} className="input-field w-full pr-10" placeholder="بحث بالاسم أو رقم المادة أو الشركة..." /></div>
+                    <div className="flex gap-2">
+                        <button onClick={() => { fetchInventory(); fetchSales(); }} className="p-2.5 rounded-xl border border-border flex items-center justify-center" title="تحديث" aria-label="تحديث"><RefreshCw size={18} /></button>
+                        <div className="relative">
+                            <button onClick={() => setColumnsMenuOpen(value => !value)} className="h-full px-3 py-2 rounded-xl border border-border font-bold text-sm">الأعمدة</button>
+                            {/* Above the table (the bar is z-20), and on a phone it opens towards the screen, not off its edge. */}
+                            {columnsMenuOpen && <div className="absolute z-30 left-0 top-full mt-2 w-72 max-w-[calc(100vw-2.5rem)] max-h-[60vh] overflow-auto rounded-xl border border-border bg-card p-3 shadow-2xl">
+                                <div className="flex justify-between items-center mb-2"><span className="font-bold text-sm">الأعمدة الظاهرة</span><button onClick={() => setVisibleColumns(defaultVisibleColumnKeys(priceFields))} className="text-xs text-rose-400">إعادة الافتراضي</button></div>
+                                {INVENTORY_COLUMNS.filter(column => !column.price || canSee(column.price)).map(column => <label key={column.key} className="flex items-center gap-2 py-1.5 text-sm">
+                                    <input type="checkbox" checked={visibleColumns.includes(column.key)} onChange={event => setVisibleColumns(current => event.target.checked ? [...new Set([...current, column.key])] : current.filter(key => key !== column.key))} />
+                                    <span>{column.label}</span>{column.price && <span className="text-xs text-amber-400">سعر</span>}
+                                </label>)}
+                                <button onClick={() => setColumnsMenuOpen(false)} className="sticky bottom-0 mt-2 w-full py-2 rounded-lg bg-rose-600 text-white text-sm font-bold">تم</button>
+                            </div>}
+                        </div>
+                        <button onClick={exportInventory} className="px-3 py-2 rounded-xl border border-emerald-500/30 text-emerald-400 font-bold text-sm"><Download size={16} className="inline ml-1.5" />تصدير</button>
+                    </div>
+                </div>
+                <PeriodPicker value={period} onChange={setPeriod} ledgerStart={ledgerStart} now={salesAt} />
+                <StatusTiles counts={counts} period={period} active={status} onPick={s => { setStatus(s); if (s !== "all" && kind === "services") setKind("materials"); }}
                     extra={canSee("purchase_price")
-                        ? <StatTile title="قيمة الرصيد بسعر الشراء" value={formatPurchaseSums(items.filter(i => !isServiceItem(i)).map(i => ({ amount: Number(i.quantity || 0) * Number(i.purchase_price || 0), currency: i.purchase_currency })))} hint={`${counts.materials.toLocaleString("en-US")} مادة • ${counts.services.toLocaleString("en-US")} خدمة`} />
+                        ? <StatTile title="قيمة الرصيد بسعر الشراء" value={formatPurchaseSums(branchItems.filter(i => !isServiceItem(i)).map(i => ({ amount: Number(i.quantity || 0) * Number(i.purchase_price || 0), currency: i.purchase_currency })))} hint={`${counts.materials.toLocaleString("en-US")} مادة • ${counts.services.toLocaleString("en-US")} خدمة`} />
                         : <StatTile icon={<Package size={18} />} tone="text-rose-400 bg-rose-500/10" title="المواد" value={counts.materials.toLocaleString("en-US")} hint={`منها ${counts.withStock.toLocaleString("en-US")} لها رصيد`} />} />
+                <InsightPanels period={period} onFind={findInList} sold={insights.sold} profit={insights.profit} cover={insights.cover} stagnant={insights.stagnant}
+                    profitFoot={insights.usdSold ? "المواد المشتراة بالدولار ما داخلة بحساب الربح (ماكو سعر صرف مخزون)." : "الربح = المبيع − الكمية × سعر الشراء الحالي."}
+                    stagnantFoot={<>{formatCount(insights.stagnantCount)} مادة راكدة{insights.stagnantValue ? <> • قيمتها {insights.stagnantValue}</> : null}{insights.stagnantCount > 6 && <> — <button type="button" className="underline text-sky-300" onClick={() => { setStatus("stagnant"); setListOpen(true); }}>عرض الكل</button></>}</>} />
                 <div className="flex flex-wrap gap-2">
                     {([["materials", `المواد (${counts.materials})`], ["services", `الخدمات والأجور (${counts.services})`], ["all", "الكل"]] as const).map(([k, label]) =>
                         <button key={k} onClick={() => setKind(k)} className={`px-4 py-2 rounded-xl border text-sm font-bold ${kind === k ? "bg-rose-600 text-white border-rose-500" : "bg-card border-border text-muted-foreground"}`}>{label}</button>)}
@@ -556,50 +707,54 @@ export default function InventoryPage() {
                 </div>
                 {showShortages && <ShortageList rows={shortages} onExport={exportShortages} onClose={() => setShowShortages(false)} />}
                 <CategoryChips categories={categories} counts={categoryCounts} active={category} onPick={setCategory} />
-                <div className="glass-card rounded-2xl p-4 grid grid-cols-2 md:flex md:flex-row gap-3 relative z-20">
-                    <div className="relative flex-1 col-span-2"><Search size={17} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground" /><input value={search} onChange={e => setSearch(e.target.value)} className="input-field w-full pr-10" placeholder="بحث بالاسم أو رقم المادة أو الشركة..." /></div>
-                    {allBranches && <select value={selectedBranch} onChange={e => setSelectedBranch(e.target.value)} className="input-field col-span-2 md:w-56"><option value="">كل الفروع</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select>}
-                    <button onClick={() => { fetchInventory(); fetchSales(); }} className="p-2.5 rounded-xl border border-border flex items-center justify-center gap-2 font-bold" title="تحديث القائمة"><RefreshCw size={18} /><span className="md:hidden">تحديث</span></button>
-                    <div className="relative">
-                        <button onClick={() => setColumnsMenuOpen(value => !value)} className="w-full h-full px-4 py-2 rounded-xl border border-border font-bold">اختيار الأعمدة</button>
-                        {/* Above the table (the bar is z-20), and on a phone it opens towards the screen, not off its edge. */}
-                        {columnsMenuOpen && <div className="absolute z-30 right-0 md:right-auto md:left-0 top-full mt-2 w-72 max-w-[calc(100vw-2.5rem)] max-h-[60vh] overflow-auto rounded-xl border border-border bg-card p-3 shadow-2xl">
-                            <div className="flex justify-between items-center mb-2"><span className="font-bold text-sm">الأعمدة الظاهرة</span><button onClick={() => setVisibleColumns(defaultVisibleColumnKeys(priceFields))} className="text-xs text-rose-400">إعادة الافتراضي</button></div>
-                            {INVENTORY_COLUMNS.filter(column => !column.price || canSee(column.price)).map(column => <label key={column.key} className="flex items-center gap-2 py-1.5 text-sm">
-                                <input type="checkbox" checked={visibleColumns.includes(column.key)} onChange={event => setVisibleColumns(current => event.target.checked ? [...new Set([...current, column.key])] : current.filter(key => key !== column.key))} />
-                                <span>{column.label}</span>{column.price && <span className="text-xs text-amber-400">سعر</span>}
-                            </label>)}
-                            <button onClick={() => setColumnsMenuOpen(false)} className="sticky bottom-0 mt-2 w-full py-2 rounded-lg bg-rose-600 text-white text-sm font-bold">تم</button>
-                        </div>}
-                    </div>
-                    <button onClick={exportInventory} className="px-4 py-2 rounded-xl border border-emerald-500/30 text-emerald-400 font-bold"><Download size={16} className="inline ml-2" />تصدير</button>
-                </div>
+                {/* The list itself, folded by default: the figures above come first. */}
+                <button id="inventory-list" type="button" onClick={() => setListOpen(v => !v)} aria-expanded={listOpen}
+                    className="w-full glass-card rounded-2xl border border-border px-4 py-3 flex items-center gap-3 text-right hover:bg-muted/30 scroll-mt-4">
+                    <Package size={18} className="text-rose-400" />
+                    <span className="font-bold">قائمة المواد</span>
+                    <span className="text-sm text-muted-foreground tabular-nums">{filteredItems.length.toLocaleString("en-US")} مادة{combined ? " • مجموع كل الفروع" : ""}</span>
+                    <span className="mr-auto text-xs text-muted-foreground hidden sm:inline">{listOpen ? "تصغير" : "اضغط للعرض، أو ابحث / اختار حالة أو قسم"}</span>
+                    <ChevronDown size={18} className={`transition-transform ${listOpen ? "rotate-180" : ""}`} />
+                </button>
+                {listOpen && <>
                 {/* Phone: one card per item; from md up, the table with the chosen columns. */}
                 <div className="md:hidden">
                     {loading ? <div className="p-12 text-center"><Loader2 className="animate-spin inline ml-2" />جارٍ تحميل المخزن...</div>
                         : filteredItems.length === 0 ? <div className="glass-card rounded-2xl p-10 text-center text-muted-foreground">لا توجد مواد مطابقة.</div>
                         : <ItemCards canEdit={canEdit} onEdit={id => setEditing(items.find(i => i.id === id) || null)}
-                            items={filteredItems.slice(0, shown).map(item => ({
-                                id: item.id, name: item.name, code: item.murabba_id || item.item_code || "",
-                                category: (item.main_category_id && categoryName.get(item.main_category_id)) || item.category || "",
-                                branch: allBranches && !selectedBranch ? (item.branches?.name || null) : null,
-                                stock: String(formatInventoryStock(item)),
-                                price: canSee("sell_price") ? formatMoney(item.sell_price) : null,
-                                state: stockState(item), stagnant: isStagnant(item, sales), negative: Number(item.quantity || 0) < 0,
-                            }))} />}
+                            items={filteredItems.slice(0, shown).map(item => {
+                                const st = statsOf(item), cover = coverOf(item);
+                                return {
+                                    id: item.id, name: item.name, code: codeOf(item),
+                                    category: (item.main_category_id && categoryName.get(item.main_category_id)) || item.category || "",
+                                    branch: combined && !item.members ? branchName(item) : null,
+                                    perBranch: item.members ? item.members.map(m => `${branchName(m)} ${formatInventoryStock(m)}`).join(" • ") : null,
+                                    stock: String(formatInventoryStock(item)),
+                                    price: canSee("sell_price") ? formatMoney(item.sell_price) : null,
+                                    state: stockState(item), stagnant: isStagnant(item), negative: Number(item.quantity || 0) < 0,
+                                    sold: st.qty ? `${formatCount(st.qty)} ${unitOf(item)}` : null, cover: cover !== null ? days(cover) : null,
+                                    editable: !item.members,
+                                };
+                            })} />}
                 </div>
                 <div className="hidden md:block glass-card rounded-2xl border border-border overflow-auto">
                     <table className="w-full min-w-[900px] text-sm text-right">
-                        <thead className="bg-muted/50 text-muted-foreground"><tr>{activeColumns.map(column => <th key={column.key} className="p-3 whitespace-nowrap">{column.label}</th>)}{canEdit && <th className="p-3 w-12" aria-label="تعديل" />}</tr></thead>
+                        <thead className="bg-muted/50 text-muted-foreground"><tr>{activeColumns.map(column => <th key={column.key} className="p-2 whitespace-nowrap">{column.label}</th>)}<th className="p-2 whitespace-nowrap">مبيع {period} يوم</th><th className="p-2 whitespace-nowrap">تكفي</th>{canEdit && <th className="p-2 w-12" aria-label="تعديل" />}</tr></thead>
                         <tbody>
-                            {loading ? <tr><td colSpan={activeColumns.length} className="p-12 text-center"><Loader2 className="animate-spin inline ml-2" />جارٍ تحميل المخزن...</td></tr>
-                                : filteredItems.length === 0 ? <tr><td colSpan={activeColumns.length} className="p-12 text-center text-muted-foreground">لا توجد مواد مطابقة.</td></tr>
+                            {loading ? <tr><td colSpan={activeColumns.length + 3} className="p-12 text-center"><Loader2 className="animate-spin inline ml-2" />جارٍ تحميل المخزن...</td></tr>
+                                : filteredItems.length === 0 ? <tr><td colSpan={activeColumns.length + 3} className="p-12 text-center text-muted-foreground">لا توجد مواد مطابقة.</td></tr>
                                     : filteredItems.slice(0, shown).map(item => {
                                         const state = stockState(item);
                                         const stockCls = state === "out" ? "text-rose-400" : state === "low" ? "text-amber-400" : state === "service" ? "text-muted-foreground" : "text-emerald-400";
+                                        const st = statsOf(item), cover = coverOf(item), stagnant = isStagnant(item);
                                         return <tr key={item.id} className="border-t border-border/70 hover:bg-muted/30">
-                                            {activeColumns.map(column => <td key={column.key} className={`p-3 ${column.key === "code" ? "font-mono" : ""} ${column.key === "name" ? "font-bold" : ""} ${column.key === "stock" ? `font-bold ${stockCls}` : ""}`}>{column.key === "stock" && state === "service" ? "خدمة" : column.key === "stock" && state === "out" ? (Number(item.quantity || 0) < 0 ? <>نافد <span dir="ltr">({column.value(item, branches)})</span></> : "نافد") : column.value(item, branches)}</td>)}
-                                            {canEdit && <td className="p-2"><button onClick={() => setEditing(item)} title="تعديل المادة" aria-label={`تعديل ${item.name}`} className="p-2 rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-muted"><Pencil size={15} /></button></td>}
+                                            {activeColumns.map(column => <td key={column.key} className={`p-2 ${column.key === "code" ? "font-mono" : ""} ${column.key === "name" ? "font-bold" : ""} ${column.key === "stock" ? `font-bold ${stockCls}` : ""}`}>
+                                                {column.key === "stock" && state === "service" ? "خدمة" : column.key === "stock" && state === "out" ? (Number(item.quantity || 0) < 0 ? <>نافد <span dir="ltr">({column.value(item, branches)})</span></> : "نافد") : column.value(item, branches)}
+                                                {column.key === "name" && item.members && <div className="text-[11px] font-normal text-sky-300/90">{item.members.map(m => `${branchName(m)} ${formatInventoryStock(m)}`).join(" • ")}</div>}
+                                            </td>)}
+                                            <td className="p-2 tabular-nums whitespace-nowrap">{st.qty ? `${formatCount(st.qty)} ${unitOf(item)}` : stagnant ? <span className="text-sky-400 text-xs">راكدة</span> : "—"}</td>
+                                            <td className={`p-2 tabular-nums whitespace-nowrap ${cover !== null && cover < 7 ? "text-rose-400 font-bold" : cover !== null && cover < 14 ? "text-amber-400" : ""}`}>{cover !== null ? days(cover) : "—"}</td>
+                                            {canEdit && <td className="p-1.5">{!item.members && <button onClick={() => setEditing(item)} title="تعديل المادة" aria-label={`تعديل ${item.name}`} className="p-2 rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-muted"><Pencil size={15} /></button>}</td>}
                                         </tr>;
                                     })}
                         </tbody>
@@ -611,6 +766,7 @@ export default function InventoryPage() {
                         <button onClick={() => setShown(n => n + PAGE_ROWS * 2)} className="px-4 py-2 rounded-xl border border-border font-bold text-foreground hover:bg-muted">عرض المزيد</button>
                     </div>
                 )}
+                </>}
             </> : <div className="max-w-5xl space-y-5">
                 <div className="glass-card rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
                     <div><h2 className="font-bold text-lg">ملف المخزن</h2><p className="text-sm text-muted-foreground mt-1">ارفع ملف النموذج، اختر ورقة البيانات، ثم راجع المعاينة قبل التطبيق.</p></div>

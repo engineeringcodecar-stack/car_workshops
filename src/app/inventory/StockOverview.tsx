@@ -19,17 +19,18 @@ const en = (n: number) => Math.round(n).toLocaleString("en-US");
 
 // ── Status tiles ────────────────────────────────────────────────────────────────────────────────
 
-export function StatusTiles({ counts, active, onPick, extra }: {
+export function StatusTiles({ counts, active, onPick, extra, period = 30 }: {
     counts: { ok: number; low: number; out: number; stagnant: number };
     active: StockStatus;
     onPick: (s: StockStatus) => void;
     extra?: ReactNode;
+    period?: number;
 }) {
     const tiles: { key: Exclude<StockStatus, "all">; title: string; value: number; hint: string; icon: ReactNode; tone: string; ring: string }[] = [
         { key: "ok", title: "متوفرة", value: counts.ok, hint: "رصيدها فوق الحد الأدنى", icon: <CheckCircle2 size={18} />, tone: "text-emerald-400 bg-emerald-500/10", ring: "border-emerald-500/60" },
         { key: "low", title: "منخفضة", value: counts.low, hint: "وصلت الحد الأدنى أو أقل", icon: <AlertTriangle size={18} />, tone: "text-amber-400 bg-amber-500/10", ring: "border-amber-500/60" },
         { key: "out", title: "نافدة", value: counts.out, hint: "رصيدها صفر", icon: <PackageX size={18} />, tone: "text-rose-400 bg-rose-500/10", ring: "border-rose-500/60" },
-        { key: "stagnant", title: "راكدة", value: counts.stagnant, hint: "عندها رصيد وما انباعت 30 يوم", icon: <Snowflake size={18} />, tone: "text-sky-400 bg-sky-500/10", ring: "border-sky-500/60" },
+        { key: "stagnant", title: "راكدة", value: counts.stagnant, hint: `عندها رصيد وما انباعت ${period} يوم`, icon: <Snowflake size={18} />, tone: "text-sky-400 bg-sky-500/10", ring: "border-sky-500/60" },
     ];
     return (
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
@@ -37,13 +38,13 @@ export function StatusTiles({ counts, active, onPick, extra }: {
                 const on = active === t.key;
                 return (
                     <button key={t.key} type="button" onClick={() => onPick(on ? "all" : t.key)}
-                        className={`glass-card rounded-2xl border p-4 text-right transition-colors min-w-0 ${on ? `${t.ring} bg-muted/40` : "border-border hover:border-muted-foreground/40"}`}
+                        className={`glass-card rounded-2xl border p-3 text-right transition-colors min-w-0 ${on ? `${t.ring} bg-muted/40` : "border-border hover:border-muted-foreground/40"}`}
                         aria-pressed={on} title={on ? "إلغاء الفلتر" : `عرض ${t.title} فقط`}>
                         <div className="flex items-center gap-2.5">
                             <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${t.tone}`}>{t.icon}</span>
                             <span className="text-sm font-bold text-muted-foreground">{t.title}</span>
                         </div>
-                        <div className="mt-3 text-2xl md:text-3xl font-black tabular-nums">{en(t.value)}</div>
+                        <div className="mt-2 text-2xl font-black tabular-nums">{en(t.value)}</div>
                         <p className="mt-1 text-xs text-muted-foreground">{on ? "اضغط مرة ثانية لإلغاء الفلتر" : t.hint}</p>
                     </button>
                 );
@@ -86,6 +87,8 @@ export function CategoryChips({ categories, counts, active, onPick }: {
 export type ShortageRow = {
     id: string; name: string; code: string; category: string; branch: string;
     stock: string; quantity: number; min: number; sold30: number; last: string | null; need: number; unit: string;
+    /** Other branches that have it (name and stock), to move it from there before buying. */
+    elsewhere?: string;
 };
 
 /** How much to order: enough for a month of sales or up to the minimum, whichever is more. */
@@ -99,7 +102,7 @@ export function ShortageList({ rows, onExport, onClose }: { rows: ShortageRow[];
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <h2 className="font-bold text-lg flex items-center gap-2"><ShoppingCart size={20} className="text-amber-400" /> قائمة النواقص للشراء</h2>
-                    <p className="text-sm text-muted-foreground mt-1">المواد النافدة أو المنخفضة اللي انباعت آخر 60 يوم، الأكثر طلباً أولاً. الكمية المقترحة تكفي مبيعات شهر أو توصل للحد الأدنى.</p>
+                    <p className="text-sm text-muted-foreground mt-1">المواد النافدة أو المنخفضة اللي انباعت بالفترة المختارة، الأكثر طلباً أولاً. الكمية المقترحة تكفي مبيعات شهر (بنفس سرعة البيع) أو توصل للحد الأدنى. «موجودة بفرع ثاني» تگدر تنقلها بدل الشراء.</p>
                 </div>
                 <div className="flex gap-2">
                     <button type="button" onClick={onExport} disabled={!rows.length}
@@ -113,12 +116,12 @@ export function ShortageList({ rows, onExport, onClose }: { rows: ShortageRow[];
                 <p className="text-sm text-muted-foreground p-6 text-center">ماكو نواقص مطلوبة: كل المواد اللي تنباع رصيدها كافي.</p>
             ) : (
                 <div className="overflow-auto">
-                    <table className="w-full min-w-[720px] text-sm text-right">
+                    <table className="w-full min-w-[900px] text-sm text-right">
                         <thead className="bg-muted/50 text-muted-foreground">
                             <tr>
                                 <th className="p-2.5">#</th><th className="p-2.5">المادة</th><th className="p-2.5">القسم</th>
-                                <th className="p-2.5">الرصيد</th><th className="p-2.5">الحد الأدنى</th><th className="p-2.5">انباع آخر 30 يوم</th>
-                                <th className="p-2.5">آخر بيع</th><th className="p-2.5 text-amber-400">المقترح للطلب</th>
+                                <th className="p-2.5">الفرع</th><th className="p-2.5">الرصيد</th><th className="p-2.5">الحد الأدنى</th><th className="p-2.5">بيع شهر</th>
+                                <th className="p-2.5">آخر بيع</th><th className="p-2.5 text-amber-400">المقترح للطلب</th><th className="p-2.5 text-sky-400">موجودة بفرع ثاني</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -127,11 +130,13 @@ export function ShortageList({ rows, onExport, onClose }: { rows: ShortageRow[];
                                     <td className="p-2.5 text-muted-foreground tabular-nums">{i + 1}</td>
                                     <td className="p-2.5 font-bold">{r.name}{r.code && <span className="text-xs text-muted-foreground font-mono"> · {r.code}</span>}</td>
                                     <td className="p-2.5 text-muted-foreground">{r.category}</td>
+                                    <td className="p-2.5 text-muted-foreground whitespace-nowrap">{r.branch}</td>
                                     <td className={`p-2.5 font-bold ${r.quantity <= 0 ? "text-rose-400" : "text-amber-400"}`}>{r.quantity <= 0 ? "نافد" : r.stock}</td>
                                     <td className="p-2.5 tabular-nums">{en(r.min)}</td>
                                     <td className="p-2.5 tabular-nums">{en(r.sold30)} {r.unit}</td>
                                     <td className="p-2.5 text-muted-foreground">{r.last ? new Date(r.last).toLocaleDateString("en-GB") : "—"}</td>
                                     <td className="p-2.5 font-black text-amber-400 tabular-nums">{en(r.need)} {r.unit}</td>
+                                    <td className="p-2.5 text-xs text-sky-300">{r.elsewhere || "—"}</td>
                                 </tr>
                             ))}
                         </tbody>
@@ -144,7 +149,9 @@ export function ShortageList({ rows, onExport, onClose }: { rows: ShortageRow[];
 
 // ── Cards (phone) ───────────────────────────────────────────────────────────────────────────────
 
-export type CardItem = { id: string; name: string; code: string; category: string; branch: string | null; stock: string; price: string | null; state: StockState; stagnant: boolean; negative: boolean };
+export type CardItem = { id: string; name: string; code: string; category: string; branch: string | null; stock: string; price: string | null; state: StockState; stagnant: boolean; negative: boolean;
+    /** Sold in the period and how long the stock lasts at that pace, when there were sales. */
+    sold?: string | null; cover?: string | null; perBranch?: string | null; editable?: boolean };
 
 export function ItemCards({ items, canEdit, onEdit }: { items: CardItem[]; canEdit: boolean; onEdit: (id: string) => void }) {
     return (
@@ -160,6 +167,7 @@ export function ItemCards({ items, canEdit, onEdit }: { items: CardItem[]; canEd
                             <div className="text-xs text-muted-foreground mt-0.5 truncate">
                                 {[it.code, it.category, it.branch].filter(Boolean).join(" · ")}
                             </div>
+                            {it.perBranch && <div className="text-[11px] text-sky-300/90 mt-0.5">{it.perBranch}</div>}
                             <div className="flex items-center gap-3 mt-2 text-sm">
                                 <span className={`font-black ${tone}`}>
                                     {it.state === "service" ? "خدمة" : it.state === "out" ? (it.negative ? <>نافد <span dir="ltr">({it.stock})</span></> : "نافد") : it.stock}
@@ -167,8 +175,12 @@ export function ItemCards({ items, canEdit, onEdit }: { items: CardItem[]; canEd
                                 {it.stagnant && <span className="text-[11px] px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-400 flex items-center gap-1"><Snowflake size={11} /> راكدة</span>}
                                 {it.price && <span className="text-muted-foreground mr-auto">{it.price}</span>}
                             </div>
+                            {(it.sold || it.cover) && <div className="flex gap-3 mt-1 text-[11px] text-muted-foreground">
+                                {it.sold && <span>انباع {it.sold}</span>}
+                                {it.cover && <span>تكفي {it.cover}</span>}
+                            </div>}
                         </div>
-                        {canEdit && (
+                        {canEdit && it.editable !== false && (
                             <button type="button" onClick={() => onEdit(it.id)} aria-label={`تعديل ${it.name}`}
                                 className="self-start p-2 rounded-lg border border-border text-muted-foreground hover:text-foreground"><Pencil size={15} /></button>
                         )}
