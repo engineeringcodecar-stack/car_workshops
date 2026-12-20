@@ -3,28 +3,19 @@
 // «المستشار الذكي» on the home page (in place of «يحتاج انتباهك») and on /advisor.
 // - Ask: the supervisor writes a car and model, or any question about stock and sales; the answer
 //   comes from the workshop's own records (src/app/api/advisor/route.ts).
-// - Yard: extra services and products for the cars in the workshop now, by the day's goals and the
-//   stagnant stock. Loaded once when the page opens (the server keeps it 10 minutes), «تحديث» asks again.
+// - Left: today's goals in order of importance, what is left and what is done, with the cars in the
+//   yard that could take each one (GoalsPanel).
 // - The announcements (التبليغات) that the old card showed stay on top, with «تبليغ جديد» for Owner/Admin.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Sparkles, Send, Loader2, RefreshCw, Target, PackageX, CalendarClock, Lightbulb, Megaphone, Car, Maximize2 } from "lucide-react";
+import { Sparkles, Send, Loader2, Megaphone, Maximize2 } from "lucide-react";
 import { useAuth } from "@/lib/AuthProvider";
 import { useBranchFilter } from "@/lib/useBranchFilter";
 import AnnouncementList, { useMyAnnouncements } from "@/components/announcements/AnnouncementList";
 import AnnouncementDialog from "@/components/announcements/AnnouncementDialog";
+import GoalsPanel from "@/components/advisor/GoalsPanel";
 
 type Msg = { role: "user" | "assistant"; content: string };
-type Suggestion = { report_number: number | null; car: string; bay: string | null; kind: string; title: string; reason: string };
-type Yard = { summary: string; suggestions: Suggestion[]; generatedAt: string };
-
-const KIND: Record<string, { label: string; icon: React.ReactNode; tone: string }> = {
-    goal: { label: "هدف اليوم", icon: <Target size={14} />, tone: "bg-emerald-500/10 text-emerald-400 border-emerald-500/30" },
-    stagnant: { label: "مخزن راكد", icon: <PackageX size={14} />, tone: "bg-amber-500/10 text-amber-400 border-amber-500/30" },
-    due: { label: "مستحقة", icon: <CalendarClock size={14} />, tone: "bg-blue-500/10 text-blue-400 border-blue-500/30" },
-    other: { label: "اقتراح", icon: <Lightbulb size={14} />, tone: "bg-muted text-muted-foreground border-border" },
-};
-
 const EXAMPLES = ["توسان 2019 2.0", "النترا 2017 1.6", "شنو الزيوت الراكدة عدنا؟", "سورنتو 2020 شنو يحتاج فلاتر؟"];
 
 async function post(body: unknown): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; error: string }> {
@@ -55,25 +46,6 @@ export default function AdvisorCard({ variant = "card" }: { variant?: "card" | "
     const [askError, setAskError] = useState<string | null>(null);
     const chatEnd = useRef<HTMLDivElement | null>(null);
 
-    // Yard suggestions
-    const [yard, setYard] = useState<Yard | null>(null);
-    const [yardLoading, setYardLoading] = useState(false);
-    const [yardError, setYardError] = useState<string | null>(null);
-
-    const loadYard = useCallback(async (refresh = false) => {
-        setYardLoading(true);
-        setYardError(null);
-        const r = await post({ mode: "yard", branchId, refresh });
-        if (r.ok) setYard(r.data as unknown as Yard);
-        else setYardError(r.error);
-        setYardLoading(false);
-    }, [branchId]);
-
-    useEffect(() => {
-        if (!employeeRole) return;
-        void Promise.resolve().then(() => loadYard(false));
-    }, [employeeRole, loadYard]);
-
     useEffect(() => { chatEnd.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, [messages, asking]);
 
     const ask = async (text?: string) => {
@@ -91,7 +63,6 @@ export default function AdvisorCard({ variant = "card" }: { variant?: "card" | "
     };
 
     const isPage = variant === "page";
-    const time = yard ? new Intl.DateTimeFormat("ar-IQ-u-nu-latn", { timeStyle: "short", timeZone: "Asia/Baghdad" }).format(new Date(yard.generatedAt)) : "";
 
     return (
         <div className={`glass-card rounded-2xl border border-border p-5 space-y-4 ${isPage ? "min-h-[80vh]" : ""}`} dir="rtl">
@@ -100,7 +71,7 @@ export default function AdvisorCard({ variant = "card" }: { variant?: "card" | "
                 <h2 className="font-bold text-lg flex items-center gap-2">
                     <Sparkles size={20} className="text-violet-400" />
                     المستشار الذكي
-                    <span className="text-xs font-normal text-muted-foreground hidden sm:inline">يقترح من سجل الورشة والمخزن والأهداف</span>
+                    <span className="text-xs font-normal text-muted-foreground hidden sm:inline">service advisor — يقترح من سجل الورشة والمخزن</span>
                 </h2>
                 <div className="flex items-center gap-2">
                     {isBranchAdmin && (
@@ -166,43 +137,7 @@ export default function AdvisorCard({ variant = "card" }: { variant?: "card" | "
                     </form>
                 </section>
 
-                {/* Yard suggestions */}
-                <section className={`flex flex-col rounded-xl border border-border bg-background/40 ${isPage ? "lg:col-span-2" : ""}`}>
-                    <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-border">
-                        <h3 className="font-bold text-sm flex items-center gap-2"><Car size={16} className="text-blue-400" /> اقتراحات لسيارات الساحة</h3>
-                        <button type="button" onClick={() => loadYard(true)} disabled={yardLoading}
-                            className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 disabled:opacity-50" title="تحديث الاقتراحات">
-                            <RefreshCw size={14} className={yardLoading ? "animate-spin" : ""} /> {time ? `آخر تحديث ${time}` : "تحديث"}
-                        </button>
-                    </div>
-                    <div className={`flex-1 overflow-y-auto p-3 space-y-2 ${isPage ? "max-h-[65vh]" : "max-h-80"}`}>
-                        {yardLoading && !yard && (
-                            <p className="text-sm text-muted-foreground flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> يحلل السيارات بالساحة والأهداف والمخزن...</p>
-                        )}
-                        {yardError && <p className="text-sm text-rose-400">{yardError}</p>}
-                        {yard && (
-                            <>
-                                {yard.summary && <p className="text-sm font-bold text-foreground bg-violet-500/10 border border-violet-500/20 rounded-xl p-3">{yard.summary}</p>}
-                                {yard.suggestions.length === 0 && <p className="text-sm text-muted-foreground">ماكو اقتراحات هسه.</p>}
-                                {yard.suggestions.map((s, i) => {
-                                    const k = KIND[s.kind] || KIND.other;
-                                    return (
-                                        <div key={i} className="rounded-xl border border-border p-3 space-y-1.5">
-                                            <div className="flex items-center justify-between gap-2">
-                                                <span className="font-bold text-sm truncate">
-                                                    {s.car}{s.bay ? ` · ${s.bay}` : ""}{s.report_number ? <span className="text-muted-foreground font-mono"> #{s.report_number}</span> : null}
-                                                </span>
-                                                <span className={`text-[11px] px-2 py-0.5 rounded-lg border flex items-center gap-1 shrink-0 ${k.tone}`}>{k.icon}{k.label}</span>
-                                            </div>
-                                            <p className="text-sm font-bold text-violet-300">{s.title}</p>
-                                            <p className="text-xs text-muted-foreground">{s.reason}</p>
-                                        </div>
-                                    );
-                                })}
-                            </>
-                        )}
-                    </div>
-                </section>
+                <div className={`flex flex-col ${isPage ? "lg:col-span-2" : ""}`}><GoalsPanel tall={isPage} /></div>
             </div>
 
             {isBranchAdmin && <AnnouncementDialog open={creating} onClose={() => setCreating(false)} onSaved={anns.reload} />}
