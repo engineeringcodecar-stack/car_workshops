@@ -10,10 +10,13 @@
 //   Claude every time.
 //
 // Every signed-in employee may use it. Reads only, through the fixed queries in src/lib/advisor/tools.ts,
-// scoped to the account's branch (Owner/Admin: the branch they pass, or all). Needs ANTHROPIC_API_KEY.
+// scoped to the account's branch (Owner/Admin: the branch they pass, or all).
+// Runs on Claude when ANTHROPIC_API_KEY is set, else on the free Gemini key the project already has
+// (GEMINI_API_KEY, as /assistant): adding the Claude key later switches it over with no code change.
 import Anthropic from "@anthropic-ai/sdk";
 import { requireEmployee } from "@/lib/supabase-server";
 import { ADVISOR_TOOLS, runAdvisorTool, type AdvisorScope } from "@/lib/advisor/tools";
+import { converseGemini, parseJsonLoose } from "@/lib/advisor/gemini";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -47,6 +50,10 @@ const YARD_INSTRUCTIONS = `هذي بيانات الساحة الحالية وأ�
 إذا تحتاج تعرف شنو زيت أو فلتر يناسب سيارة، استخدم similar_cars_history (بس لسيارات قليلة، الوقت محدود).
 الملخص (summary) جملة أو جملتين للمشرف: وين وصلنا من الأهداف وشنو أهم شي يسويه هسه.
 الرد النهائي JSON فقط حسب المخطط.`;
+
+// Gemini cannot take a schema together with tools: the shape is spelled out instead.
+const YARD_JSON_SHAPE = `الرد JSON فقط، بلا أي نص قبله أو بعده، بهذا الشكل بالضبط:
+{"summary": "…", "suggestions": [{"report_number": 123 أو null, "car": "…", "bay": "…" أو null, "kind": "goal" أو "stagnant" أو "due" أو "other", "title": "الاقتراح بكلمات قليلة", "reason": "سطر واحد ليش"}]}`;
 
 const YARD_SCHEMA = {
     type: "object",
@@ -148,8 +155,9 @@ function apiError(e: unknown): Response {
 export async function POST(request: Request) {
     const guard = await requireEmployee();
     if (!guard.ok) return Response.json({ error: guard.error }, { status: 403 });
-    if (!process.env.ANTHROPIC_API_KEY) {
-        return Response.json({ error: "المستشار غير مفعّل بعد: لازم يضاف مفتاح ANTHROPIC_API_KEY بإعدادات Vercel." }, { status: 503 });
+    const useClaude = !!process.env.ANTHROPIC_API_KEY;
+    if (!useClaude && !process.env.GEMINI_API_KEY) {
+        return Response.json({ error: "المستشار غير مفعّل: ماكو مفتاح GEMINI_API_KEY ولا ANTHROPIC_API_KEY بإعدادات Vercel." }, { status: 503 });
     }
 
     let body: { mode?: string; messages?: unknown; branchId?: unknown; refresh?: unknown };
@@ -162,7 +170,7 @@ export async function POST(request: Request) {
         return Response.json({ error: "حسابك غير مرتبط بفرع. راجع المدير." }, { status: 403 });
     }
     const scope: AdvisorScope = { supabaseAdmin: guard.supabaseAdmin, branchId, isAdmin: guard.isAdmin };
-    const client = new Anthropic();
+    const client = useClaude ? new Anthropic() : null;
     const today = new Intl.DateTimeFormat("ar-IQ-u-nu-latn", { dateStyle: "full", timeStyle: "short", timeZone: "Asia/Baghdad" }).format(new Date());
 
     try {
@@ -177,14 +185,13 @@ export async function POST(request: Request) {
                 runAdvisorTool(scope, "daily_goals", {}),
                 runAdvisorTool(scope, "slow_moving_stock", { days: 30 }),
             ]);
-            const messages: Anthropic.Beta.BetaMessageParam[] = [{
-                role: "user",
-                content: `${YARD_INSTRUCTIONS}\n\nالوقت الآن: ${today}\n\n<yard_cars>${yard.content}</yard_cars>\n<daily_goals>${goals.content}</daily_goals>\n<slow_moving_stock>${stagnant.content}</slow_moving_stock>`,
-            }];
-            const out = await converse(client, scope, messages, { type: "json_schema", schema: YARD_SCHEMA as unknown as Record<string, unknown> });
+            const prompt = `${YARD_INSTRUCTIONS}\n\nالوقت الآن: ${today}\n\n<yard_cars>${yard.content}</yard_cars>\n<daily_goals>${goals.content}</daily_goals>\n<slow_moving_stock>${stagnant.content}</slow_moving_stock>`;
+            const out = client
+                ? await converse(client, scope, [{ role: "user", content: prompt }], { type: "json_schema", schema: YARD_SCHEMA as unknown as Record<string, unknown> })
+                : await converseGemini(scope, SYSTEM, [{ role: "user", content: `${prompt}\n\n${YARD_JSON_SHAPE}` }], { json: true, deadlineMs: DEADLINE_MS, maxRounds: 0 });
             if ("error" in out) return Response.json({ error: out.error }, { status: out.status });
             let parsed: Omit<YardResult, "generatedAt">;
-            try { parsed = JSON.parse(out.text); } catch { return Response.json({ error: "رد المستشار ما كان مفهوم. جرّب تحديث." }, { status: 502 }); }
+            try { parsed = parseJsonLoose(out.text) as Omit<YardResult, "generatedAt">; } catch { return Response.json({ error: "رد المستشار ما كان مفهوم. جرّب تحديث." }, { status: 502 }); }
             const data: YardResult = {
                 summary: String(parsed.summary || ""),
                 suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions.slice(0, 30) : [],
@@ -205,10 +212,15 @@ export async function POST(request: Request) {
             return Response.json({ error: "اكتب سؤالك." }, { status: 400 });
         }
         while (history.length && history[0].role !== "user") history.shift();
-        const messages: Anthropic.Beta.BetaMessageParam[] = history;
-        // Today's date as a mid-conversation system note keeps the cached system prompt unchanged.
-        messages.push({ role: "system", content: `الوقت الآن: ${today}.` } as unknown as Anthropic.Beta.BetaMessageParam);
-        const out = await converse(client, scope, messages);
+        let out;
+        if (client) {
+            const messages: Anthropic.Beta.BetaMessageParam[] = [...history];
+            // Today's date as a mid-conversation system note keeps the cached system prompt unchanged.
+            messages.push({ role: "system", content: `الوقت الآن: ${today}.` } as unknown as Anthropic.Beta.BetaMessageParam);
+            out = await converse(client, scope, messages);
+        } else {
+            out = await converseGemini(scope, `${SYSTEM}\n\nالوقت الآن: ${today}.`, history, { deadlineMs: DEADLINE_MS, maxRounds: MAX_TOOL_ROUNDS });
+        }
         if ("error" in out) return Response.json({ error: out.error }, { status: out.status });
         return Response.json({ reply: out.text || "ما لگيت جواب. جرّب تكتب السيارة والموديل بوضوح." });
     } catch (e) {
