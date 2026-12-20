@@ -167,6 +167,22 @@ export async function requireAdmin(): Promise<AdminGuardResult> {
 }
 
 /**
+ * Any signed-in employee (every role). For read-only helpers every staff member may use,
+ * such as the service assistant on the home page. `branchId` is the caller's own branch.
+ */
+export async function requireEmployee(): Promise<
+    | { ok: true; supabaseAdmin: SupabaseClient<Database>; userId: string; role: UserRole; branchId: string | null; isAdmin: boolean }
+    | { ok: false; error: string }
+> {
+    const caller = await resolveCaller();
+    if (!caller.ok) return caller;
+    return {
+        ok: true, supabaseAdmin: caller.supabaseAdmin, userId: caller.userId, role: caller.role,
+        branchId: caller.branchId, isAdmin: ADMIN_ROLES.includes(caller.role),
+    };
+}
+
+/**
  * Gate for managing staff accounts.
  *
  * This mirrors what the Settings page actually shows: Owner/Admin, PLUS anyone
