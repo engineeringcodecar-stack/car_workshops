@@ -1,7 +1,8 @@
 "use client";
 
 import { carsCount } from "@/lib/format";
-import MyTasksPanel from "@/components/MyTasksPanel";
+import DashboardGoalCards from "@/components/goals/DashboardGoalCards";
+import NeedsAttentionCard from "@/components/NeedsAttentionCard";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { useAuth } from "@/lib/AuthProvider";
 import {
@@ -304,7 +305,7 @@ export default function Home() {
             <div className="min-h-screen bg-background flex items-center justify-center p-4 text-center font-ibm" dir="rtl">
                 <div className="glass-card p-8 rounded-3xl border border-rose-500/20 max-w-md w-full">
                     <h2 className="text-2xl font-bold text-rose-500 mb-2">غير مصرح بالوصول</h2>
-                    <p className="text-muted-foreground mb-6">ليس لديك صلاحية للوصول إلى لوحة التحكم.</p>
+                    <p className="text-muted-foreground mb-6">ليس لديك صلاحية للوصول إلى الصفحة الرئيسية.</p>
                 </div>
             </div>
         );
@@ -318,7 +319,7 @@ export default function Home() {
                 {/* 2. Page Title & Actions */}
                 <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
                     <div>
-                        <h1 className="text-2xl md:text-3xl font-display font-bold text-foreground mb-2">لوحة التحكم الرئيسية</h1>
+                        <h1 className="text-2xl md:text-3xl font-display font-bold text-foreground mb-2">الرئيسية</h1>
                         <p className="text-muted-foreground flex items-center gap-2">
                             نظرة عامة على أداء ومسار أوامر العمل - {new Date().toLocaleDateString('en-GB')}
                         </p>
@@ -336,8 +337,14 @@ export default function Home() {
                     </div>
                 </div>
 
-                {/* «مهامي» first (Abbas) */}
-                <MyTasksPanel />
+                {/* Action-oriented hero: role-aware list of what this account must act on now
+                    (handovers, materials to pick up, invoices to close, delayed orders). Each
+                    item links straight to the screen where that action happens. */}
+                <NeedsAttentionCard />
+
+                {/* Below the attention hero: ساحة الورشة summary + مهامي in a two-column row,
+                    then الأهداف الشهرية at full width (own progress for staff, overview for owners). */}
+                <DashboardGoalCards />
 
                 {/* 3. KPI Cards */}
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-5">

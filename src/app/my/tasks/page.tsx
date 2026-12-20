@@ -2,22 +2,26 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, ClipboardList, Loader2, UserRound } from "lucide-react";
+import { CheckCircle2, ClipboardList, ListChecks, Loader2, UserRound } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { showError, showSuccess } from "@/lib/alerts";
+import DailyTasks from "@/components/goals/DailyTasks";
 
 type Task = { id: string; title: string; details: string | null; due_date: string | null; status: string; created_at: string; completed_at: string | null; source?: string | null; auto_target?: number | null; auto_done?: number | null; auto_unit?: string | null };
 const dayOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const localDay = (iso?: string | null) => (iso ? dayOf(new Date(iso)) : "");
 
-/** «مهامي»: the signed-in employee's own tasks. The id comes from the session, never the address. */
+/** «مهامي»: the signed-in employee's own tasks. The id comes from the session, never the address.
+ *  On top «مهام اليوم»: a ring per service (my_daily_tasks, 20261242). Under it the general tasks as before.
+ *  The monthly side lives in «أهدافي» now: an old link to ?tab=monthly lands there. */
 export default function MyTasksPage() {
     const { employeeId, loading: authLoading } = useAuth();
     const [tasks, setTasks] = useState<Task[]>([]);
     const [loading, setLoading] = useState(true);
     const [showDone, setShowDone] = useState(false);
     const [busy, setBusy] = useState<string | null>(null);
+    useEffect(() => { if (new URLSearchParams(window.location.search).get("tab") === "monthly") window.location.replace("/my/goals"); }, []);
 
     const load = useCallback(async () => {
         if (!employeeId) return;
@@ -60,7 +64,10 @@ export default function MyTasksPage() {
             <Link href="/my/profile" className="text-sm text-cyan-400 flex items-center gap-2"><UserRound size={16} />حسابي الشخصي</Link>
         </header>
 
+        <DailyTasks />
+
         <section className="space-y-3">
+            <h2 className="font-bold text-foreground flex items-center gap-2 pt-2"><ListChecks size={18} className="text-violet-400" />مهام عامة</h2>
             {open.map(task => { const isLate = !!task.due_date && task.due_date < today; return <div key={task.id} className={`glass-card rounded-2xl p-5 border ${isLate ? "border-rose-500/40" : "border-transparent"}`}>
                 <div className="flex justify-between gap-3"><b className="text-lg">{task.source === "auto" && <span className="text-xs align-middle ml-2 px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300 font-bold">تلقائية</span>}{task.title}</b>
                     <span className={`text-xs whitespace-nowrap ${isLate ? "text-rose-400 font-bold" : "text-muted-foreground"}`}>{task.due_date ? `${isLate ? "متأخرة • " : task.due_date === today ? "اليوم • " : ""}${task.due_date}` : "بدون موعد"}</span></div>

@@ -19,8 +19,12 @@ import SaleForm from "./components/SaleForm";
 import PartsSaleForm from "./components/PartsSaleForm";
 import { isPartsBranchName } from "@/lib/partsRequests";
 import InspectionForm from "./components/InspectionForm";
+import StageBadge from "@/components/StageBadge";
+import { HandoverButton } from "@/components/WorkOrderStageButtons";
+import { effectiveStage } from "@/lib/workflow";
+import { DateRangeFilter, dayBoundsBaghdad } from "@/components/shared/DateRangeFilter";
 
-const ORDER_SELECT = `id, report_number, status, order_type, branch_id, created_at, total_price, selected_services, vehicles (make, model, plate_number, clients (name, phone))`;
+const ORDER_SELECT = `id, report_number, status, workflow_stage, order_type, branch_id, created_at, total_price, selected_services, vehicles (make, model, plate_number, clients (name, phone))`;
 
 const isAccounted = (o: any) => {
     if (o.order_type === 'sale') return true;
@@ -51,6 +55,7 @@ const orderView = (o: any) => {
             : `${vehicle?.make || ''} ${vehicle?.model || ''}`.trim(),
         plate: isSale ? '—' : (vehicle?.plate_number || 'بدون لوحة'),
         date: `${pad2(d0.getDate())}/${pad2(d0.getMonth() + 1)}/${d0.getFullYear()}`,
+        time: `${pad2(d0.getHours())}:${pad2(d0.getMinutes())}`,
         statusLabel: done
             ? (isAccounted(o) ? 'تم الانتهاء' : 'في انتظار المحاسبة')
             : o.status === 'قيد العمل' ? 'قيد العمل' : 'انتظار',
@@ -136,7 +141,29 @@ function ReceptionContainer() {
     // Latest-wins: two in-flight searches can resolve out of order; only the newest may set state.
     const searchToken = useRef(0);
     const isSearching = searchTerm.trim().length > 0;
-    const filteredOrders = isSearching ? searchResults : orders;
+
+    // ---------- Date range (YYYY-MM-DD, Baghdad local; empty means no bound) ----------
+    const [dateFrom, setDateFrom] = useState("");
+    const [dateTo, setDateTo] = useState("");
+
+    // Narrow search results to the date range client-side, so the search path uses
+    // the same window as the paged list without duplicating RPC work.
+    const filteredOrders = isSearching
+        ? searchResults.filter(o => {
+            if (!dateFrom && !dateTo) return true;
+            const t = new Date(o.created_at).getTime();
+            if (dateFrom) {
+                const f = new Date(`${dateFrom}T00:00:00+03:00`).getTime();
+                if (t < f) return false;
+            }
+            if (dateTo) {
+                const d = new Date(`${dateTo}T00:00:00+03:00`);
+                d.setDate(d.getDate() + 1);
+                if (t >= d.getTime()) return false;
+            }
+            return true;
+        })
+        : orders;
 
     useEffect(() => {
         if (editId) {
@@ -278,6 +305,10 @@ function ReceptionContainer() {
             query = query.eq('branch_id', listBranchId);
         }
 
+        const { fromIso, toIso } = dayBoundsBaghdad(dateFrom, dateTo);
+        if (fromIso) query = query.gte('created_at', fromIso);
+        if (toIso) query = query.lt('created_at', toIso);
+
         const { data } = await query;
         if (data) {
             setOrders(data);
@@ -303,7 +334,11 @@ function ReceptionContainer() {
         if (listBranchId) {
             query = query.eq('branch_id', listBranchId);
         }
-        
+
+        const { fromIso, toIso } = dayBoundsBaghdad(dateFrom, dateTo);
+        if (fromIso) query = query.gte('created_at', fromIso);
+        if (toIso) query = query.lt('created_at', toIso);
+
         const { data } = await query;
         if (data) {
             if (data.length < 50) setHasMore(false);
@@ -331,7 +366,7 @@ function ReceptionContainer() {
         } else {
             fetchOrders(true);
         }
-    }, [isWizardOpen, employeeBranchId, selectedBranchId, listBranchId]);
+    }, [isWizardOpen, employeeBranchId, selectedBranchId, listBranchId, dateFrom, dateTo]);
 
     useEffect(() => {
         if (page > 1) {
@@ -526,6 +561,9 @@ function ReceptionContainer() {
                 >
                     <Edit2 size={16} /><span className="md:hidden">تعديل</span>
                 </button>
+                {effectiveStage(o) === 'opened' && can('orders.handover') && (
+                    <HandoverButton reportId={o.id} branchId={o.branch_id} compact className={btn} onDone={() => refreshLoadedOrders()} />
+                )}
                 {o.status === 'تم الانتهاء' && can('orders.reopen') && (
                     <button
                         onClick={() => handleReopenOrder(o.id, o.report_number)}
@@ -717,14 +755,22 @@ function ReceptionContainer() {
 
                 {/* Orders table */}
                 <div className="glass-card rounded-3xl border border-border/50 overflow-hidden">
-                    <div className="p-4 md:p-6 border-b border-border/50 bg-card/30 flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-4">
-                        <h2 className="font-bold text-lg text-foreground shrink-0">{listInParts ? "سجل المبيعات" : "سجل أوامر العمل"}</h2>
-                        <input
-                            type="text"
-                            value={searchTerm}
-                            onChange={(e) => setSearchTerm(e.target.value)}
-                            placeholder="بحث برقم الكرت، العميل، الهاتف، المركبة، أو اللوحة..."
-                            className="input-field w-full sm:max-w-sm"
+                    <div className="p-4 md:p-6 border-b border-border/50 bg-card/30 flex flex-col gap-4">
+                        <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-4">
+                            <h2 className="font-bold text-lg text-foreground shrink-0">{listInParts ? "سجل المبيعات" : "سجل أوامر العمل"}</h2>
+                            <input
+                                type="text"
+                                value={searchTerm}
+                                onChange={(e) => setSearchTerm(e.target.value)}
+                                placeholder="بحث برقم الكرت، العميل، الهاتف، المركبة، أو اللوحة..."
+                                className="input-field w-full sm:max-w-sm"
+                            />
+                        </div>
+                        <DateRangeFilter
+                            from={dateFrom}
+                            to={dateTo}
+                            onChange={(f, t) => { setDateFrom(f); setDateTo(t); }}
+                            label="تاريخ فتح الأمر"
                         />
                     </div>
 
@@ -774,11 +820,12 @@ function ReceptionContainer() {
                                                     {!v.isSale && v.plate && <p className="font-mono text-xs text-muted-foreground mt-0.5">{v.plate}</p>}
                                                 </td>
                                                 <td className="p-3 xl:p-4">
-                                                    <span className={`px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap ${v.statusClass}`}>
-                                                        {v.statusLabel}
-                                                    </span>
+                                                    <StageBadge stage={o.workflow_stage} status={o.status} orderType={o.order_type} services={o.selected_services} />
                                                 </td>
-                                                <td className="p-3 xl:p-4 text-muted-foreground text-xs font-mono whitespace-nowrap">{v.date}</td>
+                                                <td className="p-3 xl:p-4 text-muted-foreground text-xs font-mono whitespace-nowrap">
+                                                    <div>{v.date}</div>
+                                                    <div className="text-muted-foreground/70 mt-0.5">{v.time}</div>
+                                                </td>
                                                 <td className="p-3 xl:p-4 text-center" onClick={e => e.stopPropagation()}>
                                                     <div className="flex gap-1.5 xl:gap-2 justify-center">{renderActions(o, v.isSale)}</div>
                                                 </td>
@@ -807,9 +854,7 @@ function ReceptionContainer() {
                                                 <p className="font-bold text-foreground mt-1 truncate">{v.name}</p>
                                                 <p className="text-muted-foreground text-xs font-mono mt-0.5" dir="ltr">{v.phone}</p>
                                             </div>
-                                            <span className={`px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap shrink-0 ${v.statusClass}`}>
-                                                {v.statusLabel}
-                                            </span>
+                                            <StageBadge stage={o.workflow_stage} status={o.status} orderType={o.order_type} services={o.selected_services} className="shrink-0" />
                                         </div>
 
                                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
@@ -817,7 +862,7 @@ function ReceptionContainer() {
                                             {!v.isSale && (
                                                 <span className="font-mono text-muted-foreground bg-muted px-1.5 py-0.5 rounded">{v.plate}</span>
                                             )}
-                                            <span className="font-mono text-muted-foreground">{v.date}</span>
+                                            <span className="font-mono text-muted-foreground">{v.date} {v.time}</span>
                                         </div>
 
                                         <div className="flex gap-2">{renderActions(o, v.isSale)}</div>

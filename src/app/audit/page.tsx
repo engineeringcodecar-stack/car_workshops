@@ -1,5 +1,6 @@
 "use client";
 
+import { transitionOrder } from "@/lib/workflow";
 import { useBranchFilter } from "@/lib/useBranchFilter";
 import { useEffect, useState, useMemo, useRef } from "react";
 import { supabase } from "@/lib/supabase";
@@ -13,9 +14,21 @@ import {
     ClipboardCheck, Loader2, Car, User, Receipt, ChevronDown, ChevronUp,
     CheckCircle2, Wallet, Percent, HandCoins, Plus, Printer, Trash2, Clock, RotateCcw,
 } from "lucide-react";
+import { AUDIT_EXCLUDED_PATH, pendingAccountingBase } from "@/lib/awaitingAccounting";
 import { StatTile } from "@/components/shared/StatTile";
+import { clientBalances, paymentsBetween, METHOD_AR, type CreditMethod } from "@/lib/credit";
 
 type Order = any;
+type PayMode = 'cash' | 'credit' | 'partial';
+const PAY_MODES: { key: PayMode; label: string }[] = [
+    { key: 'cash', label: 'نقد كامل' }, { key: 'credit', label: 'آجل كامل' }, { key: 'partial', label: 'دفعة جزئية' },
+];
+// The order's client id (vehicles.client_id), through the vehicles → clients join.
+const orderClientId = (o: any): string | null => {
+    const v = Array.isArray(o?.vehicles) ? o.vehicles[0] : o?.vehicles;
+    const c = v ? (Array.isArray(v.clients) ? v.clients[0] : v.clients) : null;
+    return c?.id || null;
+};
 
 const num = (v: any) => parseFloat(String(v ?? "").replace(/[^\d.]/g, "")) || 0;
 
@@ -66,12 +79,45 @@ export default function AuditPage() {
     const [expanded, setExpanded] = useState<string | null>(null);
     const [savingId, setSavingId] = useState<string | null>(null);
     // Per-order accounting inputs, keyed by order id.
-    const [inputs, setInputs] = useState<Record<string, { discount: string; received: string }>>({});
+    // mode (الآجل): «نقد كامل» (default, as before) / «آجل كامل» / «دفعة جزئية».
+    const [inputs, setInputs] = useState<Record<string, { discount: string; received: string; mode?: PayMode }>>({});
+    // Credit (client_ledger, migration 20261241): null until known; false = not set up yet, the
+    // close options then stay as they were. balances = what each pending client already owes.
+    const [creditOn, setCreditOn] = useState<boolean | null>(null);
+    const [balances, setBalances] = useState<Record<string, number>>({});
+    // Client payments received on the selected day: income on the day they are received.
+    const [dayPayments, setDayPayments] = useState<{ id: string; amount: number; method: CreditMethod; entry_at: string; note: string | null; client: { name: string } | null }[]>([]);
     const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
     const [selectedBranchId, setSelectedBranchId] = useBranchFilter(); // the sidebar's branch
     // Monotonic fetch token: a fetch for the OLD date/branch that resolves late must not
     // overwrite the state written by a newer fetch (latest-wins).
     const fetchToken = useRef(0);
+
+    // Deep links from «بانتظار المحاسبة» (home page, «يحتاج انتباهك», /work-orders):
+    // ?branch=<id> picks that branch (Owner / Admin, as the branch picker does; others stay on
+    // their own branch) and ?order=<id> opens that invoice and scrolls to it, once.
+    const [focusOrderId, setFocusOrderId] = useState<string | null>(null);
+    const [highlightId, setHighlightId] = useState<string | null>(null);
+    useEffect(() => {
+        if (authLoading) return;
+        const q = new URLSearchParams(window.location.search);
+        const b = q.get('branch');
+        if (b && (employeeRole === 'Owner' || employeeRole === 'Admin') && b !== selectedBranchId) setSelectedBranchId(b);
+        const o = q.get('order');
+        if (o) setFocusOrderId(o);
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the account is known
+    }, [authLoading]);
+    useEffect(() => {
+        if (!focusOrderId || !pendingOrders.some(o => o.id === focusOrderId)) return;
+        setTab('pending');
+        setShowDeleted(false);
+        setExpanded(focusOrderId);
+        setHighlightId(focusOrderId);
+        setFocusOrderId(null);
+        const id = focusOrderId;
+        setTimeout(() => document.getElementById(`audit-order-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 150);
+        setTimeout(() => setHighlightId(h => (h === id ? null : h)), 4000);
+    }, [focusOrderId, pendingOrders]);
 
     useEffect(() => {
         const fetchBranches = async () => {
@@ -95,15 +141,13 @@ export default function AuditPage() {
             // Removed-from-audit rows stay unaccounted forever, so they are fetched separately:
             // mixed in, they piled up past Supabase's 1000-row cap and pushed the oldest REAL
             // pending invoices off the list. Real pending rows are paged in full.
-            const EXCL = 'selected_services->0->pricing->>auditExcluded';
+            // Shared with the home page, «يحتاج انتباهك» and /work-orders (src/lib/awaitingAccounting.ts).
+            const EXCL = AUDIT_EXCLUDED_PATH;
             const pendingQuery = () => {
-                let q = supabase.from('inspection_reports')
-                    .select(`id, report_number, status, order_type, created_at, completed_at, total_price, odometer_reading, selected_services, branch_id, contract_id, contract:contracts(name), vehicles(make, model, plate_number, clients(name, phone)), branches(name), receptionist:receptionist_id(name)`)
-                    .eq('status', 'تم الانتهاء')
-                    .neq('order_type', 'sale')
-                    // Not yet accounted = accounted is missing (NULL, a freshly finished order) OR not 'true'.
-                    // A plain .not(...eq.true) would drop NULL rows, so newly finished orders never showed here.
-                    .or('selected_services->0->pricing->>accounted.is.null,selected_services->0->pricing->>accounted.neq.true');
+                let q = pendingAccountingBase(supabase.from('inspection_reports')
+                    .select(`id, report_number, status, order_type, created_at, completed_at, total_price, odometer_reading, selected_services, branch_id, contract_id, contract:contracts(name), vehicles(make, model, plate_number, clients(id, name, phone)), branches(name), receptionist:receptionist_id(name)`)
+                    // status 'تم الانتهاء', not a sale, accounted NULL or not 'true' (pendingAccountingBase).
+                    );
                 if (activeBranchId) q = q.eq('branch_id', activeBranchId);
                 return q;
             };
@@ -112,7 +156,7 @@ export default function AuditPage() {
                 const rows: Order[] = [];
                 for (let from = 0; from < 100000; from += PAGE) {
                     // auditExcluded is only ever set to true or removed, so "absent" = not excluded.
-                    const { data, error } = await pendingQuery().is(EXCL, null)
+                    const { data, error } = await pendingQuery().is(EXCL, null) // = awaitingAccounting()
                         .order('completed_at', { ascending: false }).order('id').range(from, from + PAGE - 1);
                     if (error) return { data: null, error };
                     rows.push(...(data || []));
@@ -138,7 +182,7 @@ export default function AuditPage() {
             // ACCOUNTING date (pricing.accountedAt) — one day at a time — because the money enters
             // the income on the day it was collected/accounted, not the day the car was received.
             let qClosed = supabase.from('inspection_reports')
-                .select(`id, report_number, status, order_type, created_at, completed_at, total_price, odometer_reading, selected_services, branch_id, contract_id, contract:contracts(name), vehicles(make, model, plate_number, clients(name, phone)), branches(name), receptionist:receptionist_id(name)`)
+                .select(`id, report_number, status, order_type, created_at, completed_at, total_price, odometer_reading, selected_services, branch_id, contract_id, contract:contracts(name), vehicles(make, model, plate_number, clients(id, name, phone)), branches(name), receptionist:receptionist_id(name)`)
                 .eq('status', 'تم الانتهاء')
                 .eq('selected_services->0->pricing->>accounted', 'true')
                 .gte('selected_services->0->pricing->>accountedAt', startUTC)
@@ -152,7 +196,7 @@ export default function AuditPage() {
             // Product sales (بيع منتج) are cash-settled at the point of sale, so they count as
             // income on their SALE date (created_at) — included in the daily "closed" income.
             let qSales = supabase.from('inspection_reports')
-                .select(`id, report_number, status, order_type, created_at, completed_at, total_price, odometer_reading, selected_services, branch_id, contract_id, contract:contracts(name), vehicles(make, model, plate_number, clients(name, phone)), branches(name), receptionist:receptionist_id(name)`)
+                .select(`id, report_number, status, order_type, created_at, completed_at, total_price, odometer_reading, selected_services, branch_id, contract_id, contract:contracts(name), vehicles(make, model, plate_number, clients(id, name, phone)), branches(name), receptionist:receptionist_id(name)`)
                 .eq('order_type', 'sale')
                 .gte('created_at', startUTC)
                 .lte('created_at', endUTC)
@@ -162,7 +206,7 @@ export default function AuditPage() {
                 qSales = qSales.eq('branch_id', activeBranchId);
             }
 
-            const [resPending, resPendingExcluded, resClosed, resSales] = await Promise.all([fetchPending(), qPendingExcluded, qClosed, qSales]);
+            const [resPending, resPendingExcluded, resClosed, resSales, payments] = await Promise.all([fetchPending(), qPendingExcluded, qClosed, qSales, paymentsBetween(startUTC, endUTC, activeBranchId || null)]);
 
             // Stale response: a newer fetch (different date/branch) started after this one — bail
             // out before any setState so the wrong day's data can never land on screen.
@@ -182,6 +226,14 @@ export default function AuditPage() {
             // Keep excluded invoices in state (so they can be shown + restored); they are hidden
             // from the normal view and the income totals, but surfaced under the "المحذوفة" toggle.
             setPendingOrders(dedupe([...(resPending.data || []), ...(resPendingExcluded.data || [])]));
+            setDayPayments(payments);
+            // What the pending invoices' clients already owe (the «عليه آجل سابق» warning).
+            const ids = (resPending.data || []).filter((o: Order) => !o.contract_id).map((o: Order) => orderClientId(o));
+            clientBalances(ids).then(b => {
+                if (token !== fetchToken.current) return;
+                setCreditOn(b !== null);
+                setBalances(b || {});
+            });
             // Daily income = accounted maintenance invoices + product sales for the day.
             setClosedOrders(dedupe([...(resClosed.data || []), ...(resSales.data || [])]));
         } catch (err: any) {
@@ -262,12 +314,16 @@ export default function AuditPage() {
         });
         // ذمم intentionally excluded from the daily summary — it produced misleading readings
         // (a discount is a discount, not a debt), per the client's request.
-        return { grand, discount, received, remaining, net: grand - discount };
-    }, [closedOrders]);
+        // Debt repaid today (client_ledger payments) is income today; the credit part of an
+        // invoice (amountOwedByClient) is not, until it is paid.
+        const repaid = dayPayments.reduce((s, x) => s + x.amount, 0);
+        return { grand, discount, received, remaining, net: grand - discount, repaid, income: received + repaid };
+    }, [closedOrders, dayPayments]);
 
     // Build the invoice line-items for an order (original services + services added during work).
     const vehicleOf = (o: Order) => (Array.isArray(o.vehicles) ? o.vehicles[0] : o.vehicles);
     const clientOf = (o: Order) => { const v = vehicleOf(o); return v ? (Array.isArray(v.clients) ? v.clients[0] : v.clients) : null; };
+    const clientIdOf = orderClientId;
     const pricingOf = (o: Order) => (Array.isArray(o.selected_services) ? o.selected_services[0] : o.selected_services)?.pricing || {};
 
     const getInput = (o: Order) => {
@@ -277,10 +333,14 @@ export default function AuditPage() {
         // difference showed up as fake ذمم. The accountant enters an extra discount only if any.
         // A contract (آجل) invoice starts at nothing received: reception's figure is not
         // carried over, or it silently closed as paid (and printed as paid on the sheet).
-        return inputs[o.id] ?? { discount: "", received: o.contract_id ? "" : String(p.amountReceived ?? "") };
+        return inputs[o.id] ?? { discount: "", received: o.contract_id ? "" : String(p.amountReceived ?? ""), mode: 'cash' as PayMode };
     };
-    const setInput = (id: string, field: 'discount' | 'received', value: string) =>
-        setInputs(prev => ({ ...prev, [id]: { ...(prev[id] ?? { discount: "", received: "" }), [field]: value } }));
+    const setInput = (id: string, field: 'discount' | 'received' | 'mode', value: string) =>
+        setInputs(prev => ({ ...prev, [id]: { ...(prev[id] ?? { discount: "", received: "", mode: 'cash' as PayMode }), [field]: value } }));
+    // The credit modes apply to an ordinary client's invoice only: not a contract (its own
+    // balance), not a sale, and never before the credit tables exist.
+    const creditAllowed = (o: Order) => creditOn === true && !o.contract_id && o.order_type !== 'sale';
+    const modeOf = (o: Order): PayMode => (creditAllowed(o) && clientIdOf(o) ? (getInput(o).mode || 'cash') : 'cash');
 
     // Read the freshest selected_services (and total_price) right before a write, so a stale
     // list row (the order may have been edited elsewhere since this page fetched) can never
@@ -331,7 +391,14 @@ export default function AuditPage() {
             // A contract (آجل) invoice is closed onto the contract's balance: nothing is
             // collected at the desk unless the accountant types an amount. Everyone else
             // defaults to paying the full net, as before.
-            const received = inp.received === "" ? (o.contract_id ? 0 : base - discount) : num(inp.received);
+            const mode = modeOf(o);
+            if (mode !== 'cash' && !clientIdOf(o)) { showError("ما ينفع آجل", "الأمر بدون زبون. اختر «نقد كامل» أو اربط السيارة بزبون."); return; }
+            const received = mode === 'credit' ? 0
+                : inp.received === "" ? (mode === 'partial' ? -1 : o.contract_id ? 0 : base - discount) : num(inp.received);
+            if (mode === 'partial' && (received <= 0 || received >= base - discount)) {
+                showError("دفعة جزئية", "اكتب المبلغ المستلم: أكبر من صفر وأقل من صافي الفاتورة. للدفع الكامل اختر «نقد كامل»، ولا شيء مستلم اختر «آجل كامل».");
+                return;
+            }
             // The account's limit covers the invoice's WHOLE discount (reception's + this one) out of its
             // grand total, the way the database checks it (check_invoice_discount); checking only the
             // accountant's part let the screen accept a discount the database then refused.
@@ -341,6 +408,9 @@ export default function AuditPage() {
             if (received > (base - discount)) { showError("خطأ", "المبلغ الواصل أكبر من الصافي المطلوب."); return; }
             const net = base - discount;
             const grand = base + recDiscount;
+            if (mode === 'credit' && net <= 0) { showError("آجل كامل", "صافي الفاتورة صفر، ماكو شي يصير آجل."); return; }
+            // The credit part: the database writes it onto the client's account (client_ledger).
+            const owed = mode === 'cash' ? 0 : net - received;
 
             services[0] = {
                 ...services[0],
@@ -350,6 +420,10 @@ export default function AuditPage() {
                     discount: String(recDiscount + discount),
                     ...(recDiscount > 0 ? { receptionDiscount: String(recDiscount) } : {}),
                     amountReceived: String(received),
+                    // Only an ordinary client's invoice is set here; a contract's is left as it was.
+                    // «نقد كامل» always writes 0, so an old invoice carrying a stale amount is fixed
+                    // when it is closed. A contract's invoice is left as it was.
+                    ...(!o.contract_id ? { amountOwedByClient: String(owed) } : {}),
                     accounted: true,
                     // Actual moment of accounting — the daily "closed" view filters on this.
                     accountedAt: new Date().toISOString(),
@@ -370,7 +444,13 @@ export default function AuditPage() {
                 fetchOrders(true);
                 return;
             }
-            showSuccess("تمت المحاسبة", `تم إغلاق الفاتورة #${o.report_number}. الصافي ${net.toLocaleString('en-US')} د.ع.`);
+            // The order's stage follows: بانتظار المحاسبة → مُحاسَبة ومغلقة. The database already moves
+            // it when the accounting is saved; this call confirms it and is harmless when done.
+            // The invoice is closed either way, so a refusal here is only logged.
+            const { error: stageError } = await transitionOrder(o.id, 'closed');
+            if (stageError) console.warn("wo_transition closed:", stageError);
+            showSuccess("تمت المحاسبة", `تم إغلاق الفاتورة #${o.report_number}. الصافي ${net.toLocaleString('en-US')} د.ع.`
+                + (owed > 0 ? ` آجل على الزبون ${owed.toLocaleString('en-US')} د.ع.` : ''));
             // Silent: the success toast is the feedback — no need to blank the list and
             // lose the accountant's place in it.
             fetchOrders(true);
@@ -514,8 +594,9 @@ export default function AuditPage() {
             <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
                 <SummaryCard icon={<Wallet size={18} />} label="المجموع الكلي (المُحاسَب)" value={summary.grand} color="text-blue-400" />
                 <SummaryCard icon={<Percent size={18} />} label="إجمالي الخصم" value={summary.discount} color="text-amber-400" />
-                <SummaryCard icon={<HandCoins size={18} />} label="إجمالي الواصل" value={summary.received} color="text-emerald-400" />
-                <SummaryCard icon={<Clock size={18} />} label="المتبقي / الآجل" value={summary.remaining} color="text-rose-400" hint="الصافي بعد الخصم ناقص الواصل، ومنه فواتير العقود." />
+                <SummaryCard icon={<HandCoins size={18} />} label="إجمالي الواصل" value={summary.income} color="text-emerald-400"
+                    hint={summary.repaid > 0 ? `منها تسديد آجل ${summary.repaid.toLocaleString('en-US')} د.ع (${dayPayments.length} دفعة)` : undefined} />
+                <SummaryCard icon={<Clock size={18} />} label="المتبقي / الآجل" value={summary.remaining} color="text-rose-400" hint="الصافي بعد الخصم ناقص الواصل، ومنه فواتير العقود والآجل. ما ينحسب دخل لحد ما ينسدّ." />
             </div>
 
             {/* Tabs */}
@@ -565,8 +646,15 @@ export default function AuditPage() {
                         // What the accountant may still add on top of reception's discount.
                         const discountRoom = discountCap === null ? null : Math.max(0, Math.floor(grand * discountCap / 100) - recDiscount);
                         const open = expanded === o.id;
+                        const cid = clientIdOf(o);
+                        const priorDebt = cid ? (balances[cid] || 0) : 0;
+                        const mode = modeOf(o);
+                        // The credit on a closed invoice, as the database counts it: never more than
+                        // what is unpaid (net − received), whatever an old amountOwedByClient says.
+                        const owedShown = Math.max(0, Math.min(num(p.amountOwedByClient), grand - num(p.discount) - num(p.amountReceived)));
+                        const partialBad = mode === 'partial' && (num(inp.received) <= 0 || num(inp.received) >= net);
                         return (
-                            <div key={o.id} className="glass-card rounded-2xl border border-border overflow-hidden">
+                            <div key={o.id} id={`audit-order-${o.id}`} className={`glass-card rounded-2xl border overflow-hidden transition-shadow ${highlightId === o.id ? 'border-indigo-500 ring-2 ring-indigo-500/40' : 'border-border'}`}>
                                 {/* Row header */}
                                 <div className="p-4 flex flex-wrap items-center gap-4">
                                     <div className="flex flex-col gap-1 shrink-0">
@@ -593,6 +681,16 @@ export default function AuditPage() {
                                         {o.contract_id && (
                                             <span className="shrink-0 text-xs font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30" title="فاتورة آجلة على العقد">
                                                 عقد {o.contract?.name || ""} · آجل
+                                            </span>
+                                        )}
+                                        {!accounted && priorDebt > 0 && (
+                                            <span className="shrink-0 text-xs font-bold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-400 border border-rose-500/30" dir="rtl">
+                                                عليه آجل سابق {priorDebt.toLocaleString('en-US')} د.ع
+                                            </span>
+                                        )}
+                                        {accounted && owedShown > 0 && !o.contract_id && (
+                                            <span className="shrink-0 text-xs font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                                                آجل {owedShown.toLocaleString('en-US')} د.ع
                                             </span>
                                         )}
                                     </div>
@@ -648,6 +746,7 @@ export default function AuditPage() {
                                                     <Row label={o.order_type === 'sale' ? 'وقت البيع' : 'وقت المحاسبة'} value={fmtDateTime(o.order_type === 'sale' ? o.created_at : (p.accountedAt || o.completed_at))} />
                                                     <Row label="الخصم" value={`${num(p.discount).toLocaleString('en-US')} د.ع`} />
                                                     <Row label="الواصل" value={`${num(p.amountReceived).toLocaleString('en-US')} د.ع`} />
+                                                    {!o.contract_id && owedShown > 0 && <Row label="آجل على الزبون" value={`${owedShown.toLocaleString('en-US')} د.ع`} />}
                                                     <Row label="الصافي" value={`${(grand - num(p.discount)).toLocaleString('en-US')} د.ع`} strong />
                                                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-border/40">
                                                         <div className="flex items-center gap-2 text-emerald-400 text-sm font-bold"><CheckCircle2 size={16} /> تمت المحاسبة والإغلاق</div>
@@ -662,14 +761,43 @@ export default function AuditPage() {
                                             ) : (
                                                 <>
                                                     {recDiscount > 0 && <Row label="خصم الاستقبال" value={`${recDiscount.toLocaleString('en-US')} د.ع`} />}
+                                                    {creditAllowed(o) && (
+                                                        <div className="space-y-2">
+                                                            <div className="text-xs text-muted-foreground">طريقة السداد</div>
+                                                            <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="طريقة السداد">
+                                                                {PAY_MODES.map(m => {
+                                                                    const blocked = m.key !== 'cash' && !cid;
+                                                                    const on = mode === m.key;
+                                                                    return (
+                                                                        <button key={m.key} type="button" role="radio" aria-checked={on} disabled={blocked}
+                                                                            title={blocked ? 'الأمر بدون زبون: الآجل ما ينفع' : undefined}
+                                                                            onClick={() => { setInput(o.id, 'mode', m.key); if (m.key === 'partial' && mode !== 'partial') setInput(o.id, 'received', ''); }}
+                                                                            className={`py-2 rounded-xl text-sm font-bold border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${on ? 'bg-emerald-600 border-emerald-500 text-white' : 'bg-muted/50 border-border text-muted-foreground hover:bg-muted'}`}>
+                                                                            {m.label}
+                                                                        </button>
+                                                                    );
+                                                                })}
+                                                            </div>
+                                                            {!cid && <p className="text-xs text-muted-foreground">الأمر بدون زبون، فالآجل والدفعة الجزئية ما ينسمحون.</p>}
+                                                            {priorDebt > 0 && (
+                                                                <p role="status" className="text-xs font-bold text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-lg px-3 py-2">
+                                                                    عليه آجل سابق {priorDebt.toLocaleString('en-US')} د.ع
+                                                                </p>
+                                                            )}
+                                                        </div>
+                                                    )}
                                                     <div className="grid grid-cols-2 gap-3">
                                                         <div>
                                                             <label className="text-xs text-muted-foreground block mb-1">{recDiscount > 0 ? 'خصم إضافي (د.ع)' : 'الخصم (د.ع)'}</label>
                                                             <input inputMode="numeric" dir="ltr" value={withCommas(inp.discount)} onChange={e => setInput(o.id, 'discount', digitsOnly(e.target.value))} placeholder="0" className="w-full bg-muted/50 border border-border rounded-xl p-2.5 text-sm text-right focus:outline-none focus:border-amber-500 font-bold" />
                                                         </div>
                                                         <div>
-                                                            <label className="text-xs text-muted-foreground block mb-1">المبلغ الواصل (د.ع)</label>
-                                                            <input inputMode="numeric" dir="ltr" value={withCommas(inp.received)} onChange={e => setInput(o.id, 'received', digitsOnly(e.target.value))} placeholder={o.contract_id || discountError || net < 0 ? "0" : withCommas(net)} className="w-full bg-muted/50 border border-border rounded-xl p-2.5 text-sm text-right focus:outline-none focus:border-emerald-500 font-bold" />
+                                                            <label className="text-xs text-muted-foreground block mb-1">{mode === 'partial' ? 'المبلغ المستلم (د.ع)' : 'المبلغ الواصل (د.ع)'}</label>
+                                                            {mode === 'credit' ? (
+                                                                <div className="w-full bg-muted/30 border border-border rounded-xl p-2.5 text-sm text-right font-bold text-muted-foreground" dir="ltr">0</div>
+                                                            ) : (
+                                                            <input inputMode="numeric" dir="ltr" value={withCommas(inp.received)} onChange={e => setInput(o.id, 'received', digitsOnly(e.target.value))} placeholder={mode === 'partial' ? "المبلغ المستلم" : o.contract_id || discountError || net < 0 ? "0" : withCommas(net)} className="w-full bg-muted/50 border border-border rounded-xl p-2.5 text-sm text-right focus:outline-none focus:border-emerald-500 font-bold" />
+                                                            )}
                                                         </div>
                                                     </div>
                                                     {o.contract_id && (
@@ -683,8 +811,20 @@ export default function AuditPage() {
                                                         <span className="text-muted-foreground">الصافي بعد الخصم</span>
                                                         <span className={`font-bold ${net < 0 ? 'text-rose-400' : 'text-foreground'}`}>{discountError ? '—' : `${net.toLocaleString('en-US')} د.ع`}</span>
                                                     </div>
+                                                    {mode !== 'cash' && !discountError && net > 0 && (() => {
+                                                        const rec = mode === 'credit' ? 0 : num(inp.received);
+                                                        const bad = mode === 'partial' && (rec <= 0 || rec >= net);
+                                                        return (
+                                                            <div className="rounded-lg bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-xs space-y-1">
+                                                                <div className="flex justify-between"><span className="text-muted-foreground">الواصل الآن</span><span className="font-bold" dir="ltr">{rec.toLocaleString('en-US')} د.ع</span></div>
+                                                                <div className="flex justify-between"><span className="text-muted-foreground">يصير آجل على الزبون</span><span className="font-black text-amber-400" dir="ltr">{bad ? '—' : `${(net - rec).toLocaleString('en-US')} د.ع`}</span></div>
+                                                                {bad && <p className="text-rose-400 font-bold">المبلغ المستلم لازم يكون أكبر من صفر وأقل من الصافي.</p>}
+                                                                {priorDebt > 0 && !bad && <div className="flex justify-between"><span className="text-muted-foreground">رصيده بعد الإغلاق</span><span className="font-bold" dir="ltr">{(priorDebt + net - rec).toLocaleString('en-US')} د.ع</span></div>}
+                                                            </div>
+                                                        );
+                                                    })()}
                                                     {can('audit.close') ? (
-                                                    <button disabled={savingId === o.id || !!discountError} onClick={() => closeAccounting(o)} className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center justify-center gap-2 disabled:opacity-60">
+                                                    <button disabled={savingId === o.id || !!discountError || partialBad} onClick={() => closeAccounting(o)} className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center justify-center gap-2 disabled:opacity-60">
                                                         {savingId === o.id ? <Loader2 className="animate-spin" size={16} /> : <CheckCircle2 size={16} />} إغلاق ومحاسبة الفاتورة
                                                     </button>
                                                     ) : <p className="text-xs text-muted-foreground text-center">إغلاق الفاتورة يحتاج صلاحية «يغلق ويحاسب الفاتورة».</p>}
@@ -759,6 +899,38 @@ export default function AuditPage() {
                                 </tr>
                             </tfoot>
                         </table>
+                        {dayPayments.length > 0 && (
+                            <>
+                                <h2 className="text-sm font-black mt-5 mb-2">تسديدات الآجل المستلمة باليوم</h2>
+                                <table className="w-full text-right border-collapse text-xs">
+                                    <thead>
+                                        <tr className="bg-gray-200">
+                                            <th className="p-1.5 border border-gray-500">الوقت</th>
+                                            <th className="p-1.5 border border-gray-500">الزبون</th>
+                                            <th className="p-1.5 border border-gray-500">الطريقة</th>
+                                            <th className="p-1.5 border border-gray-500">المبلغ</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {dayPayments.map(x => (
+                                            <tr key={x.id}>
+                                                <td className="p-1.5 border border-gray-500" dir="ltr">{fmtDateTime(x.entry_at).split(' ').slice(1).join(' ')}</td>
+                                                <td className="p-1.5 border border-gray-500">{x.client?.name || '—'}</td>
+                                                <td className="p-1.5 border border-gray-500">{METHOD_AR[x.method] || x.method}</td>
+                                                <td className="p-1.5 border border-gray-500 text-center" dir="ltr">{x.amount.toLocaleString('en-US')}</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                    <tfoot>
+                                        <tr className="bg-gray-200 font-black">
+                                            <td className="p-1.5 border border-gray-500" colSpan={3}>مجموع التسديدات</td>
+                                            <td className="p-1.5 border border-gray-500 text-center" dir="ltr">{summary.repaid.toLocaleString('en-US')}</td>
+                                        </tr>
+                                    </tfoot>
+                                </table>
+                            </>
+                        )}
+                        <p className="mt-4 text-sm font-black">دخل اليوم (الواصل من الفواتير + تسديدات الآجل): <span dir="ltr">{summary.income.toLocaleString('en-US')}</span> د.ع</p>
                         <div className="flex justify-between mt-10 text-xs font-bold">
                             <div>توقيع المحاسب: ______________________</div>
                             <div>توقيع الإدارة: ______________________</div>

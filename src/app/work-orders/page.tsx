@@ -1,16 +1,26 @@
 "use client";
 
+import { orderTimer, timerTone } from "@/lib/orderTimer";
+import { auditHref, awaitingAccounting, canOpenAudit } from "@/lib/awaitingAccounting";
+import StageBadge from "@/components/StageBadge";
+import { NextStepButton } from "@/components/WorkOrderStepDialogs";
 import { useBranchFilter } from "@/lib/useBranchFilter";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
-import { Wrench, ShieldAlert, Shield, ArrowLeft, Car, Activity, Loader2, Gauge, Search, MonitorPlay } from "lucide-react";
+import { Wrench, ShieldAlert, Shield, ArrowLeft, Car, Activity, Loader2, Gauge, Search, Clock, ListTodo, AlertTriangle, Receipt, X, MonitorPlay } from "lucide-react";
 import Link from "next/link";
+
+type StatusFilter = "all" | "today" | "waiting" | "in_progress" | "delayed" | "awaiting_accounting";
 
 type WorkOrderList = {
     id: string;
     report_number: number;
     status: string;
+    workflow_stage?: string | null;
+    branch_id: string | null;
+    order_type?: string | null;
     bay_number: string | null;
     start_time: string | null;
     elapsed_time: number | null;
@@ -26,12 +36,15 @@ type WorkOrderList = {
     contract?: { name: string } | null;
 };
 
-export default function WorkOrdersListPage() {
-    const { employeeRole, employeeBranchId, permissionWorkOrders, loading: authLoading } = useAuth();
+function WorkOrdersListPageInner() {
+    const auth = useAuth();
+    const { employeeRole, employeeBranchId, permissionWorkOrders, loading: authLoading } = auth;
+    const canAudit = canOpenAudit(auth);
+    const searchParams = useSearchParams();
     const [orders, setOrders] = useState<WorkOrderList[]>([]);
     const [loading, setLoading] = useState(true);
     const [now, setNow] = useState(() => Date.now());
-    
+
     const [branches, setBranches] = useState<{id: string, name: string}[]>([]);
     // "" is a real choice here — it means كل الفروع. `branchReady` tells the two apart
     // from "we haven't resolved the branch list yet", which is why the fetch waits on
@@ -39,6 +52,16 @@ export default function WorkOrdersListPage() {
     const [selectedBranchId, setSelectedBranchId] = useBranchFilter(); // the sidebar's branch
     const [branchReady, setBranchReady] = useState(false);
     const [searchTerm, setSearchTerm] = useState("");
+    // No date filter here: the floor is the day's work, so every open order shows whatever its
+    // date (waiting, in progress, delayed), «اليوم» is a status chip, and «بانتظار المحاسبة»
+    // is exactly /audit's pending list. ?from= / ?to= in the address are ignored.
+    // Status chip: الكل / اليوم / الانتظار / قيد العمل / متأخرة / بانتظار المحاسبة.
+    // Seeded from the ?status= URL param so the home card's chips pre-select one.
+    const paramStatus = (searchParams.get("status") || "all") as StatusFilter;
+    const allowed: StatusFilter[] = ["all", "today", "waiting", "in_progress", "delayed", "awaiting_accounting"];
+    const initialStatus: StatusFilter = allowed.includes(paramStatus) ? paramStatus : "all";
+    const [statusFilter, setStatusFilter] = useState<StatusFilter>(initialStatus);
+    useEffect(() => { setStatusFilter(initialStatus); }, [initialStatus]);
     // Debounce timer for the realtime refetch — bursts of events collapse into one silent refresh.
     const realtimeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -52,14 +75,24 @@ export default function WorkOrdersListPage() {
     const activeBranchId = isBranchPinned ? employeeBranchId : (selectedBranchId || null);
 
     // Filter the live orders by report number, plate, customer name, make/model or bay.
+    // Then narrow down by the active status chip (delayed/today are computed here so the
+    // chip's toggle feels instant without a refetch).
     const q = searchTerm.trim().toLowerCase();
-    const filteredOrders = !q ? orders : orders.filter(o => {
+    const sinceToday = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); })();
+    const matchesText = (o: WorkOrderList) => {
+        if (!q) return true;
         const clients = o.vehicles?.clients;
         const clientName = Array.isArray(clients) ? clients[0]?.name : (clients as { name?: string } | undefined)?.name;
         return [String(o.report_number), o.vehicles?.make, o.vehicles?.model, o.vehicles?.plate_number, clientName, o.bay_number]
             .filter(Boolean)
             .some(v => String(v).toLowerCase().includes(q));
-    });
+    };
+    const matchesStatus = (o: WorkOrderList) => {
+        if (statusFilter === "delayed") return o.status === "متأخر" || !!o.is_delayed;
+        if (statusFilter === "today") return new Date(o.created_at).getTime() >= sinceToday;
+        return true; // waiting / in_progress / awaiting_accounting are already server-filtered
+    };
+    const filteredOrders = orders.filter(o => matchesText(o) && matchesStatus(o));
 
     useEffect(() => {
         const interval = setInterval(() => setNow(Date.now()), 1000); // Check every second
@@ -98,19 +131,30 @@ export default function WorkOrdersListPage() {
             if (realtimeTimer.current) clearTimeout(realtimeTimer.current);
             supabase.removeChannel(channel);
         };
-    }, [employeeBranchId, employeeRole, selectedBranchId, branchReady, authLoading, isAuthorized]);
+    }, [employeeBranchId, employeeRole, selectedBranchId, branchReady, authLoading, isAuthorized, statusFilter]);
 
 
 
     const fetchOrders = async () => {
         let query = supabase
             .from('inspection_reports')
-            .select(`id, report_number, status, created_at, estimated_duration, is_delayed, odometer_reading, odometer_unit, bay_number, start_time, elapsed_time, contract_id, contract:contracts(name), vehicles (make, model, plate_number, clients (name)), selected_services`)
-            .neq('status', 'تم الانتهاء')
-            .neq('status', 'ملغى')
-            // NULL-safe: `<>` is false for NULL, so a plain .neq dropped legacy rows with no order_type.
-            .or('order_type.is.null,order_type.neq.sale')
+            .select(`id, report_number, status, workflow_stage, branch_id, order_type, created_at, estimated_duration, is_delayed, odometer_reading, odometer_unit, bay_number, start_time, elapsed_time, contract_id, contract:contracts(name), vehicles (make, model, plate_number, clients (name)), selected_services`)
             .order('created_at', { ascending: false });
+
+        // Narrow by the active chip. "awaiting_accounting" is exactly /audit's pending list
+        // (src/lib/awaitingAccounting.ts: finished, not a sale, not accounted, not removed from
+        // the audit); every other chip works off open orders, so the default view drops
+        // «تم الانتهاء» and «ملغى».
+        if (statusFilter === 'awaiting_accounting') {
+            query = awaitingAccounting(query);
+        } else {
+            // NULL-safe: `<>` is false for NULL, so a plain .neq dropped legacy rows with no order_type.
+            query = query.or('order_type.is.null,order_type.neq.sale');
+            query = query.neq('status', 'تم الانتهاء').neq('status', 'ملغى');
+            if (statusFilter === 'waiting') query = query.eq('status', 'تم الاستلام');
+            else if (statusFilter === 'in_progress') query = query.eq('status', 'قيد العمل');
+            // «متأخر» and «اليوم» are mixed with is_delayed / created_at — narrowed client-side.
+        }
 
         // null = كل الفروع, so no branch predicate at all.
         if (activeBranchId) {
@@ -194,6 +238,44 @@ export default function WorkOrdersListPage() {
                     />
                 </div>
 
+                {/* Status chips — the home card deep-links here with ?status= so these also
+                    read as what the user just clicked. Toggling one is instant (no refetch
+                    when it only narrows client-side). */}
+                <div className="glass-card rounded-xl border border-border p-3 flex flex-wrap items-center gap-2" dir="rtl">
+                    <span className="text-xs font-bold text-muted-foreground shrink-0 ml-2">الحالة:</span>
+                    <StatusChip active={statusFilter === "all"} onClick={() => setStatusFilter("all")}
+                        icon={<ListTodo size={13} />} label="الكل" tone="muted" />
+                    <StatusChip active={statusFilter === "today"} onClick={() => setStatusFilter("today")}
+                        icon={<ListTodo size={13} />} label="اليوم" tone="blue" />
+                    <StatusChip active={statusFilter === "waiting"} onClick={() => setStatusFilter("waiting")}
+                        icon={<Clock size={13} />} label="الانتظار" tone="amber" />
+                    <StatusChip active={statusFilter === "in_progress"} onClick={() => setStatusFilter("in_progress")}
+                        icon={<Wrench size={13} />} label="قيد العمل" tone="emerald" />
+                    <StatusChip active={statusFilter === "delayed"} onClick={() => setStatusFilter("delayed")}
+                        icon={<AlertTriangle size={13} />} label="متأخرة" tone="rose" />
+                    <StatusChip active={statusFilter === "awaiting_accounting"} onClick={() => setStatusFilter("awaiting_accounting")}
+                        icon={<Receipt size={13} />} label="بانتظار المحاسبة" tone="indigo" />
+                    {statusFilter !== "all" && (
+                        <button
+                            type="button"
+                            onClick={() => setStatusFilter("all")}
+                            className="mr-auto px-2 py-1 rounded-lg text-xs text-muted-foreground border border-border hover:text-rose-400 hover:border-rose-500/30 flex items-center gap-1"
+                            title="مسح الفلتر"
+                        >
+                            <X size={12} /> مسح
+                        </button>
+                    )}
+                </div>
+
+                {/* «بانتظار المحاسبة» is shown here for reference; the accounting itself is done on /audit. */}
+                {statusFilter === "awaiting_accounting" && canAudit && (
+                    <div className="flex justify-end">
+                        <Link href={auditHref({ branchId: activeBranchId })} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold text-indigo-400 bg-indigo-500/10 border border-indigo-500/30 hover:bg-indigo-500/20 transition-colors">
+                            افتح التدقيق والمحاسبة <ArrowLeft size={15} />
+                        </Link>
+                    </div>
+                )}
+
                 {loading ? (
                     <div className="flex justify-center p-20"><div className="w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" /></div>
                 ) : filteredOrders.length === 0 ? (
@@ -203,26 +285,8 @@ export default function WorkOrdersListPage() {
                 ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-5">
                         {filteredOrders.map(order => {
-                            let currentLiveSeconds = (order.elapsed_time || 0) * 60;
-                            if (order.status === 'قيد العمل' && order.start_time) {
-                                const startMs = new Date(order.start_time).getTime();
-                                currentLiveSeconds += Math.floor((now - startMs) / 1000);
-                            }
-                            
-                            // An order saved without an estimated time has no countdown (it showed NaN:NaN).
-                            const hasEstimate = Number(order.estimated_duration) > 0;
-                            const totalEstimatedSeconds = hasEstimate ? Number(order.estimated_duration) * 60 : 0;
-                            const remainingSeconds = totalEstimatedSeconds - currentLiveSeconds;
-                            const isTimerDanger = hasEstimate && remainingSeconds <= 0;
-                            
-                            const absRemaining = Math.abs(remainingSeconds);
-                            const fmtHMS = (total: number) => {
-                                const s = Math.max(0, Math.floor(total));
-                                const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
-                                const pad = (n: number) => n.toString().padStart(2, '0');
-                                return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${pad(m)}:${pad(sec)}`;
-                            };
-                            const timeString = fmtHMS(absRemaining);
+                            // Shared with the home page's «ساحة الورشة» card (src/lib/orderTimer.ts).
+                            const { hasEstimate, isTimerDanger, display: timerText } = orderTimer(order, now);
                             // Only what the order actually has; whatever is not set yet goes on one quiet line.
                             const odo = order.odometer_reading ? `${order.odometer_reading.toLocaleString()} ${order.odometer_unit === 'mi' ? 'ميل' : 'كم'}` : '';
                             const facts = [
@@ -238,20 +302,25 @@ export default function WorkOrdersListPage() {
                                 <div>
                                     <div className="flex justify-between items-start mb-4">
                                         <div className="flex flex-col gap-2">
-                                            <span className={`text-xs font-bold px-3 py-1.5 rounded-lg inline-flex items-center gap-1 w-max ${
-                                                order.status === 'تم الانتهاء' ? 'bg-emerald-500/10 text-emerald-500' :
-                                                order.status === 'قيد العمل' ? 'bg-blue-500/10 text-blue-500' :
-                                                'bg-amber-500/10 text-amber-500'
-                                            }`}>
-                                                {order.status}
-                                            </span>
+                                            <StageBadge stage={order.workflow_stage} status={order.status} orderType={order.order_type} services={order.selected_services} className="w-max" />
                                             {order.contract_id && (
                                                 <span className="text-xs font-bold px-2 py-1 rounded-lg w-max bg-amber-500/15 text-amber-400 border border-amber-500/30">
                                                     عقد {order.contract?.name || ""}
                                                 </span>
                                             )}
                                         </div>
-                                        <span className="font-mono text-muted-foreground font-bold text-lg">#{order.report_number}</span>
+                                        <div className="flex flex-col items-end gap-0.5">
+                                            <span className="font-mono text-muted-foreground font-bold text-lg">#{order.report_number}</span>
+                                            {(() => {
+                                                const d = new Date(order.created_at);
+                                                const pad = (n: number) => String(n).padStart(2, '0');
+                                                return (
+                                                    <span className="font-mono text-xs text-muted-foreground/70 whitespace-nowrap">
+                                                        {pad(d.getDate())}/{pad(d.getMonth() + 1)}/{d.getFullYear()} {pad(d.getHours())}:{pad(d.getMinutes())}
+                                                    </span>
+                                                );
+                                            })()}
+                                        </div>
                                     </div>
                                     
                                     <div className="flex items-center gap-4 mb-5">
@@ -279,12 +348,8 @@ export default function WorkOrdersListPage() {
                                     <div className="space-y-3 mb-6">
                                         {hasEstimate ? <div className="flex flex-col items-center justify-center p-4 rounded-xl bg-background/50 border border-border">
                                             <span className="text-sm text-muted-foreground mb-1">الوقت المتبقي</span>
-                                            <div className={`text-4xl font-black font-mono tracking-wider ${isTimerDanger ? 'text-rose-500' : 'text-emerald-500'}`}>
-                                                {order.status === 'قيد العمل' ? (
-                                                    !hasEstimate ? '—' : remainingSeconds > 0 ? timeString : `-${timeString}`
-                                                ) : (
-                                                    order.estimated_duration > 0 ? fmtHMS(order.estimated_duration * 60) : '—'
-                                                )}
+                                            <div className={`text-4xl font-black font-mono tracking-wider ${timerTone(isTimerDanger)}`}>
+                                                {timerText}
                                             </div>
                                         </div> : <p className="text-xs text-muted-foreground">بدون وقت مقدّر للعمل.</p>}
                                         {/* Delay Warning */}
@@ -295,7 +360,9 @@ export default function WorkOrdersListPage() {
                                         )}
                                     </div>
                                 </div>
-                                <div className="flex gap-3">
+                                {/* The next step from the card: same window as on the order page; the card refreshes in place. */}
+                                <div className="flex flex-wrap gap-3">
+                                    <NextStepButton order={order} onDone={fetchOrders} className="flex-1 min-w-[9rem] py-3 rounded-xl" />
                                     <Link href={`/work-orders/${order.id}`} className="flex-1 flex items-center justify-center gap-2 py-3 bg-muted hover:bg-blue-600 hover:text-white text-foreground transition-colors font-bold rounded-xl text-sm whitespace-nowrap border border-transparent hover:border-blue-500 shadow-sm">
                                         تفاصيل الصيانة <ArrowLeft size={18} />
                                     </Link>
@@ -309,5 +376,35 @@ export default function WorkOrdersListPage() {
                 )}
             </div>
         </div>
+    );
+}
+
+type Tone = "muted" | "blue" | "amber" | "emerald" | "rose" | "indigo";
+function StatusChip({ active, onClick, icon, label, tone }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string; tone: Tone }) {
+    const toneCls: Record<Tone, string> = {
+        muted: "bg-muted/40 text-foreground border-border",
+        blue: "bg-blue-500/15 text-blue-400 border-blue-500/30",
+        amber: "bg-amber-500/15 text-amber-400 border-amber-500/30",
+        emerald: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
+        rose: "bg-rose-500/15 text-rose-400 border-rose-500/30",
+        indigo: "bg-indigo-500/15 text-indigo-400 border-indigo-500/30",
+    };
+    const off = "bg-card text-muted-foreground border-border hover:border-blue-500/30 hover:text-blue-400";
+    return (
+        <button
+            type="button"
+            onClick={onClick}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors border inline-flex items-center gap-1.5 ${active ? toneCls[tone] : off}`}
+        >
+            {icon}{label}
+        </button>
+    );
+}
+
+export default function WorkOrdersListPage() {
+    return (
+        <Suspense fallback={<div className="min-h-screen bg-background flex items-center justify-center"><Loader2 className="animate-spin text-emerald-500 w-12 h-12" /></div>}>
+            <WorkOrdersListPageInner />
+        </Suspense>
     );
 }

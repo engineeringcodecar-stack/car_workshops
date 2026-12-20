@@ -12,10 +12,10 @@ const PUBLIC_PREFIXES = ["/login", "/b/", "/share/", "/api/"];
 // address on the public site does not reveal the login page. A page missing from this
 // list only loses the redirect: it still shows nothing without a session.
 const APP_SECTIONS = new Set([
-    "accounting", "alerts", "analytics", "assistant", "audit", "contracts", "customers",
-    "dashboard", "documents", "employees", "my", "inventory", "sales-reports", "sales-plan", "financial-reports", "hr", "inspection",
-    "oversight", "parts-requests", "payroll", "print", "reception", "reports", "services",
-    "settings", "status", "sticker", "suggestions", "technician-report", "warranty",
+    "accounting", "alerts", "announcements", "attendance", "analytics", "assistant", "audit", "contracts", "credit", "customers",
+    "dashboard", "documents", "employees", "my", "inventory", "sales-reports", "sales-plan", "financial-reports", "goals", "hr", "inspection",
+    "oversight", "parts-requests", "payroll", "print", "reception", "reports",
+    "settings", "sticker", "suggestions", "technician-report", "warranty",
     "whatsapp", "work-orders",
 ]);
 
@@ -80,6 +80,6 @@ export function proxy(request: NextRequest) {
 export const config = {
     // Run on every path except Next internals, the favicon and static assets.
     matcher: [
-        "/((?!_next/static|_next/image|favicon.ico|logo.png|robots.txt|sitemap.xml|site/|.*\\.(?:png|jpg|jpeg|gif|svg|ico|pdf)$).*)",
+        "/((?!api/|_next/static|_next/image|favicon.ico|logo.png|robots.txt|sitemap.xml|site/|.*\\.(?:png|jpg|jpeg|gif|svg|ico|pdf)$).*)",
     ],
 };

@@ -12,6 +12,7 @@ import {
 import Link from "next/link";
 import { invoiceMoney } from "@/lib/contracts";
 import { StatTile } from "@/components/shared/StatTile";
+import { ClientAccount } from "@/components/credit/ClientAccount";
 
 type Vehicle = {
     id: string;
@@ -73,6 +74,11 @@ export default function CustomerProfilePage() {
     const [client, setClient] = useState<ClientProfile | null>(null);
     const [reports, setReports] = useState<InspectionReport[]>([]);
     const [loading, setLoading] = useState(true);
+    // «السجل» (vehicles + visits, as before) / «الحساب» (الآجل). /credit opens ?tab=account.
+    const [tab, setTab] = useState<'history' | 'account'>('history');
+    useEffect(() => {
+        if (new URLSearchParams(window.location.search).get('tab') === 'account') setTab('account');
+    }, []);
     // Lifetime totals for the stat tiles — the visits list below is capped at 50
     // rows, so these are computed separately over ALL of the client's reports.
     const [lifetimeStats, setLifetimeStats] = useState<{ visits: number; spent: number; completed: number } | null>(null);
@@ -289,6 +295,19 @@ export default function CustomerProfilePage() {
                     ))}
                 </div>
 
+                {/* ─── Tabs ─── */}
+                <div className="flex gap-2" role="tablist">
+                    {([['history', 'السجل'], ['account', 'الحساب']] as const).map(([k, label]) => (
+                        <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+                            className={`px-4 py-2 rounded-xl text-sm font-bold border transition-colors ${tab === k ? 'bg-rose-600 border-rose-500 text-white' : 'bg-card border-border text-muted-foreground hover:bg-muted'}`}>
+                            {label}
+                        </button>
+                    ))}
+                </div>
+
+                {tab === 'account' && <ClientAccount clientId={client.id} clientName={client.name} clientPhone={client.phone} />}
+
+                {tab === 'history' && (
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
                     {/* ─── Vehicles Panel ─── */}
@@ -420,6 +439,7 @@ export default function CustomerProfilePage() {
                     </div>
 
                 </div>
+                )}
             </div>
         </div>
     );

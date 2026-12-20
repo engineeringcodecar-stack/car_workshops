@@ -41,7 +41,9 @@ const SVC_NAMES: Record<string, string> = {
 // The realtime publication deliberately no longer ships the previous row (that cost the
 // database the whole selected_services payload, old AND new, on every single update —
 // it is what took the workshop offline), so the comparison happens here instead.
-type OrderSnapshot = { status?: string; bay?: string | null; services?: any };
+// stage: workflow_stage, so an update that only moved the stage (wo_transition's hand-over and
+// receive, the migration's backfill) is not mistaken for an edit inside the services.
+type OrderSnapshot = { status?: string; bay?: string | null; stage?: string | null; services?: any };
 
 // Describe what changed inside a work order's services payload, or null if nothing
 // worth announcing. Lifted out of the event handler unchanged so it can run against a
@@ -161,13 +163,13 @@ export default function GlobalRealtimeProvider({ children }: { children: React.R
         (async () => {
             const { data } = await supabase
                 .from('inspection_reports')
-                .select('id, status, bay_number')
+                .select('id, status, bay_number, workflow_stage')
                 .order('created_at', { ascending: false })
                 .limit(500);
             if (cancelled || !data) return;
             data.forEach((r: any) => {
                 if (!snapshotsRef.current.has(r.id)) {
-                    snapshotsRef.current.set(r.id, { status: r.status, bay: r.bay_number });
+                    snapshotsRef.current.set(r.id, { status: r.status, bay: r.bay_number, stage: r.workflow_stage ?? null });
                 }
             });
         })();
@@ -241,7 +243,7 @@ export default function GlobalRealtimeProvider({ children }: { children: React.R
 
                 // 1. New Work Order Created
                 if (payload.eventType === 'INSERT') {
-                    snapshotsRef.current.set(newRecord.id, { status: newRecord.status, bay: newRecord.bay_number });
+                    snapshotsRef.current.set(newRecord.id, { status: newRecord.status, bay: newRecord.bay_number, stage: newRecord.workflow_stage ?? null });
                     if (newRecord.status === 'تم الاستلام') {
                         playNotificationSound();
                         const title = `أمر عمل جديد!`;
@@ -275,6 +277,7 @@ export default function GlobalRealtimeProvider({ children }: { children: React.R
                     snapshotsRef.current.set(id, {
                         status: newRecord.status,
                         bay: newRecord.bay_number,
+                        stage: newRecord.workflow_stage ?? null,
                         services: prev?.services,
                     });
 
@@ -327,8 +330,8 @@ export default function GlobalRealtimeProvider({ children }: { children: React.R
                                     title, text,
                                     icon: 'info', toast: true, position: 'top-end', showConfirmButton: false, timer: 4000, timerProgressBar: true, background: '#0f172a', color: '#8b5cf6'
                                 });
-                            } else {
-                                // Neither status nor bay moved, so the edit is inside the
+                            } else if ((newRecord.workflow_stage ?? null) === (prev.stage ?? null)) {
+                                // Neither status nor bay nor stage moved, so the edit is inside the
                                 // services payload — go read that one row and diff it.
                                 void inspectServiceChange(id, newRecord.report_number);
                             }

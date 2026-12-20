@@ -31,6 +31,8 @@ import {
     ShieldAlert,
     PackageSearch,
     Search,
+    HandCoins,
+    Megaphone,
 } from "lucide-react";
 import GlobalSearch from "./GlobalSearch";
 import ThemeToggle from "./ThemeToggle";
@@ -58,6 +60,7 @@ export function Sidebar() {
         permissionReports,
         permissionEmployees,
         allowedPages,
+        permissions,
         employeeId
     } = useAuth();
     const { t } = useLanguage();
@@ -105,7 +108,7 @@ export function Sidebar() {
     // طلبات قطع الغيار: only while the active branch is the spare-parts branch (with no branch
     // picked, an admin sees it when such a branch exists).
     // Inside the spare-parts branch the menu is the branch's own short list (Abbas's design):
-    // لوحة التحكم، البيع والاستقبال، طلبات قطع الغيار، المخزن، الفواتير، الإعدادات (+ حسابي).
+    // الرئيسية، البيع والاستقبال، طلبات قطع الغيار، المخزن، الفواتير، الإعدادات (+ حسابي).
     const inPartsBranch = !!employeeBranchId && isPartsBranchName(branches.find(b => b.id === employeeBranchId)?.name);
     const partsTabVisible = employeeBranchId
         ? isPartsBranchName(branches.find(b => b.id === employeeBranchId)?.name)
@@ -145,9 +148,11 @@ export function Sidebar() {
         {
             title: "الرئيسية",
             items: [
-                // First, as Abbas asked: what the employee has to do today.
+                // الرئيسية is the home: its card section already surfaces what the employee
+                // has to do today, goals and shop-floor summary, so it leads the list.
+                { href: "/dashboard", label: "الرئيسية", icon: <LayoutDashboard size={20} /> },
+                { href: "/my/goals", label: "أهدافي", icon: <Target size={20} /> },
                 { href: "/my/tasks", label: "مهامي", icon: <ListTodo size={20} /> },
-                { href: "/dashboard", label: "لوحة التحكم", icon: <LayoutDashboard size={20} /> },
                 // المساعد الذكي مخفي مؤقتاً من القائمة (الكود جاهز — يُعاد تفعيله بإزالة التعليق).
                 // { href: "/assistant", label: "المساعد الذكي", icon: <Sparkles size={20} />, roles: ["Owner", "Admin"] },
             ]
@@ -166,6 +171,7 @@ export function Sidebar() {
             items: [
                 { href: "/customers", label: "سجل العملاء والمركبات", icon: <Users size={20} /> },
                 { href: "/contracts", label: "العقود", icon: <Landmark size={20} /> },
+                { href: "/credit", label: "الآجل", icon: <HandCoins size={20} /> },
             ]
         },
         {
@@ -189,6 +195,9 @@ export function Sidebar() {
             title: "الإدارة",
             items: [
                 { href: "/hr/employees", label: "الموظفون", icon: <UserCircle size={20} />, roles: ["Owner", "Admin"] },
+                // «الدوام» hidden from the menu (shifts come from the fingerprint device); /attendance stays for the owner by link.
+                { href: "/goals", label: "المهام الشهرية", icon: <Target size={20} />, roles: ["Owner", "Admin"] },
+                { href: "/announcements", label: "التبليغات", icon: <Megaphone size={20} />, roles: ["Owner", "Admin"] },
                 { href: "/oversight", label: "الرقابة الإدارية", icon: <ShieldAlert size={20} />, roles: ["Owner", "Admin", "BranchManager"] },
                 // { href: "/whatsapp", label: "ربط الواتساب والجدوى", icon: <MessageSquare size={20} /> },
                 { href: "/settings", label: "الإعدادات", icon: <Settings size={20} /> },
@@ -248,11 +257,26 @@ export function Sidebar() {
 
             // Owner and Admin always see every tab.
             if (employeeRole === 'Owner' || employeeRole === 'Admin') return true;
+            // «الدوام» (everyone's shifts, edits): Owner and Admin only, whatever tabs are ticked.
+            if (item.href === '/attendance') return false;
+            // «الأهداف» (goals and bonuses for everyone): Owner and Admin only.
+            if (item.href === '/goals') return false;
+            // «التبليغات» (writing to everyone): Owner and Admin only.
+            if (item.href === '/announcements') return false;
             // A branch manager always has the accounts, plan and sales pages of their branch.
             if (employeeRole === 'BranchManager' && ['/settings', '/sales-plan', '/sales-reports', '/oversight'].includes(item.href)) return true;
             // الرقابة الإدارية: branch managers always; anyone else only when the tab is ticked
             // (their own branch's log; the database decides the same in audit_log_scope).
             if (item.href === '/oversight') return Array.isArray(allowedPages) && allowedPages.includes('oversight');
+
+            // «الآجل»: the same people the database lets read the client ledger (credit_can_read,
+            // migration 20261241): whoever closes invoices, or holds the audit / customers /
+            // financial-reports tab (legacy accounts: as their audit and customers tabs).
+            if (item.href === '/credit') {
+                if ((permissions || []).includes('audit.close')) return true;
+                if (Array.isArray(allowedPages)) return ['audit', 'customers', 'financial-reports'].some(k => allowedPages.includes(k));
+                return employeeRole === 'Supervisor' || employeeRole === 'BranchManager' || !!permissionReception || !!permissionWorkOrders || !!permissionCustomers;
+            }
 
             // Per-tab permissions (الإعدادات → صلاحيات التبويبات): when configured,
             // the allowed_pages list is the single source of truth for this employee.
