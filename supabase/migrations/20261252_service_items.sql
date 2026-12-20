@@ -4,7 +4,9 @@
 --
 -- 1) inventory.item_kind: 'product' (default) or 'service'. First filled from the category «خدمات»
 --    (product_categories.is_service), except the six «بوشه ذراع» parts of فرع قطع الغيار that were put
---    in «خدمات» by mistake (they are parts with a dollar purchase price).
+--    in «خدمات» by mistake (they are parts with a dollar purchase price; 20261253 moves them to «أخرى»),
+--    plus nine labour items that item_master calls a service but that sit in another category
+--    (owner's decision, 2026-12-20).
 -- 2) Taking stock skips a service: the sale line is still written (inventory_sale_lines, with its price,
 --    so the sales count it) but the balance is not touched and no stock move is written.
 -- 3) inventory_item_apply takes item_kind: a service is saved with balance 0, minimum 0 and no purchase price.
@@ -38,6 +40,18 @@ DO $$ BEGIN
               '3e806652-3978-46e9-8816-cb250f6afb3e', '641a874a-36d7-44fb-b3d5-59581aa23088');
     END IF;
 END $$;
+-- The nine item_master services outside «خدمات» (they keep their category).
+UPDATE public.inventory SET item_kind = 'service'
+WHERE item_kind <> 'service' AND id IN (
+    '249e7818-3116-4eed-940e-c77309905472',   -- تنظيف حجر البيئة (بدون فك) V6 — الصناعية
+    'ee2936e1-7340-473e-8df8-797317dc5d6b',   -- تنظيف جويتر — الصناعية
+    'fb90833b-5d09-4d80-94dc-02dc7d4b9b48',   -- تعديل ويل — القطاع
+    '26845f78-2013-4938-9f13-0bdfe97c0280',   -- تنظيف حجر البيئة (بدون فك) V4 — الصناعية
+    'b68e2a3e-07d6-411b-a0d6-e52a5b363937',   -- اجور عمل تبديل هايدروليك الكير يدوي — الصناعية
+    '2c15379d-75f6-4338-8b2c-61e60bb4a688',   -- لحيم -ستد — الصناعية
+    '7ad1c3d5-98da-4d02-8387-519f9619be1b',   -- اجور فحص هايدروليك الكير — القطاع
+    'b173c6b1-1ced-4189-9162-25116a95a440',   -- اجور تبديل فلتر الوقود — الصناعية
+    '8255f8f5-8f8b-4339-8f4b-b8d618067880');  -- اجور عمل تبديل هايدروليك الكير بالجهاز — الصناعية
 
 -- 2) The one place a sale takes stock (direct sales through save_inventory_sale and finished work orders
 --    through sync_work_order_stock both write inventory_sale_lines).
