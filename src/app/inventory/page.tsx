@@ -1,21 +1,21 @@
 "use client";
 
 import { useBranchFilter } from "@/lib/useBranchFilter";
-import { type ChangeEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
-import { issueLabel, parseInventorySheet, type ImportIssue, type ImportMode, type ParsedRow } from "@/lib/inventoryImport";
-import { Download, FileUp, Loader2, Package, Pencil, Plus, RefreshCw, Search, ShieldAlert, Upload } from "lucide-react";
+import { Download, FileUp, Loader2, Package, Pencil, Plus, RefreshCw, Search, ShieldAlert } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
-import { showConfirm, showError, showSuccess } from "@/lib/alerts";
+import { showError } from "@/lib/alerts";
 import {
-    formatInventoryStock, INVENTORY_UNITS, normalizeInventoryHeader,
+    formatInventoryStock, INVENTORY_UNITS,
     stockUnitsPerPackage,
     isServiceItem,
 } from "@/lib/inventory";
 import { StatTile } from "@/components/shared/StatTile";
 import { ItemEditor } from "./ItemEditor";
-import { ALL_PRICE_FIELDS, formatPurchase, formatPurchaseSums, importedPurchaseCurrency, type InventoryPriceField } from "@/lib/inventoryPrices";
+import MurabbaImport from "./MurabbaImport";
+import { ALL_PRICE_FIELDS, formatPurchase, formatPurchaseSums, type InventoryPriceField } from "@/lib/inventoryPrices";
 import { priceColumnsFor } from "@/lib/permissions";
 import { useCan } from "@/lib/useCan";
 import { matchesWords, searchWords } from "@/lib/textMatch";
@@ -31,85 +31,6 @@ type InventoryRow = {
     location: string | null; notes: string | null; created_at: string | null; branches?: { name: string } | null;
 };
 type InventoryColumn = { key: string; label: string; price?: InventoryPriceField; defaultVisible?: boolean; value: (item: InventoryRow, branches: Branch[]) => ReactNode; exportValue?: (item: InventoryRow, branches: Branch[]) => unknown };
-/** skipped: the file's rows left out (header row first, the reason in a last column), to download, fix and import again. */
-type Preview = { mode: ImportMode; fileName: string; sheetName: string; rows: ParsedRow[]; rejected: ImportIssue[]; warned: ImportIssue[]; summary: string[]; skipped: unknown[][] };
-/** What the last import did, kept on screen with every row that had a note. */
-type ImportReport = Omit<Preview, "rows" | "mode"> & { inserted: number; updated: number };
-
-const MODE_LABEL: Record<ImportMode, string> = {
-    full: "تحميل/تحديث المخزن الكامل",
-    new: "مواد جديدة",
-    quantities: "تحديث الكميات",
-    prices: "تحديث الأسعار",
-};
-
-const INVENTORY_HEADERS = [
-    "آخر شراء", "سعر التعئبة 3", "سعر التعئبة 2", "عدد3", "تاريخ الاضافة", "عدد تعبئة 2", "عدد تعبئة 1",
-    "الحد الأدنى", "الشركة", "تعبئة3", "تعبئة2", "تعبئة1", "التعبئة", "موجود المخزن", "المجموعة",
-    "المخزن", "سعر الجملة", "عدد2", "عدد1", "سعر الشراء", "سعر العام", "العدد", "إسم المادة", "ت", "الفرع",
-];
-const NEW_ITEM_HEADERS = [
-    ...INVENTORY_HEADERS.slice(0, 16), "سعر الخاص", "سعر التعبئة 1", "سعر الجملة", "عدد2", "عدد1", "الموقع",
-    "سعر الشراء", "سعر العام", "العدد", "إسم المادة", "ت", "الفرع",
-];
-const QUANTITY_HEADERS = ["المخزن", "العدد", "إسم المادة", "ت", "الفرع"];
-const PRICE_HEADERS = ["آخر شراء", "سعر التعئبة 3", "سعر التعئبة 2", "سعر الخاص", "سعر الجملة", "سعر الشراء", "سعر العام", "إسم المادة", "ت", "الفرع", "سعر التعبئة 1"];
-const TEMPLATE_GUIDE = [
-    ["تمبلت المخزن الموحد — هندسة السيارات"],
-    ["كل سطر مادة واحدة في فرع واحد. المفتاح هو (الفرع، ت)."],
-    ["العدد والأسعار والحد الأدنى بوحدة التعبئة المحددة في العمود (التعبئة)."],
-    ["للرصيد الدقيق: عند غياب العدد، يستخرج النظام الكمية من عدد3 ثم عدد2 ثم عدد1."],
-    ["تحديث الكميات: العدد الجديد يحل محل الرصيد القديم."],
-    ["تحديث الأسعار: الخلية الفارغة تترك السعر الحالي كما هو."],
-    ["تعبئة1 هي الوحدة الكبرى، ثم تعبئة2، ثم تعبئة3؛ عوامل التحويل تعبئة1 إلى 2 وتعبئة2 إلى 3."],
-    ["أسماء التعبئات حرة (تك، صيانة، كارتون…): تُقبل كما هي. ورقة «القوائم» اقتراحات فقط."],
-    ["سطر فيه تعبئة2 أو تعبئة3 وتعبئة1 فارغة يُستورد بتنبيه، وتُنقل تعبئاته مكاناً للأعلى حتى تصحّحه."],
-    ["إذا لم يُدخل سعر تعبئة فرعية، يحسبه النظام من سعر التعبئة الأساسية وعامل التحويل؛ يمكن إدخال سعر مستقل للتعبئة 1/2/3 لتجاوز الحساب."],
-    ["تُقرأ الأعمدة من عناوينها العربية؛ يمكن حذف الأعمدة المحسوبة قبل الاستيراد."],
-];
-
-function buildTemplate(branches: Branch[], units: string[]) {
-    const wb = XLSX.utils.book_new();
-    const add = (name: string, headers: string[]) => {
-        const ws = XLSX.utils.aoa_to_sheet([headers]);
-        ws["!cols"] = headers.map(h => ({ wch: Math.max(12, Math.min(28, h.length + 4)) }));
-        XLSX.utils.book_append_sheet(wb, ws, name);
-    };
-    const guide = XLSX.utils.aoa_to_sheet(TEMPLATE_GUIDE);
-    guide["!cols"] = [{ wch: 110 }];
-    XLSX.utils.book_append_sheet(wb, guide, "الدليل");
-    add("المخزن", INVENTORY_HEADERS);
-    add("مواد جديدة", NEW_ITEM_HEADERS);
-    add("تحديث الكميات", QUANTITY_HEADERS);
-    add("تحديث الأسعار", PRICE_HEADERS);
-    const lists = XLSX.utils.aoa_to_sheet([
-        ["الفرع", "الوحدات"],
-        ...branches.map((branch, index) => [branch.name, units[index] || ""]),
-        ...units.slice(branches.length).map(unit => ["", unit]),
-    ]);
-    XLSX.utils.book_append_sheet(wb, lists, "القوائم");
-    XLSX.writeFile(wb, "تمبلت_المخزن_الموحد.xlsx");
-}
-
-function modeForSheet(name: string): ImportMode | null {
-    const normalized = normalizeInventoryHeader(name);
-    if (normalized.includes("تحديثالكميات")) return "quantities";
-    if (normalized.includes("تحديثالاسعار")) return "prices";
-    if (normalized.includes("موادجديدة")) return "new";
-    if (normalized.includes("المخزن")) return "full";
-    return null;
-}
-
-/** The prices of a price-update row, named: «عام 25,000 • شراء $9». */
-function previewPrices(row: Record<string, unknown>): string {
-    const named: [string, string][] = [["sell_price", "عام"], ["price_unit1", "تعبئة1"], ["price_unit2", "تعبئة2"], ["price_unit3", "تعبئة3"], ["special_price", "خاص"], ["price_wholesale", "جملة"]];
-    const parts = named.filter(([k]) => row[k] !== undefined && row[k] !== null).map(([k, label]) => `${label} ${Number(row[k]).toLocaleString("en-US")}`);
-    if (row.purchase_price !== undefined && row.purchase_price !== null) {
-        const amount = Number(row.purchase_price);
-        parts.push(`شراء ${formatPurchase(amount, importedPurchaseCurrency(amount, row.purchase_currency))}`);
-    }
-    return parts.join(" • ");
-}
 
 function formatMoney(value: number | null | undefined) {
     return value === null || value === undefined ? "—" : `${Number(value).toLocaleString("en-US")} د.ع`;
@@ -117,10 +38,6 @@ function formatMoney(value: number | null | undefined) {
 
 function errorMessage(error: unknown): string {
     return error && typeof error === "object" && "message" in error ? String(error.message) : String(error);
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-    return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 
 const INVENTORY_COLUMNS: InventoryColumn[] = [
@@ -197,15 +114,8 @@ export default function InventoryPage() {
     const [onlyLow, setOnlyLow] = useState(false);
     const [kind, setKind] = useState<"materials" | "services" | "all">("materials");
     const [shown, setShown] = useState(PAGE_ROWS);
-    const [activeTab, setActiveTab] = useState<"list" | "import">("list");
-    const [mode, setMode] = useState<ImportMode>("full");
-    const [workbook, setWorkbook] = useState<XLSX.WorkBook | null>(null);
-    const [fileName, setFileName] = useState("");
-    const [sheetName, setSheetName] = useState("");
-    const [importBranch, setImportBranch] = useState("");
-    const [preview, setPreview] = useState<Preview | null>(null);
-    const [importing, setImporting] = useState(false);
-    const [report, setReport] = useState<ImportReport | null>(null);
+    // ?tab=import opens «استيراد وتحديث» (the reminder links there; its screens keep their step in the address).
+    const [activeTab, setActiveTab] = useState<"list" | "import">(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("tab") === "import" ? "import" : "list");
     const [visibleColumns, setVisibleColumns] = useState<string[]>([]);
     const [columnsReady, setColumnsReady] = useState(false);
     const [columnsMenuOpen, setColumnsMenuOpen] = useState(false);
@@ -236,8 +146,7 @@ export default function InventoryPage() {
         if (error) throw error;
         const rows = (data || []) as Branch[];
         setBranches(rows);
-        if (!importBranch && employeeBranchId) setImportBranch(employeeBranchId);
-    }, [employeeBranchId, importBranch]);
+    }, []);
 
     const fetchInventory = useCallback(async () => {
         setLoading(true);
@@ -304,99 +213,6 @@ export default function InventoryPage() {
         visibleColumns.includes(column.key) && (!column.price || canSee(column.price))
     ), [visibleColumns, canSee]);
 
-    const chooseFile = async (event: ChangeEvent<HTMLInputElement>) => {
-        const file = event.target.files?.[0];
-        setPreview(null);
-        setWorkbook(null);
-        setSheetName("");
-        if (!file) return;
-        try {
-            const bytes = await file.arrayBuffer();
-            const wb = XLSX.read(bytes, { type: "array", cellDates: true });
-            setWorkbook(wb);
-            setFileName(file.name);
-            const preferred = wb.SheetNames.find(name => modeForSheet(name) !== null) || "";
-            setSheetName(preferred);
-            const detectedMode = preferred ? modeForSheet(preferred) : null;
-            if (detectedMode) setMode(detectedMode);
-        } catch {
-            showError("ملف غير صالح", "تعذر قراءة الملف. اختر ملف Excel بصيغة xlsx أو xls.");
-        } finally {
-            event.target.value = "";
-        }
-    };
-
-    const preparePreview = () => {
-        if (!workbook || !sheetName) { showError("اختر ورقة", "اختر ورقة بيانات من الملف قبل المعاينة."); return; }
-        const ws = workbook.Sheets[sheetName];
-        if (!ws) { showError("ورقة غير موجودة", "تعذر العثور على ورقة البيانات المحددة."); return; }
-        const matrix = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: "", raw: true, blankrows: false });
-        if (matrix.length < 2) { showError("لا توجد بيانات", "يجب أن يحتوي الملف على صف عناوين وصف بيانات واحد على الأقل."); return; }
-        const { parsed, rejected, warned, summary } = parseInventorySheet(matrix, modeForSheet(sheetName) || mode, branches, importBranch);
-        const selectedMode = modeForSheet(sheetName) || mode;
-        setReport(null);
-        // Rejected rows are listed (and can be downloaded as they were in the file); the rest can be imported now.
-        if (!parsed.length) {
-            showError("لا يوجد صف صالح", rejected.length ? rejected.slice(0, 6).map(r => `${issueLabel(r)}: ${r.reason}`).join("\n") + (rejected.length > 6 ? `\nوهناك ${rejected.length - 6} صفوف أخرى مرفوضة.` : "") : "الملف لا يحتوي صفوفاً.");
-            setPreview(null);
-            return;
-        }
-        const reasons = new Map<number, string>();
-        for (const r of rejected) reasons.set(r.row, [reasons.get(r.row), r.reason].filter(Boolean).join(" • "));
-        const skipped = reasons.size ? [[...(matrix[0] as unknown[]), "سبب الرفض", "سطر الملف"],
-            ...[...reasons].sort((a, b) => a[0] - b[0]).map(([row, why]) => [...((matrix[row - 1] as unknown[]) || []), why, row])] : [];
-        setPreview({ mode: selectedMode, fileName, sheetName, rows: parsed, rejected, warned, summary, skipped });
-    };
-
-    const commitImport = async () => {
-        if (!preview) return;
-        const confirmed = await showConfirm(
-            "تأكيد تحديث المخزن",
-            `سيتم تطبيق ${preview.rows.length.toLocaleString("en-US")} صف في وضع «${MODE_LABEL[preview.mode]}».${preview.warned.length ? ` منها ${preview.warned.length.toLocaleString("en-US")} عليها تنبيه.` : ""}${preview.rejected.length ? ` يُرفض ${preview.rejected.length.toLocaleString("en-US")} صف (نزّل قائمتها وصحّحها ثم استوردها لاحقاً).` : ""} سيتم التراجع عن العملية كاملة إذا فشل أي صف.`,
-            "تطبيق التحديث",
-            false
-        );
-        if (!confirmed) return;
-        setImporting(true);
-        try {
-            const payload = preview.rows.map(row => Object.fromEntries(Object.entries(row).filter(([key]) => !key.startsWith("__"))));
-            const { data, error } = await supabase.rpc("import_inventory_rows", { p_mode: preview.mode, p_rows: payload as unknown as import("@/lib/types").Json });
-            if (error) throw error;
-            const result = asRecord(data);
-            const inserted = Number(result.inserted || 0);
-            const updated = Number(result.updated || 0);
-            showSuccess("اكتمل الاستيراد", `أضيف ${inserted.toLocaleString("en-US")} مادة، وحُدّث ${updated.toLocaleString("en-US")} صف.`);
-            // The report stays on screen: every row with a note, by ت and name, imported with a warning or rejected.
-            setReport({ fileName: preview.fileName, sheetName: preview.sheetName, rejected: preview.rejected, warned: preview.warned, summary: preview.summary, skipped: preview.skipped, inserted, updated });
-            setPreview(null);
-            setWorkbook(null);
-            setFileName("");
-            await fetchInventory();
-        } catch (error: unknown) {
-            showError("لم يكتمل الاستيراد", errorMessage(error) || "تعذر تطبيق الملف. لم يتم حفظ أي جزء من الدفعة.");
-        } finally {
-            setImporting(false);
-        }
-    };
-
-    // Every row with a note: ت, name, file row, imported with a warning or rejected, and why.
-    const downloadReport = (r: { fileName: string; rejected: ImportIssue[]; warned: ImportIssue[] }) => {
-        const rows = [["ت", "إسم المادة", "سطر الملف", "الحالة", "الملاحظة"],
-            ...[...r.rejected.map(i => ({ ...i, state: "رُفض — لم يُستورد" })), ...r.warned.map(i => ({ ...i, state: "تنبيه — استُورد" }))]
-                .sort((a, b) => a.row - b.row).map(i => [i.key, i.name, i.row, i.state, i.reason])];
-        const wb = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), "التقرير");
-        XLSX.writeFile(wb, `تقرير الاستيراد - ${r.fileName.replace(/\.xlsx?$/i, "")}.xlsx`);
-    };
-
-    // The rejected rows as they were in the file, plus why: fix them there and import that file again.
-    const downloadSkipped = (r: { skipped: unknown[][]; sheetName: string; fileName: string } | null) => {
-        if (!r?.skipped.length) return;
-        const wb = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(r.skipped), r.sheetName.slice(0, 31) || "المخزن");
-        XLSX.writeFile(wb, `صفوف مرفوضة - ${r.fileName.replace(/\.xlsx?$/i, "")}.xlsx`);
-    };
-
     const exportInventory = () => {
         const headers = activeColumns.map(column => column.label);
         const rows = filteredItems.map(item => Object.fromEntries(activeColumns.map(column => [
@@ -437,7 +253,7 @@ export default function InventoryPage() {
                     onClose={() => { setEditing(null); setAdding(false); }} onSaved={() => { setEditing(null); setAdding(false); fetchInventory(); }} onRefresh={fetchInventory} />}
                 {!loading && counts.materials > 0 && counts.withStock === 0 && (
                     <div className="rounded-2xl border border-blue-500/30 bg-blue-500/10 p-4 text-sm text-blue-200">
-                        كل المواد رصيدها صفر: الأرصدة لم تُدخل بعد. تُدخل مرة واحدة عند الجرد (ساعة الصفر) من «استيراد وتحديث ← تحديث الكميات»، وبعدها يظهر النافد والمنخفض الحقيقي.
+                        كل المواد رصيدها صفر: الأرصدة لم تُدخل بعد. تُدخل مرة واحدة عند الجرد (ساعة الصفر) من «استيراد وتحديث» (زر «الكميات بس»)، وبعدها يظهر النافد والمنخفض الحقيقي.
                     </div>
                 )}
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -492,62 +308,8 @@ export default function InventoryPage() {
                         <button onClick={() => setShown(n => n + PAGE_ROWS * 2)} className="px-4 py-2 rounded-xl border border-border font-bold text-foreground hover:bg-muted">عرض المزيد</button>
                     </div>
                 )}
-            </> : <div className="max-w-5xl space-y-5">
-                <div className="glass-card rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
-                    <div><h2 className="font-bold text-lg">ملف المخزن</h2><p className="text-sm text-muted-foreground mt-1">ارفع ملف النموذج، اختر ورقة البيانات، ثم راجع المعاينة قبل التطبيق.</p></div>
-                    <button onClick={() => buildTemplate(branches, unitOptions)} className="px-4 py-2 rounded-xl border border-emerald-500/30 text-emerald-400 font-bold"><Download size={16} className="inline ml-2" />تنزيل التمبلت</button>
-                </div>
-                <div className="glass-card rounded-2xl p-5 space-y-4">
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                        <label className="space-y-2"><span className="text-sm font-bold">نوع العملية</span><select value={mode} onChange={e => { setMode(e.target.value as ImportMode); setPreview(null); }} className="input-field w-full">{Object.entries(MODE_LABEL).map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-                        <label className="space-y-2"><span className="text-sm font-bold">فرع الاستيراد الافتراضي</span><select value={importBranch} onChange={e => { setImportBranch(e.target.value); setPreview(null); }} className="input-field w-full"><option value="">اختر الفرع إذا لم يكن في الملف</option>{branches.filter(b => allBranches || b.id === employeeBranchId).map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>
-                        <label className="space-y-2"><span className="text-sm font-bold">ملف Excel</span><input type="file" accept=".xlsx,.xls" onChange={chooseFile} className="block w-full text-sm file:ml-3 file:rounded-lg file:border-0 file:bg-rose-600 file:px-3 file:py-2 file:text-white" /></label>
-                    </div>
-                    {workbook && <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div className="text-sm text-muted-foreground self-center">الملف: <b className="text-foreground">{fileName}</b></div>
-                        <label className="space-y-2"><span className="text-sm font-bold">ورقة البيانات</span><select value={sheetName} onChange={e => { setSheetName(e.target.value); setPreview(null); const detected = modeForSheet(e.target.value); if (detected) setMode(detected); }} className="input-field w-full"><option value="">اختر ورقة</option>{workbook.SheetNames.map(name => <option key={name} value={name}>{name}</option>)}</select></label>
-                        <div className="md:col-span-2 flex flex-wrap gap-2"><button onClick={preparePreview} className="px-5 py-2.5 rounded-xl bg-rose-600 text-white font-bold"><Upload size={16} className="inline ml-2" />معاينة الصفوف</button><span className="text-xs text-muted-foreground self-center">الرفع يطابق العناوين العربية ويتجاهل الأعمدة الإضافية والمحسوبة.</span></div>
-                    </div>}
-                </div>
-                {report && !preview && <div className="glass-card rounded-2xl p-5 space-y-4">
-                    <div><h3 className="text-lg font-bold">تقرير الاستيراد</h3><p className="text-sm text-muted-foreground">{report.fileName} • {report.sheetName} • أضيف {report.inserted.toLocaleString("en-US")} مادة، وحُدّث {report.updated.toLocaleString("en-US")} صف</p></div>
-                    {report.warned.length + report.rejected.length === 0 ? <p className="text-sm text-emerald-500 font-bold">كل الصفوف استُوردت بدون ملاحظات.</p>
-                        : <ImportIssues summary={report.summary} warned={report.warned} rejected={report.rejected} done
-                            onDownloadRejected={report.skipped.length > 0 ? () => downloadSkipped(report) : undefined} onDownloadReport={() => downloadReport(report)} />}
-                </div>}
-                {preview && <div className="glass-card rounded-2xl p-5 space-y-4">
-                    <div className="flex flex-wrap justify-between items-center gap-3"><div><h3 className="text-lg font-bold">المعاينة: {MODE_LABEL[preview.mode]}</h3><p className="text-sm text-muted-foreground">{preview.fileName} • {preview.sheetName} • {preview.rows.length.toLocaleString("en-US")} صف صالح</p></div><button onClick={commitImport} disabled={importing} className="px-5 py-2.5 rounded-xl bg-emerald-600 disabled:opacity-60 text-white font-bold">{importing ? <><Loader2 className="animate-spin inline ml-2" size={16} />جارٍ التطبيق...</> : "تطبيق الاستيراد"}</button></div>
-                    <ImportIssues summary={preview.summary} warned={preview.warned} rejected={preview.rejected} done={false}
-                        onDownloadRejected={preview.skipped.length > 0 ? () => downloadSkipped(preview) : undefined} onDownloadReport={() => downloadReport(preview)} />
-                    <div className="overflow-auto border border-border rounded-xl"><table className="w-full text-sm"><thead className="bg-muted"><tr><th className="p-2">سطر الملف</th><th className="p-2">الفرع</th><th className="p-2">ت</th><th className="p-2">المادة</th><th className="p-2">العدد / الأسعار</th></tr></thead><tbody>{preview.rows.slice(0,20).map(row => <tr key={`${row.__key}:${row.__row}`} className="border-t border-border"><td className="p-2 text-center">{row.__row}</td><td className="p-2">{branches.find(b => b.id === row.branch_id)?.name}</td><td className="p-2 font-mono">{row.murabba_id as string}</td><td className="p-2">{String(row.name || "—")}</td><td className="p-2">{row.quantity !== undefined ? String(row.quantity) : previewPrices(row) || "—"}</td></tr>)}</tbody></table></div>
-                    {preview.rows.length > 20 && <p className="text-xs text-muted-foreground">معروض أول 20 صفًا؛ سيتم إرسال كل الصفوف الصالحة ({preview.rows.length.toLocaleString("en-US")}).</p>}
-                </div>}
-            </div>}
+            </> : <MurabbaImport branches={branches.filter(b => allBranches || b.id === employeeBranchId)}
+                defaultBranch={(allBranches && selectedBranch) || employeeBranchId || ""} onApplied={fetchInventory} />}
         </div>
     );
-}
-
-/** The rows of an import that need a look, by ت and name: imported with a warning, or rejected. */
-function ImportIssues({ summary, warned, rejected, done, onDownloadRejected, onDownloadReport }: {
-    summary: string[]; warned: ImportIssue[]; rejected: ImportIssue[]; done: boolean;
-    onDownloadRejected?: () => void; onDownloadReport: () => void;
-}) {
-    const list = (items: ImportIssue[]) => <ul className="max-h-56 overflow-y-auto text-xs space-y-1 list-disc pr-5">
-        {items.map((i, k) => <li key={k}><b>{issueLabel(i)}</b>: {i.reason}</li>)}
-    </ul>;
-    return <div className="space-y-3">
-        {summary.length > 0 && <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3 text-sm text-foreground space-y-1">{summary.map((n, i) => <p key={i} className="font-bold">{n}</p>)}</div>}
-        {(warned.length > 0 || rejected.length > 0) && <div className="flex flex-wrap gap-2">
-            <button onClick={onDownloadReport} className="px-3 py-1.5 rounded-lg border border-border text-foreground font-bold hover:bg-muted flex items-center gap-1.5 text-sm"><Download size={14} />تنزيل تقرير الملاحظات</button>
-            {onDownloadRejected && <button onClick={onDownloadRejected} className="px-3 py-1.5 rounded-lg border border-rose-500/40 text-foreground font-bold hover:bg-rose-500/10 flex items-center gap-1.5 text-sm"><Download size={14} />تنزيل الصفوف المرفوضة كما في الملف</button>}
-        </div>}
-        {warned.length > 0 && <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-foreground space-y-2">
-            <p className="font-bold">تنبيه — {done ? "استُوردت" : "ستُستورد"} ({warned.length.toLocaleString("en-US")} صف): راجعها وصحّحها لاحقاً.</p>
-            {list(warned)}
-        </div>}
-        {rejected.length > 0 && <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-foreground space-y-2">
-            <p className="font-bold">رفض — {done ? "لم تُستورد" : "لن تُستورد"} ({rejected.length.toLocaleString("en-US")} صف): صحّحها في الملف واستوردها مرة ثانية.</p>
-            {list(rejected)}
-        </div>}
-    </div>;
 }

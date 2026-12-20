@@ -32,7 +32,7 @@ export default function NeedsAttentionCard() {
     const { employeeRole, employeeBranchId } = auth;
     // «بانتظار المحاسبة» leads to /audit; an account without /audit gets the work-orders filter.
     const canAudit = canOpenAudit(auth);
-    const [items, setItems] = useState<Item[] | null>(null);
+    const [loaded, setItems] = useState<Item[] | null>(null);
     const [selectedBranchId] = useBranchFilter(); // the sidebar's branch ("" = all)
     const isBranchAdmin = employeeRole === "Owner" || employeeRole === "Admin";
     const branchId = isBranchAdmin ? (selectedBranchId || null) : employeeBranchId;
@@ -40,6 +40,24 @@ export default function NeedsAttentionCard() {
     const [tick, setTick] = useState(0);
     const anns = useMyAnnouncements(!!employeeRole, tick);
     const [creating, setCreating] = useState(false);
+    // «استيراد وتحديث» (20261255): a branch manager whose branch has not been updated from المربع for 7 days or more.
+    const [staleStock, setStaleStock] = useState<Item | null>(null);
+    useEffect(() => {
+        if (employeeRole !== "BranchManager" || !employeeBranchId) return;
+        let cancelled = false;
+        supabase.rpc("inventory_import_status" as never).then(({ data, error }) => {
+            if (cancelled || error || !Array.isArray(data)) return;
+            const row = (data as { branch_id: string; last_import_at: string | null }[]).find(r => r.branch_id === employeeBranchId);
+            if (!row) return;
+            const days = row.last_import_at ? Math.floor((Date.now() - new Date(row.last_import_at).getTime()) / 86400000) : null;
+            setStaleStock(days !== null && days < 7 ? null : {
+                icon: <Package size={18} />, countInTitle: true, count: days ?? 1, href: "/inventory?tab=import",
+                title: days === null ? "مخزن الفرع ما تحدّث من المربع بعد" : `مخزن الفرع ما تحدّث من المربع من ${enNum(days)} يوم`,
+                tone: "text-amber-400 bg-amber-500/10 border-amber-500/20 hover:bg-amber-500/15",
+            });
+        });
+        return () => { cancelled = true; };
+    }, [employeeRole, employeeBranchId]);
     useEffect(() => {
         if (!employeeRole) return;
         let t: ReturnType<typeof setTimeout> | null = null;
@@ -124,7 +142,8 @@ export default function NeedsAttentionCard() {
     }, [employeeRole, branchId, tick, canAudit]);
 
     if (!employeeRole) return null;
-    if (!items) return null;
+    if (!loaded) return null;
+    const items = staleStock && employeeRole === "BranchManager" ? [...loaded, staleStock] : loaded;
 
     const newButton = isBranchAdmin && (
         <button type="button" onClick={() => setCreating(true)}
