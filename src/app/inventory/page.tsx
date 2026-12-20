@@ -4,7 +4,7 @@ import { useBranchFilter } from "@/lib/useBranchFilter";
 import { type ChangeEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 import { issueLabel, parseInventorySheet, type ImportIssue, type ImportMode, type ParsedRow } from "@/lib/inventoryImport";
-import { Boxes, ChevronDown, Download, FileUp, Loader2, Package, Pencil, Plus, RefreshCw, Search, ShieldAlert, ShoppingCart, TrendingUp, Upload } from "lucide-react";
+import { Boxes, Download, FileUp, Loader2, Package, Pencil, Plus, RefreshCw, Search, ShieldAlert, ShoppingCart, Snowflake, TrendingUp, Upload } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
@@ -22,6 +22,7 @@ import { matchesWords, searchWords } from "@/lib/textMatch";
 import { fetchAllPaged } from "@/lib/paged";
 import { CategoryChips, ItemCards, orderQuantity, ShortageList, StatusTiles, type Category, type ShortageRow, type StockStatus } from "./StockOverview";
 import { BranchPicker, formatCount, InsightPanels, PeriodPicker, Section, type InsightRow } from "./StockInsights";
+import { StagnantPlan, type StagnantRow, ACTIONS as STAGNANT_ACTIONS } from "./StagnantPlan";
 
 type Branch = { id: string; name: string };
 type InventoryRow = {
@@ -233,7 +234,16 @@ export default function InventoryPage() {
     const [salesAt, setSalesAt] = useState(0); // when the sales were read: «now» for the period
     const [ledgerStart, setLedgerStart] = useState<number | null>(null);
     const [period, setPeriod] = useState(30);
-    const [listOpen, setListOpen] = useState(true);
+    // Which sections are open (each folds; remembered on this device). Open unless closed.
+    const [open, setOpen] = useState<Record<string, boolean>>(() => {
+        if (typeof window === "undefined") return {};
+        try { const v = JSON.parse(localStorage.getItem("inventorySections") || "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; }
+    });
+    useEffect(() => { try { localStorage.setItem("inventorySections", JSON.stringify(open)); } catch {} }, [open]);
+    const isOpen = (k: string) => open[k] !== false;
+    const toggle = (k: string) => setOpen(o => ({ ...o, [k]: o[k] === false }));
+    const listOpen = open.list !== false;
+    const setListOpen = (v: boolean) => setOpen(o => (o.list !== false) === v ? o : { ...o, list: v });
     const [kind, setKind] = useState<"materials" | "services" | "all">("materials");
     const [shown, setShown] = useState(PAGE_ROWS);
     const [activeTab, setActiveTab] = useState<"list" | "import">("list");
@@ -458,8 +468,9 @@ export default function InventoryPage() {
         const materials = viewItems.filter(i => stockState(i) !== "service");
         const find = (i: InventoryRow) => codeOf(i) || i.name;
         const withStats = materials.map(i => ({ i, s: statsOf(i) }));
-        const sold: InsightRow[] = withStats.filter(x => x.s.qty > 0).sort((a, b) => b.s.qty - a.s.qty).slice(0, 6).map(({ i, s }) => ({
-            key: i.id, name: i.name, find: find(i), value: `${formatCount(s.qty)} ${unitOf(i)}`, tone: "text-emerald-400",
+        const soldTop = withStats.filter(x => x.s.qty > 0).sort((a, b) => b.s.qty - a.s.qty).slice(0, 5);
+        const sold: InsightRow[] = soldTop.map(({ i, s }) => ({
+            key: i.id, name: i.name, find: find(i), value: `${formatCount(s.qty)} ${unitOf(i)}`, tone: "text-emerald-400", weight: s.qty / soldTop[0].s.qty,
             sub: canSee("sell_price") && s.rev ? `${formatCount(s.rev)} د.ع` : (i.main_category_id && categoryName.get(i.main_category_id)) || i.category || undefined,
         }));
         let profit: InsightRow[] | null = null, usdSold = 0;
@@ -476,22 +487,25 @@ export default function InventoryPage() {
                 }
                 if (p > 0) rows.push({ i, p, rev });
             }
-            profit = rows.sort((a, b) => b.p - a.p).slice(0, 6).map(({ i, p, rev }) => ({
-                key: i.id, name: i.name, find: find(i), value: `${formatCount(p)} د.ع`, tone: "text-amber-400",
+            const top = rows.sort((a, b) => b.p - a.p).slice(0, 5);
+            profit = top.map(({ i, p, rev }) => ({
+                key: i.id, name: i.name, find: find(i), value: `${formatCount(p)} د.ع`, tone: "text-amber-400", weight: p / top[0].p,
                 sub: rev ? `هامش ${Math.round(p / rev * 100)}%` : undefined,
             }));
         }
         const cover: InsightRow[] = materials.map(i => ({ i, d: coverOf(i) })).filter((x): x is { i: ViewRow; d: number } => x.d !== null)
-            .sort((a, b) => a.d - b.d).slice(0, 6).map(({ i, d }) => ({
-                key: i.id, name: i.name, find: find(i), value: days(d),
+            .sort((a, b) => a.d - b.d).slice(0, 5).map(({ i, d }) => ({
+                key: i.id, name: i.name, find: find(i), value: days(d), weight: Math.max(0.05, 1 - d / 30),
                 tone: d < 7 ? "text-rose-400" : d < 14 ? "text-amber-400" : "text-emerald-400",
                 sub: `الرصيد ${formatInventoryStock(i)}`,
             }));
         const stagnantRows = materials.filter(isStagnant);
         const value = (i: ViewRow) => (i.members || [i]).reduce((s, m) => s + (m.purchase_currency === "USD" ? 0 : Math.max(0, Number(m.quantity || 0)) * Number(m.purchase_price || 0)), 0);
         const prices = canSee("purchase_price");
-        const stagnant: InsightRow[] = [...stagnantRows].sort((a, b) => prices ? value(b) - value(a) : Number(b.quantity) - Number(a.quantity)).slice(0, 6).map(i => ({
-            key: i.id, name: i.name, find: find(i), tone: "text-sky-400",
+        const stagnantTop = [...stagnantRows].sort((a, b) => prices ? value(b) - value(a) : Number(b.quantity) - Number(a.quantity)).slice(0, 5);
+        const weigh = (i: ViewRow) => prices ? value(i) : Number(i.quantity || 0);
+        const stagnant: InsightRow[] = stagnantTop.map(i => ({
+            key: i.id, name: i.name, find: find(i), tone: "text-sky-400", weight: weigh(stagnantTop[0]) ? weigh(i) / weigh(stagnantTop[0]) : undefined,
             value: prices && value(i) ? `${formatCount(value(i))} د.ع` : String(formatInventoryStock(i)),
             sub: prices ? `الرصيد ${formatInventoryStock(i)}` : (i.main_category_id && categoryName.get(i.main_category_id)) || undefined,
         }));
@@ -499,10 +513,70 @@ export default function InventoryPage() {
         return { sold, profit, cover, stagnant, stagnantCount: stagnantRows.length, stagnantValue, usdSold };
     }, [viewItems, statsOf, periodStats, coverOf, isStagnant, canSee, categoryName]);
 
-    const findStatus = (st: StockStatus) => {
-        setStatus(st); setListOpen(true);
-        setTimeout(() => document.getElementById("inventory-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+    // «الراكد وخطة التصريف»: per branch row (an action is taken in a branch), the most money first.
+    const lastSaleAll = useMemo(() => {
+        const m = new Map<string, string>();
+        for (const [id, lines] of saleLines) m.set(id, lines.reduce((a, l) => l.at > a ? l.at : a, ""));
+        return m;
+    }, [saleLines]);
+    const stagnantPlan = useMemo(() => {
+        const money = canSee("purchase_price"), sell = canSee("sell_price");
+        const since = salesAt - period * DAY;
+        const rows: StagnantRow[] = [];
+        let newCount = 0, stockValue = 0;
+        const CONSUMABLE = /زيت|زيوت|فلتر|فلاتر|سوائل|سائل|بواجي|دهن|شحم|منظف/;
+        for (const i of branchItems) {
+            if (stockState(i) === "service") continue;
+            const q = Number(i.quantity || 0);
+            const pp = Number(i.purchase_price || 0), usd = i.purchase_currency === "USD";
+            if (money && q > 0 && !usd) stockValue += q * pp;
+            if (q <= 0 || periodStats.get(i.id)?.qty) continue;
+            const added = i.created_at ? new Date(i.created_at).getTime() : null;
+            if (added && added > since) { newCount++; continue; } // too new to call stagnant
+            const cat = (i.main_category_id && categoryName.get(i.main_category_id)) || i.category || "";
+            const value = money && !usd ? q * pp : 0;
+            const sp = Number(i.sell_price || 0);
+            // The same item in other branches that sold it in the period: the best seller first.
+            const target = (byKey.get(itemKey(i)) || []).filter(o => o.branch_id !== i.branch_id)
+                .map(o => ({ o, sold: periodStats.get(o.id)?.qty || 0 })).filter(x => x.sold > 0).sort((a, b) => b.sold - a.sold)[0];
+            const last = lastSaleAll.get(i.id) || null;
+            const high = money ? value >= 250_000 : q >= 10;
+            let action: StagnantRow["action"], actionText: string, price: string | null = null;
+            if (target) { action = "transfer"; actionText = `انقلها لـ${branchName(target.o)} — باعت ${formatCount(target.sold)} ${unitOf(i)}`; }
+            else if (!last && high && i.supplier) { action = "return"; actionText = `راجع ${i.supplier} للإرجاع أو التبديل`; }
+            else if (CONSUMABLE.test(cat + " " + i.name)) { action = "offer"; actionText = "يقترحها المشرف بالصيانة على سيارات الساحة"; }
+            else if (high) { action = "discount"; actionText = "عرض أو خصم لتصريفها"; }
+            else { action = "watch"; actionText = "قيمتها قليلة — راقبها"; }
+            if (sell && sp > 0 && (action === "discount" || action === "offer" || action === "return")) {
+                // A sale price: 15% off, never under the purchase price + 5% (dinar items, when it is visible).
+                const floor = money && !usd && pp > 0 ? pp * 1.05 : sp * 0.8;
+                const p = Math.ceil(Math.max(floor, sp * 0.85) / 250) * 250;
+                if (p < sp) price = `${formatCount(p)} د.ع بدل ${formatCount(sp)}`;
+            }
+            rows.push({
+                id: i.id, name: i.name, code: codeOf(i), branch: branchName(i), category: cat,
+                stock: String(formatInventoryStock(i)), qty: q, unit: unitOf(i),
+                value, usd: money && usd ? q * pp : 0, sellValue: sell ? q * sp : 0,
+                lastSale: last, ageDays: added ? (salesAt - added) / DAY : null, supplier: i.supplier,
+                action, actionText, price,
+            });
+        }
+        rows.sort((a, b) => b.value - a.value || b.sellValue - a.sellValue || b.qty - a.qty);
+        return { rows, newCount, stockValue, value: rows.reduce((s, r) => s + r.value, 0) };
+    }, [branchItems, periodStats, salesAt, period, canSee, categoryName, byKey, lastSaleAll, branchName]);
+    const exportStagnant = (list: StagnantRow[]) => {
+        const money = canSee("purchase_price");
+        const rows = list.map((r, i) => ({
+            "#": i + 1, "الفرع": r.branch, "ت / كود المادة": r.code, "إسم المادة": r.name, "القسم": r.category, "الرصيد": r.stock,
+            ...(money ? { "القيمة بسعر الشراء (د.ع)": Math.round(r.value), "القيمة بالدولار": r.usd ? Math.round(r.usd) : "" } : {}),
+            "آخر بيع": r.lastSale ? new Date(r.lastSale).toLocaleDateString("en-GB") : "ما انباعت",
+            "عمر المادة (يوم)": r.ageDays !== null ? Math.round(r.ageDays) : "", "الإجراء": STAGNANT_ACTIONS[r.action].label, "التفصيل": r.actionText, "سعر مقترح": r.price || "",
+        }));
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), "خطة التصريف");
+        XLSX.writeFile(wb, `خطة_تصريف_الراكد_${new Date().toISOString().slice(0, 10)}.xlsx`);
     };
+
     const findInList = (text: string) => {
         setStatus("all"); setCategory(""); setSearch(text); setListOpen(true);
         setTimeout(() => document.getElementById("inventory-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
@@ -693,7 +767,7 @@ export default function InventoryPage() {
                         <button onClick={exportInventory} className="px-3 py-2 rounded-xl border border-emerald-500/30 text-emerald-400 font-bold text-sm"><Download size={16} className="inline ml-1.5" />تصدير</button>
                     </div>
                 </div>
-                <Section title="حالة المخزن" icon={<Package size={18} />} tone="text-rose-400 bg-rose-500/10"
+                <Section open={isOpen("status")} onToggle={() => toggle("status")} title="حالة المخزن" icon={<Package size={18} />} tone="text-rose-400 bg-rose-500/10"
                     sub={combined ? "مجموع كل الفروع" : (branches.find(b => b.id === (allBranches ? selectedBranch : employeeBranchId))?.name || "")}
                     actions={<button onClick={() => setShowShortages(v => !v)}
                         className={`px-3 py-2 rounded-xl border text-sm font-bold flex items-center gap-1.5 ${showShortages ? "bg-amber-500 text-black border-amber-400" : "border-amber-500/40 bg-amber-500/10 text-amber-300"}`}>
@@ -705,13 +779,20 @@ export default function InventoryPage() {
                             : undefined} />
                     {showShortages && <ShortageList rows={shortages} onExport={exportShortages} onClose={() => setShowShortages(false)} />}
                 </Section>
-                <Section title="البيع والربح" icon={<TrendingUp size={18} />} tone="text-emerald-400 bg-emerald-500/10"
+                <Section open={isOpen("sales")} onToggle={() => toggle("sales")} title="البيع والربح" sub={`آخر ${period} يوم • ${combined ? "كل الفروع" : "الفرع المختار"}`} icon={<TrendingUp size={18} />} tone="text-emerald-400 bg-emerald-500/10"
                     actions={<PeriodPicker value={period} onChange={setPeriod} ledgerStart={ledgerStart} now={salesAt} />}>
                     <InsightPanels period={period} onFind={findInList} sold={insights.sold} profit={insights.profit} cover={insights.cover} stagnant={insights.stagnant}
                         profitFoot={insights.usdSold ? "المواد المشتراة بالدولار ما داخلة بحساب الربح (ماكو سعر صرف مخزون)." : "الربح = المبيع − الكمية × سعر الشراء الحالي."}
-                        stagnantFoot={<>{formatCount(insights.stagnantCount)} مادة راكدة{insights.stagnantValue ? <> • قيمتها {insights.stagnantValue}</> : null}{insights.stagnantCount > 6 && <> — <button type="button" className="underline text-sky-300" onClick={() => findStatus("stagnant")}>عرض الكل</button></>}</>} />
+                        stagnantFoot={<>{formatCount(insights.stagnantCount)} مادة راكدة{insights.stagnantValue ? <> • قيمتها {insights.stagnantValue}</> : null}{insights.stagnantCount > 0 && <> — <button type="button" className="underline text-sky-300" onClick={() => { setOpen(o => ({ ...o, stagnant: true })); setTimeout(() => document.getElementById("inventory-stagnant")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); }}>التفاصيل وخطة التصريف</button></>}</>} />
                 </Section>
-                <Section id="inventory-list" title="قائمة المواد" icon={<Boxes size={18} />} tone="text-sky-400 bg-sky-500/10"
+                <Section id="inventory-stagnant" open={isOpen("stagnant")} onToggle={() => toggle("stagnant")} title="الراكد وخطة التصريف" icon={<Snowflake size={18} />} tone="text-sky-400 bg-sky-500/10"
+                    sub={`${formatCount(stagnantPlan.rows.length)} مادة ما انباعت آخر ${period} يوم${stagnantPlan.value ? ` • ${formatCount(stagnantPlan.value)} د.ع واگفة` : ""}`}
+                    actions={<PeriodPicker value={period} onChange={setPeriod} ledgerStart={ledgerStart} now={salesAt} />}>
+                    <StagnantPlan rows={stagnantPlan.rows} period={period} newCount={stagnantPlan.newCount} money={canSee("purchase_price")}
+                        stockValue={stagnantPlan.stockValue} showBranches={combined} ledgerDays={ledgerStart && salesAt ? Math.max(1, Math.ceil((salesAt - ledgerStart) / DAY)) : null}
+                        onFind={findInList} onExport={exportStagnant} />
+                </Section>
+                <Section id="inventory-list" open={listOpen} onToggle={() => toggle("list")} title="قائمة المواد" icon={<Boxes size={18} />} tone="text-sky-400 bg-sky-500/10"
                     sub={<span className="tabular-nums">{filteredItems.length.toLocaleString("en-US")} من {(kind === "services" ? counts.services : kind === "all" ? counts.materials + counts.services : counts.materials).toLocaleString("en-US")}{status !== "all" ? " • مفلترة حسب الحالة" : ""}{combined ? " • مجموع كل الفروع" : ""}</span>}
                     actions={<>
                         <div className="flex rounded-xl border border-border overflow-hidden text-sm font-bold" role="group" aria-label="النوع">
@@ -719,13 +800,9 @@ export default function InventoryPage() {
                                 <button key={k} onClick={() => setKind(k)} aria-pressed={kind === k} className={`px-3 py-1.5 ${kind === k ? "bg-rose-600 text-white" : "bg-card text-muted-foreground hover:bg-muted"}`}>{label}</button>)}
                         </div>
                         {(status !== "all" || category || search) && <button onClick={() => { setStatus("all"); setCategory(""); setSearch(""); }} className="px-3 py-1.5 rounded-xl border border-border text-sm text-muted-foreground hover:text-foreground">مسح الفلاتر</button>}
-                        <button type="button" onClick={() => setListOpen(v => !v)} aria-expanded={listOpen}
-                            className="px-3 py-1.5 rounded-xl border border-border text-sm font-bold flex items-center gap-1.5 hover:bg-muted">
-                            {listOpen ? "تصغير" : "عرض"} <ChevronDown size={16} className={`transition-transform ${listOpen ? "rotate-180" : ""}`} />
-                        </button>
                     </>}>
                 <CategoryChips categories={categories} counts={categoryCounts} active={category} onPick={setCategory} />
-                {listOpen && <>
+                <>
                 {/* Phone: one card per item; from md up, the table with the chosen columns. */}
                 <div className="md:hidden">
                     {loading ? <div className="p-12 text-center"><Loader2 className="animate-spin inline ml-2" />جارٍ تحميل المخزن...</div>
@@ -775,7 +852,7 @@ export default function InventoryPage() {
                         <button onClick={() => setShown(n => n + PAGE_ROWS * 2)} className="px-4 py-2 rounded-xl border border-border font-bold text-foreground hover:bg-muted">عرض المزيد</button>
                     </div>
                 )}
-                </>}
+                </>
                 </Section>
             </> : <div className="max-w-5xl space-y-5">
                 <div className="glass-card rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
