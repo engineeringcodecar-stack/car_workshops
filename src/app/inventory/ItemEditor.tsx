@@ -53,6 +53,8 @@ function formOf(item: EditableItem) {
     };
 }
 /** Selling prices go down to a multiple of 500 dinars (owner, 2026-12-21): no price with a fraction of 500. */
+// The packaging levels before they have names: «كم التعبئة الثانية بـالتعبئة الأولى».
+const ORD = ["التعبئة الأولى", "التعبئة الثانية", "التعبئة الثالثة"];
 const floor500 = (n: number) => Math.floor(n / 500) * 500;
 const floor500Text = (v: string) => { const n = parseInventoryNumber(v); return n === null ? v : String(floor500(n)); };
 const errorText = (e: unknown) => e && typeof e === "object" && "message" in e ? String((e as { message: unknown }).message) : "";
@@ -485,7 +487,7 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
                             <datalist id="inventoryUnits">{suggestions.map(u => <option key={u} value={u} />)}</datalist>
                             <div className="flex flex-col md:flex-row md:items-end gap-3">
                                 {newUnits.map((u, i) => <div key={i} className="contents">
-                                    {i > 0 && <label className="text-xs text-muted-foreground md:w-24 shrink-0">كم {u || "…"} بالـ{newUnits[i - 1] || "…"}
+                                    {i > 0 && <label className="text-xs text-muted-foreground md:w-32 shrink-0 leading-snug">كم {u || ORD[i]} بـ{newUnits[i - 1] || ORD[i - 1]}
                                         <input inputMode="decimal" dir="ltr" value={i === 1 ? f1 : f2} onChange={e => (i === 1 ? setF1 : setF2)(e.target.value)} className={`${field} mt-1`} /></label>}
                                     <div className="flex-1 min-w-0 space-y-1.5 rounded-lg border border-border p-2">
                                         {level > 0 && <label className="flex items-center gap-2 text-xs cursor-pointer">
