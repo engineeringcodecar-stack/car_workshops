@@ -14,8 +14,8 @@ const PUBLIC_PREFIXES = ["/login", "/b/", "/share/", "/api/"];
 const APP_SECTIONS = new Set([
     "accounting", "alerts", "announcements", "attendance", "analytics", "assistant", "audit", "contracts", "credit", "customers",
     "dashboard", "documents", "employees", "my", "inventory", "sales-reports", "sales-plan", "financial-reports", "goals", "hr", "inspection",
-    "oversight", "parts-requests", "payroll", "print", "reception", "reports",
-    "settings", "sticker", "suggestions", "technician-report", "warranty",
+    "oversight", "parts-requests", "payroll", "print", "reception", "reports", "sales-statement",
+    "settings", "sticker", "suggestions", "technician-report", "top-sellers", "warranty",
     "whatsapp", "work-orders",
 ]);
 
