@@ -3,7 +3,7 @@
 import { useBranchFilter } from "@/lib/useBranchFilter";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
-import { ArrowRight, ChartPie, Columns3, Download, FileUp, List, Loader2, Package, Pencil, Plus, RefreshCw, Search, ShieldAlert } from "lucide-react";
+import { ArrowRight, ChartPie, Truck, Columns3, Download, FileUp, List, Loader2, Package, Pencil, Plus, RefreshCw, Search, ShieldAlert } from "lucide-react";
 import { setUrlQuery, useUrlQuery } from "@/lib/useUrlQuery";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
@@ -19,6 +19,7 @@ import { Combobox, type ComboOption } from "@/components/shared/Combobox";
 import { branchLabel } from "@/lib/branchLabel";
 import { ItemEditor } from "./ItemEditor";
 import { InventorySummary } from "./InventorySummary";
+import { PurchaseOrders } from "./PurchaseOrders";
 import MurabbaImport from "./MurabbaImport";
 import { ALL_PRICE_FIELDS, formatPurchase, formatPurchaseSums, type InventoryPriceField } from "@/lib/inventoryPrices";
 import { priceColumnsFor } from "@/lib/permissions";
@@ -139,8 +140,8 @@ export default function InventoryPage() {
     // The tab is kept in the address (?tab=import / ?tab=summary), so a reload or the back button returns to it.
     const query = useUrlQuery();
     const tabParam = query.get("tab");
-    const activeTab: "list" | "import" | "summary" = tabParam === "import" || tabParam === "summary" ? tabParam : "list";
-    const setActiveTab = (t: "list" | "import" | "summary") =>
+    const activeTab: "list" | "import" | "summary" | "orders" = tabParam === "import" || tabParam === "summary" || tabParam === "orders" ? tabParam : "list";
+    const setActiveTab = (t: "list" | "import" | "summary" | "orders") =>
         setUrlQuery({ tab: t === "list" ? null : t }, { drop: ["card", "grp", "sup", "sbranch", "days", "step", "pt", "cols"] });
     // «عرض المواد» filters, kept in the address: group (g), company (s), count below (lt) / above (gt);
     // ?cols=1 is the screen that picks the columns.
@@ -308,10 +309,12 @@ export default function InventoryPage() {
                     {canAdd && <button onClick={() => setAdding(true)} className="px-4 py-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-emerald-400 font-bold flex items-center gap-1.5"><Plus size={16} /> إضافة مادة</button>}
                     {canImport && <button onClick={() => setActiveTab("import")} aria-pressed={activeTab === "import"} className={tabCls(activeTab === "import")}><FileUp size={16} />استيراد وتحديث</button>}
                     {isAdmin && <button onClick={() => setActiveTab("summary")} aria-pressed={activeTab === "summary"} className={tabCls(activeTab === "summary")}><ChartPie size={16} />الملخص المخزني</button>}
+                    {isAdmin && <button onClick={() => setActiveTab("orders")} aria-pressed={activeTab === "orders"} className={tabCls(activeTab === "orders")}><Truck size={16} />طلب البضاعة</button>}
                 </div>
             </div>
 
             {activeTab === "summary" && isAdmin ? <InventorySummary branches={branches} />
+            : activeTab === "orders" && isAdmin ? <PurchaseOrders branches={branches} />
             : (activeTab === "list" || !canImport) && pickingColumns ? <ColumnsScreen columns={INVENTORY_COLUMNS.filter(c => !c.price || canSee(c.price))} visible={visibleColumns}
                 onChange={setVisibleColumns} onDefault={() => setVisibleColumns(defaultVisibleColumnKeys(priceFields))} />
             : activeTab === "list" || !canImport ? <>
