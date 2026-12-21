@@ -330,7 +330,7 @@ It is not a page of its own and not in the sidebar. It is the third tab of the i
 ## «الملخص المخزني» — التبويبات الفرعية (2026-12-21)
 
 ميزات المدير (فرع `claude/adoring-bell-b80frt`) انشالت بقرار المالك (2026-12-21): البيع والربح، المشتريات، الراكد والتصريف، الجرد،
-تنبيهات المواد، حالة المخزن، وشاشة المادة والمورد. دوالها `inventory_insights` و`inventory_item_detail` تنأرشف لـ schema `archive` (20261260).
+تنبيهات المواد، حالة المخزن، وشاشة المادة والمورد. دوالها `inventory_insights` و`inventory_item_detail` تنأرشف لـ schema `archive` (20261260_archive_manager_inventory_functions).
 
 يبقى تبويبين فرعيين، والعنوان يحفظهن (`sub=oversight`):
 - **نظرة عامة**: البطاقات والرسم والتفصيل (الأقسام ← البراندات ← المواد) مثل ما بالـ spec. الفرع والفترة (30 | 90 | 365) صفوف أزرار.
