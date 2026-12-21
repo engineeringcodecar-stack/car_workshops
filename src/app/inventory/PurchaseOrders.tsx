@@ -8,15 +8,22 @@
 // Data: inventory_order_review / inventory_set_supplier / inventory_set_order_excluded (20261268).
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Ban, Check, Loader2, RefreshCw, Truck } from "lucide-react";
+import { Ban, Check, Loader2, Printer, RefreshCw, Truck } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
 import { branchLabel } from "@/lib/branchLabel";
 import { Pills } from "./summary/shared";
 import { NameSelect, useNameLists } from "./NamePicker";
+import { Combobox } from "@/components/shared/Combobox";
 
 type Branch = { id: string; name: string };
 type ReviewItem = { id: string; branch_id: string; supplier: string | null; quantity: number | null; unit: string | null; sales: number };
+type PoRow = { inventory_id: string; name: string; supplier: string | null; unit: string; needs: Record<string, number>; buyer_sales: number;
+    total: number; with_margin: number; buyer_stock: number; order: number };
+type PoReview = { name: string; branch_id: string; unit: string; need: number; reason: "twins" | "unit" | "no_buyer" };
+type Po = { buyer: string; branches: string[]; margin: number; period_from: string; period_to: string; rows: PoRow[]; review: PoReview[]; notes: Record<string, string> };
+const REVIEW_LABEL: Record<PoReview["reason"], string> = {
+    no_buyer: "الكراج ما عنده مادة بنفس الاسم", unit: "وحدة الفرع ما موجودة بمادة الكراج", twins: "مادتين بنفس الاسم بنفس الفرع" };
 type ReviewRow = { key: string; reason: "no_supplier" | "conflict"; name: string; group: string | null; sales: number; lines: number; last_sold_at: string | null; items: ReviewItem[] };
 
 // The review is split by the kind of item so each kind is fixed together (the spec's «التقسيم حسب السبب»).
@@ -33,14 +40,24 @@ const DAYS = [30, 90] as const;
 
 export function PurchaseOrders({ branches }: { branches: Branch[] }) {
     const [days, setDays] = useState<number>(30);
+    const [view, setView] = useState<"companies" | "review" | "no_supplier" | "conflict">("companies");
+    const branchName = useCallback((id: string) => branchLabel(branches.find(b => b.id === id)?.name || "—"), [branches]);
+    // «بلا مورد» / «شركة تختلف بين الأفرع»
     const [rows, setRows] = useState<ReviewRow[] | null>(null);
-    const [loading, setLoading] = useState(false);
-    const [view, setView] = useState<"no_supplier" | "conflict">("no_supplier");
     const [kind, setKind] = useState("all");
     const names = useNameLists([]);
-    const branchName = useCallback((id: string) => branchLabel(branches.find(b => b.id === id)?.name || "—"), [branches]);
+    // «من الشركات»
+    const buyerId = useMemo(() => branches.find(b => b.name.includes("الكراج"))?.id || "", [branches]);
+    const others = useMemo(() => branches.filter(b => b.id !== buyerId), [branches, buyerId]);
+    const [picked, setPicked] = useState<string[] | null>(null);
+    const chosen = picked ?? others.map(b => b.id);
+    const [margin, setMargin] = useState("10");
+    const [po, setPo] = useState<Po | null>(null);
+    const [company, setCompany] = useState("");
+    const [edits, setEdits] = useState<Record<string, string>>({});
+    const [loading, setLoading] = useState(false);
 
-    const load = useCallback(async () => {
+    const loadReview = useCallback(async () => {
         setLoading(true);
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inventory_order_review is not in the generated types
         const { data, error } = await (supabase as any).rpc("inventory_order_review", { p_days: days });
@@ -48,7 +65,20 @@ export function PurchaseOrders({ branches }: { branches: Branch[] }) {
         if (error) { showError("تعذّر تحميل المراجعة", error.message); return; }
         setRows(((data as { rows: ReviewRow[] }) || { rows: [] }).rows || []);
     }, [days]);
-    useEffect(() => { const t = setTimeout(load, 0); return () => clearTimeout(t); }, [load]);
+    const marginNum = Math.max(0, Number(margin) || 0);
+    const chosenKey = chosen.join(",");
+    const loadPo = useCallback(async () => {
+        setLoading(true);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inventory_purchase_order is not in the generated types
+        const { data, error } = await (supabase as any).rpc("inventory_purchase_order", { p_days: days, p_margin: marginNum, p_branches: chosenKey ? chosenKey.split(",") : [], p_buyer: buyerId || null });
+        setLoading(false);
+        if (error) { showError("تعذّر حساب الطلبيات", error.message); return; }
+        setPo(data as Po); setEdits({});
+    }, [days, marginNum, chosenKey, buyerId]);
+    useEffect(() => {
+        const t = setTimeout(() => { if (view === "companies" || view === "review") loadPo(); else loadReview(); }, 0);
+        return () => clearTimeout(t);
+    }, [view, loadPo, loadReview]);
 
     const inView = useMemo(() => (rows || []).filter(r => r.reason === view), [rows, view]);
     const counts = useMemo(() => {
@@ -59,33 +89,132 @@ export function PurchaseOrders({ branches }: { branches: Branch[] }) {
     const shown = useMemo(() => inView.filter(r => kind === "all" || kindOf(r.name) === kind), [inView, kind]);
     const drop = (key: string) => setRows(prev => (prev || []).filter(r => r.key !== key));
 
+    const companies = useMemo(() => {
+        const m = new Map<string, number>();
+        (po?.rows || []).forEach(r => { const k = r.supplier || ""; m.set(k, (m.get(k) || 0) + 1); });
+        return [...m.entries()].sort((a, b) => b[1] - a[1]);
+    }, [po]);
+    const current = company && companies.some(([c]) => c === company) ? company : companies[0]?.[0] ?? "";
+    const lines = useMemo(() => (po?.rows || []).filter(r => (r.supplier || "") === current), [po, current]);
+    const qtyOf = (r: PoRow) => { const e = edits[r.inventory_id]; if (e === undefined) return r.order; const n = Number(e.replace(/,/g, "")); return Number.isFinite(n) ? n : 0; };
+
+    const tabBtn = (v: typeof view, label: string, n?: number) => <button type="button" aria-pressed={view === v} onClick={() => { setView(v); setKind("all"); }}
+        className={`px-3 py-1.5 rounded-lg text-sm font-bold border ${view === v ? "bg-rose-600 text-white border-rose-600" : "border-border"}`}>{label}{n !== undefined && <span className="opacity-80"> ({n})</span>}</button>;
+
     return <div className="space-y-4">
         <div className="glass-card rounded-2xl p-4 space-y-3">
             <div className="flex flex-wrap items-center gap-3">
                 <h2 className="font-bold text-lg flex items-center gap-2 me-auto"><Truck size={18} className="text-rose-500" /> طلب البضاعة</h2>
                 <Pills size="sm" label="مبيعات آخر" value={days} onChange={(d: number) => setDays(d)} options={DAYS.map(d => ({ v: d, label: `${d} يوم` }))} />
-                <button type="button" onClick={load} className="p-2 rounded-xl bg-muted border border-border" title="تحديث" aria-label="تحديث"><RefreshCw size={16} /></button>
+                <button type="button" onClick={() => (view === "companies" || view === "review" ? loadPo() : loadReview())} className="p-2 rounded-xl bg-muted border border-border" title="تحديث" aria-label="تحديث"><RefreshCw size={16} /></button>
             </div>
-            {/* Sub-tabs; «من الشركات» and «بين الأفرع» come in the next steps, once the companies are right. */}
             <div className="flex flex-wrap gap-2 border-t border-border pt-3">
-                <button type="button" aria-pressed={view === "no_supplier"} onClick={() => { setView("no_supplier"); setKind("all"); }}
-                    className={`px-3 py-1.5 rounded-lg text-sm font-bold border ${view === "no_supplier" ? "bg-rose-600 text-white border-rose-600" : "border-border"}`}>
-                    بلا مورد {rows && <span className="opacity-80">({(rows || []).filter(r => r.reason === "no_supplier").length})</span>}</button>
-                <button type="button" aria-pressed={view === "conflict"} onClick={() => { setView("conflict"); setKind("all"); }}
-                    className={`px-3 py-1.5 rounded-lg text-sm font-bold border ${view === "conflict" ? "bg-rose-600 text-white border-rose-600" : "border-border"}`}>
-                    شركة تختلف بين الأفرع {rows && <span className="opacity-80">({(rows || []).filter(r => r.reason === "conflict").length})</span>}</button>
+                {tabBtn("companies", "من الشركات", po ? po.rows.length : undefined)}
+                {tabBtn("review", "تحتاج مراجعة", po ? po.review.length : undefined)}
+                {tabBtn("no_supplier", "بلا مورد")}
+                {tabBtn("conflict", "شركة تختلف بين الأفرع")}
             </div>
-            <p className="text-xs text-muted-foreground">{view === "no_supplier"
-                ? "مواد انباعت وما إلها شركة (أو «شركة 1»). اختار شركتها وتنحفظ على المادة بالمخزن، أو استثنِها إذا ما تنشترى."
-                : "نفس المادة مسجلة على شركات مختلفة بالأفرع. اختار الشركة الصحيحة وتنحفظ على المادة بكل الأفرع."}</p>
-            {inView.length > 0 && <Pills size="sm" scroll label="النوع" value={kind} onChange={setKind}
-                options={[{ v: "all", label: "الكل", count: counts.all }, ...KINDS.filter(k => counts[k.key]).map(k => ({ v: k.key, label: k.label, count: counts[k.key] })),
-                    ...(counts.other ? [{ v: "other", label: "غيرها", count: counts.other }] : [])]} />}
+            {(view === "companies" || view === "review") && <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+                <span className="text-muted-foreground">المشتري: <b className="text-foreground">{branchName(buyerId)}</b></span>
+                <span className="flex flex-wrap items-center gap-2"><span className="text-muted-foreground">الأفرع:</span>
+                    {others.map(b => <label key={b.id} className="flex items-center gap-1 cursor-pointer">
+                        <input type="checkbox" checked={chosen.includes(b.id)} onChange={e => setPicked(e.target.checked ? [...chosen, b.id] : chosen.filter(x => x !== b.id))} /> {branchLabel(b.name)}</label>)}</span>
+                <label className="flex items-center gap-2"><span className="text-muted-foreground">هامش الأمان %</span>
+                    <input inputMode="decimal" dir="ltr" value={margin} onChange={e => setMargin(e.target.value)} className="input-field w-20 py-1 text-sm" /></label>
+            </div>}
+            {view === "no_supplier" || view === "conflict" ? <>
+                <p className="text-xs text-muted-foreground">{view === "no_supplier"
+                    ? "مواد انباعت وما إلها شركة (أو «شركة 1»). اختار شركتها وتنحفظ على المادة بالمخزن، أو استثنِها إذا ما تنشترى."
+                    : "نفس المادة مسجلة على شركات مختلفة بالأفرع. اختار الشركة الصحيحة وتنحفظ على المادة بكل الأفرع."}</p>
+                {inView.length > 0 && <Pills size="sm" scroll label="النوع" value={kind} onChange={setKind}
+                    options={[{ v: "all", label: "الكل", count: counts.all }, ...KINDS.filter(k => counts[k.key]).map(k => ({ v: k.key, label: k.label, count: counts[k.key] })),
+                        ...(counts.other ? [{ v: "other", label: "غيرها", count: counts.other }] : [])]} />}
+            </> : view === "companies" ? <p className="text-xs text-muted-foreground">
+                الطلبية = (احتياج كل فرع + مبيعات الكراج) × (1 + الهامش) − رصيد الكراج، وتتقرّب للأعلى. احتياج الفرع = مبيعاته − رصيده (السالب صفر). كله بتعبئة الكراج الافتراضية. العدد يتعدّل قبل الطباعة.</p>
+            : <p className="text-xs text-muted-foreground">احتياج بالأفرع ما انحسب بالطلبيات لأن ما ينربط بمادة الكراج بأمان. صحّح الاسم أو التعبئة بالمخزن، أو استثنِ المادة إذا ما تنشترى.</p>}
         </div>
 
-        {loading && !rows ? <div className="p-10 text-center text-muted-foreground"><Loader2 className="inline animate-spin" /></div>
-            : shown.length === 0 ? <div className="glass-card rounded-2xl p-8 text-center text-muted-foreground"><Check className="inline text-emerald-400 ml-1" size={18} /> ماكو مواد هنا.</div>
-            : <div className="space-y-2">{shown.map(r => <ReviewCard key={r.key} row={r} branchName={branchName} suppliers={names.suppliers} onDone={() => drop(r.key)} />)}</div>}
+        {loading ? <div className="p-10 text-center text-muted-foreground"><Loader2 className="inline animate-spin" /></div>
+        : view === "companies" ? (!po || companies.length === 0 ? <div className="glass-card rounded-2xl p-8 text-center text-muted-foreground">ماكو طلبيات بهالفترة.</div>
+            : <CompanyOrder company={current} companies={companies} onCompany={setCompany} lines={lines} po={po} branchName={branchName}
+                qtyOf={qtyOf} onEdit={(id, v) => setEdits(prev => ({ ...prev, [id]: v }))} onNote={(n) => setPo(prev => prev ? { ...prev, notes: { ...prev.notes, [current]: n } } : prev)} />)
+        : view === "review" ? (!po || po.review.length === 0 ? <div className="glass-card rounded-2xl p-8 text-center text-muted-foreground"><Check className="inline text-emerald-400 ml-1" size={18} /> ماكو شي يحتاج مراجعة.</div>
+            : <div className="glass-card rounded-2xl overflow-x-auto"><table className="w-full text-sm text-right">
+                <thead className="bg-muted/60 text-muted-foreground"><tr><th className="p-2.5">المادة</th><th className="p-2.5">الفرع</th><th className="p-2.5">الاحتياج</th><th className="p-2.5">السبب</th></tr></thead>
+                <tbody>{po.review.map((r, i) => <tr key={i} className="border-t border-border/60">
+                    <td className="p-2.5 font-bold">{r.name}</td><td className="p-2.5">{branchName(r.branch_id)}</td>
+                    <td className="p-2.5" dir="ltr">{fmt(r.need)} {r.unit}</td><td className="p-2.5 text-xs text-amber-400">{REVIEW_LABEL[r.reason]}</td></tr>)}</tbody>
+            </table></div>)
+        : shown.length === 0 ? <div className="glass-card rounded-2xl p-8 text-center text-muted-foreground"><Check className="inline text-emerald-400 ml-1" size={18} /> ماكو مواد هنا.</div>
+        : <div className="space-y-2">{shown.map(r => <ReviewCard key={r.key} row={r} branchName={branchName} suppliers={names.suppliers} onDone={() => drop(r.key)} />)}</div>}
+    </div>;
+}
+
+function CompanyOrder({ company, companies, onCompany, lines, po, branchName, qtyOf, onEdit, onNote }: {
+    company: string; companies: [string, number][]; onCompany: (c: string) => void; lines: PoRow[]; po: Po;
+    branchName: (id: string) => string; qtyOf: (r: PoRow) => number; onEdit: (id: string, v: string) => void; onNote: (n: string) => void;
+}) {
+    const [note, setNote] = useState(po.notes[company] || "");
+    const [noteFor, setNoteFor] = useState(company);
+    if (noteFor !== company) { setNoteFor(company); setNote(po.notes[company] || ""); }
+    const [savingNote, setSavingNote] = useState(false);
+    const cols = po.branches.filter(b => lines.some(l => l.needs[b]));
+    const kept = lines.filter(l => qtyOf(l) > 0);
+    const saveNote = async () => {
+        setSavingNote(true);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- supplier_note_set is not in the generated types
+        const { error } = await (supabase as any).rpc("supplier_note_set", { p_name: company, p_note: note });
+        setSavingNote(false);
+        if (error) { showError("ما انحفظت الملاحظة", error.message); return; }
+        onNote(note); showSuccess("انحفظت ملاحظة الشركة", company);
+    };
+    const print = () => {
+        const date = new Date().toLocaleDateString("en-GB");
+        const esc = (t: string) => t.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
+        const rowsHtml = kept.map((l, i) => `<tr><td>${i + 1}</td><td class="n">${esc(l.name)}</td><td>${qtyOf(l).toLocaleString("en-US")}</td><td>${esc(l.unit)}</td></tr>`).join("");
+        const total = kept.reduce((a, l) => a + qtyOf(l), 0);
+        const w = window.open("", "_blank");
+        if (!w) { showError("ما انفتحت الطباعة", "اسمح للنوافذ المنبثقة بالمتصفح."); return; }
+        w.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>طلب ${esc(company)}</title><style>
+            body{font-family:Tahoma,Arial,sans-serif;margin:28px;color:#000} h1{font-size:18px;margin:0 0 4px} .m{display:flex;justify-content:space-between;font-size:13px;margin:10px 0 16px}
+            table{width:100%;border-collapse:collapse;font-size:13px} th,td{border:1px solid #444;padding:6px 8px;text-align:center} th{background:#eee} td.n{text-align:right}
+            .note{margin-top:14px;font-size:13px;white-space:pre-wrap} .sig{margin-top:40px;display:flex;justify-content:space-between;font-size:13px}</style></head><body>
+            <h1>الى / شركة ${esc(company || "—")}</h1><div>م / تجهيز بضاعة — ${esc(company || "—")}</div>
+            <div class="m"><span>من: ${esc(branchName(po.buyer))}</span><span>التاريخ: ${date}</span></div>
+            <table><thead><tr><th>ت</th><th>المادة</th><th>العدد المطلوب</th><th>الوحدة</th></tr></thead><tbody>${rowsHtml}</tbody>
+            <tfoot><tr><th colspan="2">الإجمالي (${kept.length} مادة)</th><th>${total.toLocaleString("en-US")}</th><th></th></tr></tfoot></table>
+            ${note.trim() ? `<div class="note"><b>ملاحظة:</b> ${esc(note.trim())}</div>` : ""}
+            <div class="sig"><span>توقيع المسؤول: ................</span><span>الختم: ................</span></div>
+            <script>window.onload=()=>{window.print();}</script></body></html>`);
+        w.document.close();
+    };
+
+    return <div className="space-y-3">
+        <div className="glass-card rounded-2xl p-3 flex flex-col md:flex-row md:items-end gap-3">
+            <div className="md:w-80"><Combobox label="الشركة" value={company} onChange={onCompany}
+                options={companies.map(([c, n]) => ({ value: c, label: c || "بلا شركة", count: n }))} /></div>
+            <div className="text-sm text-muted-foreground md:ms-auto">{kept.length} مادة بالطلبية</div>
+            <button type="button" onClick={print} disabled={!kept.length} className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold disabled:opacity-50 flex items-center gap-1.5"><Printer size={15} /> طباعة الطلبية</button>
+        </div>
+        <div className="glass-card rounded-2xl overflow-x-auto">
+            <table className="w-full text-sm text-right">
+                <thead className="bg-muted/60 text-muted-foreground"><tr>
+                    <th className="p-2.5">المادة</th>{cols.map(b => <th key={b} className="p-2.5 whitespace-nowrap">احتياج {branchName(b)}</th>)}
+                    <th className="p-2.5 whitespace-nowrap">مبيعات الكراج</th><th className="p-2.5">المجموع</th><th className="p-2.5 whitespace-nowrap">+{po.margin}%</th>
+                    <th className="p-2.5 whitespace-nowrap">رصيد الكراج</th><th className="p-2.5">الطلبية</th><th className="p-2.5">الوحدة</th></tr></thead>
+                <tbody>{lines.map(l => <tr key={l.inventory_id} className={`border-t border-border/60 ${qtyOf(l) > 0 ? "" : "opacity-50"}`}>
+                    <td className="p-2.5 font-bold">{l.name}</td>{cols.map(b => <td key={b} className="p-2.5" dir="ltr">{l.needs[b] ? fmt(l.needs[b]) : "—"}</td>)}
+                    <td className="p-2.5" dir="ltr">{fmt(l.buyer_sales)}</td><td className="p-2.5" dir="ltr">{fmt(l.total)}</td><td className="p-2.5" dir="ltr">{fmt(l.with_margin)}</td>
+                    <td className="p-2.5" dir="ltr">{fmt(l.buyer_stock)}</td>
+                    <td className="p-2"><input inputMode="decimal" dir="ltr" value={String(qtyOf(l))} onChange={e => onEdit(l.inventory_id, e.target.value)} className="input-field w-24 py-1 text-sm font-bold" aria-label={`الطلبية: ${l.name}`} /></td>
+                    <td className="p-2.5 text-muted-foreground">{l.unit}</td></tr>)}</tbody>
+            </table>
+        </div>
+        <div className="glass-card rounded-2xl p-3 space-y-2">
+            <label className="text-sm font-bold block">ملاحظة الشركة <span className="font-normal text-xs text-muted-foreground">(طريقة التعامل والتسديد، تطلع تحت الطلبية بالطباعة)</span></label>
+            <textarea value={note} onChange={e => setNote(e.target.value)} rows={2} className="input-field w-full text-sm" placeholder="مثلاً: نقدي عند الاستلام، التسديد لـ..." />
+            <button type="button" onClick={saveNote} disabled={savingNote || note === (po.notes[company] || "")} className="px-3 py-1.5 rounded-lg border border-border text-sm font-bold disabled:opacity-50">{savingNote ? <Loader2 size={14} className="inline animate-spin" /> : "حفظ الملاحظة"}</button>
+        </div>
     </div>;
 }
 
