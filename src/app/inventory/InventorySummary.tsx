@@ -8,6 +8,7 @@
 // days and sup), so the browser's back button and a reload come back to it. Money: dinars and dollars in their
 // own columns, never added (owner rule). Stagnant: stock, no sale in the period's days, created before them.
 // «الرقابة» moved to «الرقابة الإدارية» (/oversight?sub=inventory).
+import { branchLabel } from "@/lib/branchLabel";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import {
     AlertTriangle, Archive, ArrowDown, ArrowRight, ArrowUp, BadgeDollarSign, ChevronLeft, Loader2, Package, PackageX,
@@ -134,7 +135,7 @@ export function InventorySummary({ branches }: { branches: Branch[] }) {
             <div className="w-full space-y-2 sm:space-y-3">
                 <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-x-4 gap-y-2">
                     <Pills size="sm" scroll label="الفرع" value={branch} onChange={v => setUrlQuery({ sbranch: v || null }, { replace: true })}
-                        options={[{ v: "", label: "كل الفروع" }, ...branches.map(b => ({ v: b.id, label: b.name }))]} />
+                        options={[{ v: "", label: "كل الفروع" }, ...branches.map(b => ({ v: b.id, label: branchLabel(b.name) }))]} />
                     <div className="flex items-center gap-2 sm:contents">
                         <div className="flex-1 min-w-0"><Pills size="sm" scroll label="الفترة" value={days} onChange={d => setUrlQuery({ days: d === 30 ? null : d }, { replace: true })}
                             options={DAYS.map(d => ({ v: d, label: `${d} يوم` }))} /></div>

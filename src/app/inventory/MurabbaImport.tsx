@@ -3,6 +3,7 @@
 // «استيراد وتحديث» (0-ب): any file from المربع. Screens, each with «رجوع» and kept in the address
 // (?tab=import&step=…&pt=…): the branch and the file → «ربط الأعمدة» → the preview by tabs → applied.
 // An item is found by its name inside the branch (src/lib/murabbaImport.ts), never by «ت».
+import { branchLabel } from "@/lib/branchLabel";
 import { type ChangeEvent, useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 import { ArrowRight, Check, CircleHelp, ClipboardPaste, FileUp, Info, Loader2, Upload } from "lucide-react";
@@ -43,7 +44,7 @@ function writeParams(step: Step, pt: PreviewTab, push: boolean) {
 
 export default function MurabbaImport({ branches, defaultBranch, onApplied }: { branches: Branch[]; defaultBranch: string; onApplied: () => void }) {
     const [branchId, setBranchId] = useState(defaultBranch || branches[0]?.id || "");
-    const branchName = branches.find(b => b.id === branchId)?.name || "";
+    const branchName = branchLabel(branches.find(b => b.id === branchId)?.name);
     const [step, setStepState] = useState<Step>("upload");
     const [tab, setTabState] = useState<PreviewTab>("matched");
     const [fileName, setFileName] = useState("");
@@ -223,7 +224,7 @@ export default function MurabbaImport({ branches, defaultBranch, onApplied }: { 
                 <span className="text-sm font-bold ml-1">الفرع:</span>
                 {branches.map(b => <button key={b.id} disabled={effectiveStep !== "upload" && b.id !== branchId}
                     onClick={() => { setBranchId(b.id); setMatrix([]); go("upload", false); }}
-                    className={`px-3 py-1.5 rounded-xl border text-sm font-bold disabled:opacity-40 ${b.id === branchId ? "bg-rose-600 text-white border-rose-500" : "bg-card border-border text-muted-foreground"}`}>{b.name}</button>)}
+                    className={`px-3 py-1.5 rounded-xl border text-sm font-bold disabled:opacity-40 ${b.id === branchId ? "bg-rose-600 text-white border-rose-500" : "bg-card border-border text-muted-foreground"}`}>{branchLabel(b.name)}</button>)}
             </div>
             {!branchId && <p className="text-xs text-amber-400">اختار الفرع أول، بعدها ارفع الملف.</p>}
             {branchId && lastImport !== undefined && <p className={`text-xs ${days === null || days >= 7 ? "text-amber-400" : "text-muted-foreground"}`}>

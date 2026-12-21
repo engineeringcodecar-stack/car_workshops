@@ -151,16 +151,20 @@ export function formatInventoryStock(item: InventoryPackaging): string {
     const parts: string[] = [];
     const take = (amount: number, unit?: string | null) => {
         if (!unit || amount <= 0) return;
-        const count = Math.floor(remainder / amount + 1e-9);
+        // 1e-6 of a package: the balance is stored to 6 decimals (1.833333 كارتون of 24 is 20 قطعة, not 19.99999).
+        const count = Math.floor(remainder / amount + 1e-6);
         if (count > 0) {
             parts.push(`${count.toLocaleString("en-US")} ${unit}`);
             remainder -= count * amount;
         }
     };
+    // Whole packages of every level but the last; the last level shows what is left, fraction included
+    // («4.5 لتر», never «4 لتر و 0.5 لتر»).
     take(smallestPerUnit1, item.unit1);
-    if (item.unit2) take(smallestPerUnit2, item.unit2);
-    if (item.unit3 && remainder > 1e-8) parts.push(`${Number(remainder.toFixed(6)).toLocaleString("en-US")} ${item.unit3}`);
-    else if (item.unit2 && remainder > 1e-8) parts.push(`${Number((remainder / smallestPerUnit2).toFixed(6)).toLocaleString("en-US")} ${item.unit2}`);
+    if (item.unit3) take(smallestPerUnit2, item.unit2);
+    const last = item.unit3 ? item.unit3 : item.unit2;
+    const lastSize = item.unit3 ? 1 : smallestPerUnit2;
+    if (last && remainder > 1e-8) { const left = Number((remainder / lastSize).toFixed(3)); if (left > 0) parts.push(`${left.toLocaleString("en-US")} ${last}`); }
     if (!parts.length) return `0 ${getBaseUnit(item)}`;
     return parts.join(" و ");
 }

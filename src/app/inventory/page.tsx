@@ -15,10 +15,11 @@ import {
     withItemKind,
 } from "@/lib/inventory";
 import { StatTile } from "@/components/shared/StatTile";
+import { Combobox, type ComboOption } from "@/components/shared/Combobox";
+import { branchLabel } from "@/lib/branchLabel";
 import { ItemEditor } from "./ItemEditor";
 import { InventorySummary } from "./InventorySummary";
 import MurabbaImport from "./MurabbaImport";
-import { Pills } from "./summary/shared";
 import { ALL_PRICE_FIELDS, formatPurchase, formatPurchaseSums, type InventoryPriceField } from "@/lib/inventoryPrices";
 import { priceColumnsFor } from "@/lib/permissions";
 import { useCan } from "@/lib/useCan";
@@ -57,7 +58,7 @@ const INVENTORY_COLUMNS: InventoryColumn[] = [
     { key: "purchase_price", label: "سعر الشراء", price: "purchase_price", defaultVisible: true, value: item => formatPurchase(item.purchase_price, item.purchase_currency) },
     { key: "sell_price", label: "سعر البيع", price: "sell_price", defaultVisible: true, value: item => formatMoney(item.sell_price) },
     { key: "location", label: "الموقع", defaultVisible: true, value: item => item.location || "—" },
-    { key: "branch", label: "الفرع", value: (item, branches) => item.branches?.name || branches.find(b => b.id === item.branch_id)?.name || "—" },
+    { key: "branch", label: "الفرع", value: (item, branches) => branchLabel(item.branches?.name || branches.find(b => b.id === item.branch_id)?.name) || "—" },
     { key: "quantity", label: "العدد (بالتعبئة الافتراضية)", value: item => Number(item.quantity || 0).toLocaleString("en-US") },
     { key: "count1", label: "عدد1", value: item => item.unit1 ? Number(item.quantity) / stockUnitsPerPackage(item, item.unit1) : "—" },
     { key: "count2", label: "عدد2", value: item => item.unit2 ? Number(item.quantity) / stockUnitsPerPackage(item, item.unit2) : "—" },
@@ -98,6 +99,14 @@ const BASE_FIELDS = "id,branch_id,item_code,murabba_id,name,category,quantity,mi
 
 /** The page's tab buttons: one size and shape, the chosen one filled. */
 const tabCls = (on: boolean) => `px-4 py-2 rounded-xl border font-bold flex items-center gap-2 transition ${on ? "bg-rose-600 text-white border-rose-500 shadow-sm" : "bg-card border-border hover:border-rose-500/40"}`;
+
+/** A group or company filter: «الكل» first, then the names with their item counts, «بدون …» last. */
+function facetOptions(list: [string, number][], total: number, none: string): ComboOption[] {
+    const empty = list.find(([n]) => !n)?.[1] ?? 0;
+    return [{ value: "*", label: "الكل", count: total },
+        ...list.filter(([n]) => n).map(([n, c]) => ({ value: n, label: n, count: c })),
+        { value: NONE, label: none, count: empty }];
+}
 
 export default function InventoryPage() {
     const { employeeRole, employeeBranchId, employeeId, permissions, permissionsReady, allowedPages, loading: authLoading } = useAuth();
@@ -235,7 +244,8 @@ export default function InventoryPage() {
             g.set(a, (g.get(a) ?? 0) + 1); sp.set(b, (sp.get(b) ?? 0) + 1);
         });
         const list = (m: Map<string, number>) => [...m.entries()].sort((x, y) => (x[0] ? 0 : 1) - (y[0] ? 0 : 1) || y[1] - x[1] || x[0].localeCompare(y[0], "ar"));
-        return { groups: list(g), suppliers: list(sp) };
+        let total = 0; g.forEach(n => { total += n; });
+        return { groups: list(g), suppliers: list(sp), total };
     }, [items, kind]);
     // Under the table: the count and, for what has stock, the purchase and selling sums and the profit;
     // dinars and dollars each on their own (owner rule), by the purchase currency.
@@ -324,21 +334,24 @@ export default function InventoryPage() {
                         <button key={k} onClick={() => setKind(k)} className={`px-4 py-2 rounded-xl border text-sm font-bold ${kind === k ? "bg-rose-600 text-white border-rose-500" : "bg-card border-border text-muted-foreground"}`}>{label}</button>)}
                 </div>
                 <div className="glass-card rounded-2xl p-4 space-y-3">
-                    <div className="flex flex-col md:flex-row gap-3">
-                        <div className="relative flex-1"><Search size={17} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground" /><input value={search} onChange={e => setSearch(e.target.value)} className="input-field w-full pr-10" placeholder="بحث بالاسم أو الكود..." aria-label="بحث بالاسم أو الكود" /></div>
-                        <div className="grid grid-cols-2 gap-2 md:w-80">
-                            <label className="text-xs text-muted-foreground">العدد أصغر من
-                                <input inputMode="decimal" dir="ltr" value={ltF ?? ""} onChange={e => setUrlQuery({ lt: e.target.value.trim() || null }, { replace: true })} className="input-field w-full mt-1" placeholder="—" /></label>
-                            <label className="text-xs text-muted-foreground">العدد أكبر من
-                                <input inputMode="decimal" dir="ltr" value={gtF ?? ""} onChange={e => setUrlQuery({ gt: e.target.value.trim() || null }, { replace: true })} className="input-field w-full mt-1" placeholder="—" /></label>
-                        </div>
+                    {/* The filters (owner, 2026-12-21): the search on its own line, then the store, group, company and the
+                        count bounds on one line, on a phone too (smaller there). Group and company are lists
+                        with a search box; the store is the sidebar's branch, so changing one changes the other. */}
+                    <div className="relative"><Search size={17} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground" /><input value={search} onChange={e => setSearch(e.target.value)} className="input-field w-full pr-10" placeholder="بحث بالاسم أو الكود..." aria-label="بحث بالاسم أو الكود" /></div>
+                    <div className={`grid gap-1.5 md:gap-2 ${allBranches
+                        ? "grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_2.75rem_2.75rem] md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,0.8fr)_minmax(0,0.8fr)]"
+                        : "grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.75rem_2.75rem] md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,0.8fr)_minmax(0,0.8fr)]"}`}>
+                        {allBranches && <Combobox label="المخزن" searchable={false} value={selectedBranch}
+                            onChange={v => setSelectedBranch(v)} options={[{ value: "", label: "الكل" }, ...branches.map(b => ({ value: b.id, label: branchLabel(b.name) }))]} />}
+                        <Combobox label="المجموعة" value={groupF ?? "*"} onChange={v => setUrlQuery({ g: v === "*" ? null : v }, { replace: true })}
+                            options={facetOptions(facets.groups, facets.total, "بدون مجموعة")} />
+                        <Combobox label="الشركة" value={supplierF ?? "*"} onChange={v => setUrlQuery({ s: v === "*" ? null : v }, { replace: true })}
+                            options={facetOptions(facets.suppliers, facets.total, "بدون شركة")} />
+                        <label className="min-w-0 text-[11px] md:text-xs text-muted-foreground"><span className="block mb-1 truncate"><span className="hidden md:inline">العدد </span>أصغر من</span>
+                            <input inputMode="decimal" dir="ltr" value={ltF ?? ""} onChange={e => setUrlQuery({ lt: e.target.value.trim() || null }, { replace: true })} aria-label="العدد أصغر من" className="input-field w-full text-xs md:text-sm px-2 md:px-3" placeholder="—" /></label>
+                        <label className="min-w-0 text-[11px] md:text-xs text-muted-foreground"><span className="block mb-1 truncate"><span className="hidden md:inline">العدد </span>أكبر من</span>
+                            <input inputMode="decimal" dir="ltr" value={gtF ?? ""} onChange={e => setUrlQuery({ gt: e.target.value.trim() || null }, { replace: true })} aria-label="العدد أكبر من" className="input-field w-full text-xs md:text-sm px-2 md:px-3" placeholder="—" /></label>
                     </div>
-                    {allBranches && <Pills size="sm" scroll label="المخزن" value={selectedBranch} onChange={v => setSelectedBranch(v)}
-                        options={[{ v: "", label: "كل الفروع" }, ...branches.map(b => ({ v: b.id, label: b.name }))]} />}
-                    <Pills size="sm" scroll label="المجموعة" value={groupF ?? "*"} onChange={v => setUrlQuery({ g: v === "*" ? null : v }, { replace: true })}
-                        options={[{ v: "*", label: "كل المجموعات" }, ...facets.groups.map(([n, c]) => ({ v: n || NONE, label: n || "بدون مجموعة", count: c }))]} />
-                    <Pills size="sm" scroll label="الشركة" value={supplierF ?? "*"} onChange={v => setUrlQuery({ s: v === "*" ? null : v }, { replace: true })}
-                        options={[{ v: "*", label: "كل الشركات" }, ...facets.suppliers.map(([n, c]) => ({ v: n || NONE, label: n || "بدون شركة", count: c }))]} />
                     <div className="flex flex-wrap gap-2 border-t border-border pt-3">
                         <button onClick={() => setOnlyLow(v => !v)} className={`px-4 py-2 rounded-xl border font-bold text-sm ${onlyLow ? "border-amber-500/40 bg-amber-500/10 text-amber-300" : "border-border"}`}>المنخفض والنافد</button>
                         {(groupF != null || supplierF != null || lt != null || gt != null) && <button onClick={() => setUrlQuery({ g: null, s: null, lt: null, gt: null }, { replace: true })} className="px-4 py-2 rounded-xl border border-border text-sm font-bold text-rose-400">مسح الفلاتر</button>}

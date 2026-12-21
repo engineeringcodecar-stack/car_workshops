@@ -1,5 +1,6 @@
 "use client";
 
+import { branchLabel } from "@/lib/branchLabel";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Copy, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
@@ -462,7 +463,7 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
                             <span className={label}>المخزن</span>
                             {canPickBranch && branches.length > 1
                                 ? <div className="flex flex-wrap gap-1.5" role="group" aria-label="المخزن">{branches.map(b => <button key={b.id} type="button" onClick={() => setBranch(b.id)} aria-pressed={branch === b.id}
-                                    className={`px-3 py-1.5 rounded-xl border text-sm font-bold ${branch === b.id ? "bg-rose-600 text-white border-rose-600" : "bg-card border-border hover:border-rose-500/50"}`}>{b.name}</button>)}</div>
+                                    className={`px-3 py-1.5 rounded-xl border text-sm font-bold ${branch === b.id ? "bg-rose-600 text-white border-rose-600" : "bg-card border-border hover:border-rose-500/50"}`}>{branchLabel(b.name)}</button>)}</div>
                                 : <div className="text-sm font-bold">{branches.find(b => b.id === branch)?.name || "—"}</div>}
                         </div>
                         <div className="md:col-span-2 space-y-2">

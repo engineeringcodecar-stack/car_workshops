@@ -1,5 +1,6 @@
 "use client";
 
+import { branchLabel } from "@/lib/branchLabel";
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
 import Link from "next/link";
@@ -350,7 +351,7 @@ export function Sidebar() {
                             >
                                 <option value="" className="bg-popover text-foreground">كل الفروع</option>
                                 {branches.map(b => (
-                                    <option key={b.id} value={b.id} className="bg-popover text-foreground">{b.name}</option>
+                                    <option key={b.id} value={b.id} className="bg-popover text-foreground">{branchLabel(b.name)}</option>
                                 ))}
                             </select>
                         ) : (
@@ -395,7 +396,7 @@ export function Sidebar() {
                             >
                                 <option value="" className="bg-popover text-foreground">كل الفروع</option>
                                 {branches.map(b => (
-                                    <option key={b.id} value={b.id} className="bg-popover text-foreground">{b.name}</option>
+                                    <option key={b.id} value={b.id} className="bg-popover text-foreground">{branchLabel(b.name)}</option>
                                 ))}
                             </select>
                         </div>
@@ -464,7 +465,7 @@ export function Sidebar() {
                                     >
                                         <option value="" className="bg-popover text-foreground">كل الفروع</option>
                                         {branches.map(b => (
-                                            <option key={b.id} value={b.id} className="bg-popover text-foreground">{b.name}</option>
+                                            <option key={b.id} value={b.id} className="bg-popover text-foreground">{branchLabel(b.name)}</option>
                                         ))}
                                     </select>
                                 ) : (
