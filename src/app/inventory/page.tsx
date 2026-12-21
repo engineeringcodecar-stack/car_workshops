@@ -95,7 +95,7 @@ const priceColumnKeys = INVENTORY_COLUMNS.filter(column => column.price).map(col
 const defaultVisibleColumnKeys = (prices: Set<string>) => INVENTORY_COLUMNS
     .filter(column => column.defaultVisible && (!column.price || prices.has(column.price))).map(column => column.key);
 // The stock fields every account reads; each price column is added only when the account may see it.
-const BASE_FIELDS = "id,branch_id,item_code,murabba_id,name,category,quantity,min_quantity,base_unit,unit1,unit2,unit3,unit1_to_unit2,unit2_to_unit3,supplier,store,location,notes,created_at,purchase_currency";
+const BASE_FIELDS = "id,branch_id,item_code,murabba_id,name,category,quantity,min_quantity,base_unit,unit1,unit2,unit3,unit1_to_unit2,unit2_to_unit3,supplier,store,location,notes,created_at,purchase_currency,barcode";
 
 /** The page's tab buttons: one size and shape, the chosen one filled. */
 const tabCls = (on: boolean) => `px-4 py-2 rounded-xl border font-bold flex items-center gap-2 transition ${on ? "bg-rose-600 text-white border-rose-500 shadow-sm" : "bg-card border-border hover:border-rose-500/40"}`;

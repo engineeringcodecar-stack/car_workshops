@@ -9,7 +9,7 @@ import { formatInventoryStock, parseInventoryNumber, parsePurchaseNumber, stockU
 import { purchaseCurrency, type PurchaseCurrency } from "@/lib/inventoryPrices";
 import { foldText } from "@/lib/textMatch";
 import { withCommasDecimal } from "@/lib/format";
-import { NamePicker, NameSelect, useNameLists } from "./NamePicker";
+import { NameSelect, useNameLists } from "./NamePicker";
 
 export type EditableItem = {
     id: string; name: string; murabba_id: string | null; item_code: string; category: string | null;
@@ -21,16 +21,11 @@ export type EditableItem = {
     supplier: string | null; store: string | null; location: string | null; notes: string | null;
     /** «service»: a مادة خدمية (غسل، أجور عمل…), sold with its price, no balance (migration 20261252). */
     item_kind?: string | null;
+    branch_id?: string | null; barcode?: string | null; last_purchase_price?: number | null;
 };
 
 /** 0 = no packaging (قطعة), 1 = one named unit, 2 and 3 = nested packagings (كارتون → دبة → لتر). */
 type Level = 0 | 1 | 2 | 3;
-const LEVELS: { level: Level; label: string; hint: string }[] = [
-    { level: 0, label: "بدون تعبئة", hint: "اعتيادية" },
-    { level: 1, label: "تعبئة واحدة", hint: "مثل: دبة" },
-    { level: 2, label: "تعبئتين", hint: "مثل: كارتون ← دبة" },
-    { level: 3, label: "ثلاث تعبئات", hint: "مثل: كارتون ← دبة ← لتر" },
-];
 /** «قطعة» is the unit of an item with no packaging; Abbas wants it read «اعتيادية» (it stays «قطعة» in the data). */
 const str = (v: number | string | null | undefined) => (v === null || v === undefined ? "" : String(v));
 const NEW_ITEM: EditableItem = {
@@ -57,6 +52,8 @@ function formOf(item: EditableItem) {
 // The packaging levels before they have names: «كم التعبئة الثانية بـالتعبئة الأولى».
 // Thousands separators are shown in the add screen's numbers (owner, 2026-12-21); the state keeps the plain number.
 const noCommas = (v: string) => v.replace(/[,،٬]/g, "");
+// A balance can be negative (selling below zero is allowed): keep its sign when it is shown with separators.
+const signedCommas = (v: string) => (v.trim().startsWith("-") ? `-${withCommasDecimal(v.trim().slice(1))}` : withCommasDecimal(v));
 const ORD = ["التعبئة الأولى", "التعبئة الثانية", "التعبئة الثالثة"];
 const floor500 = (n: number) => Math.floor(n / 500) * 500;
 const floor500Text = (v: string) => { const n = parseInventoryNumber(v); return n === null ? v : String(floor500(n)); };
@@ -75,8 +72,8 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
 }) {
     const isNew = !given;
     const item = given ?? NEW_ITEM;
-    const [branch, setBranch] = useState(branchId || branches[0]?.id || "");
-    const [code, setCode] = useState("");
+    const [branch, setBranch] = useState(given?.branch_id || branchId || branches[0]?.id || "");
+    const [code, setCode] = useState(given ? (given.murabba_id || given.item_code || "") : "");
     // The packaging prices go together (the general price is worked out from them), so they are edited
     // only by whoever sees all four; the other prices each on their own. The server drops the rest too.
     const packPrices = ["sell_price", "price_unit1", "price_unit2", "price_unit3"].every(f => priceFields.has(f));
@@ -93,30 +90,30 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
     const [baseHint, setBaseHint] = useState(isNew ? "" : oldBase);
     const [purchase, setPurchase] = useState(str(item.purchase_price));
     const [buyCur, setBuyCur] = useState<PurchaseCurrency>(purchaseCurrency(item.purchase_currency));
-    // «$13.5» or «13.5 دولار» typed in the purchase price switches it to dollars.
-    const typePurchase = (v: string) => { const p = parsePurchaseNumber(v); if (p.usd) { setBuyCur("USD"); setPurchase(p.amount === null ? "" : String(p.amount)); } else setPurchase(v); };
     const [special, setSpecial] = useState(str(item.special_price));
     const [wholesale, setWholesale] = useState(str(item.price_wholesale));
     const [qty, setQty] = useState(str(item.quantity));
     const [name, setName] = useState(item.name);
     const [category, setCategory] = useState(item.category || "");
     const [supplier, setSupplier] = useState(item.supplier || "");
-    const [store, setStore] = useState(item.store || "");
+    const [store] = useState(item.store || "");
     const [location, setLocation] = useState(item.location || "");
     const [notes, setNotes] = useState(item.notes || "");
     const [min, setMin] = useState(str(item.min_quantity ?? 5));
     // «مادة خدمية»: no balance, minimum, purchase price or packaging; the name, group and selling price stay.
     const [service, setService] = useState(item.item_kind === "service");
     const [saving, setSaving] = useState(false);
-    const [barcode, setBarcode] = useState("");
+    const [barcode, setBarcode] = useState(item.barcode || "");
     const [buyEdit, setBuyEdit] = useState<{ i: number; text: string } | null>(null);
     // «إضافة مادة» like Murabba's «عام»: the count is typed per packaging level (العدد under each level) and
     // added up in the default unit; «اعتماد النسبة» keeps each level's selling price on its profit when the
     // purchase price changes.
-    const [qtyBy, setQtyBy] = useState<string[]>(["", "", ""]);
+    // Editing: the balance stands in its own unit's column (the others empty); the sum stays the same.
+    const [qtyBy, setQtyBy] = useState<string[]>(() => [0, 1, 2].map(k => (!isNew && k === Math.max(start.units.indexOf(start.base), 0) ? str(item.quantity) : "")));
     const [lockPct, setLockPct] = useState<(number | null)[] | null>(null);
     // Levels whose selling price the employee typed himself: the first level's price no longer fills them.
-    const [ownSell, setOwnSell] = useState<boolean[]>([false, false, false]);
+    // Editing: a level that already has its own price keeps it; only the empty ones are filled from the first.
+    const [ownSell, setOwnSell] = useState<boolean[]>(() => [0, 1, 2].map(k => !isNew && (start.priceBy[start.units[k]] ?? "") !== ""));
     // «نوع المادة»: اعتيادية (no packaging), معبئة (1–3 levels) or خدمية.
     const kindNow: "plain" | "packed" | "service" = service ? "service" : level === 0 ? "plain" : "packed";
     const setKind = (k: "plain" | "packed" | "service") => {
@@ -127,29 +124,11 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
     const nameRef = useRef<HTMLInputElement>(null);
     // Packaging names the staff added to the suggestions (inventory_units), on top of the built-in ones.
     const [ownUnits, setOwnUnits] = useState<string[]>([]);
-    const [newUnit, setNewUnit] = useState("");
     useEffect(() => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inventory_units is not in the generated types
         (supabase as any).from("inventory_units").select("name").order("name").then(({ data }: { data: { name: string }[] | null }) => setOwnUnits((data || []).map(r => r.name)));
     }, []);
     const suggestions = [...new Set([...unitOptions, ...ownUnits])].filter(u => u !== "قطعة");
-    const addUnit = async () => {
-        const u = newUnit.trim().replace(/\s+/g, " ");
-        if (!u) return;
-        if (suggestions.includes(u)) { setNewUnit(""); return; }
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inventory_units is not in the generated types
-        const { error } = await (supabase as any).from("inventory_units").insert({ name: u });
-        if (error) { showError("تعذرت إضافة التعبئة", error.code === "42501" ? "ما عندك صلاحية إضافة أو تعديل المواد." : errorText(error) || "حدث خطأ."); return; }
-        setOwnUnits(prev => [...prev, u].sort()); setNewUnit("");
-        showSuccess("تمت الإضافة", `صارت «${u}» ضمن اقتراحات التعبئات.`);
-    };
-    const removeUnit = async (u: string) => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inventory_units is not in the generated types
-        const { error } = await (supabase as any).from("inventory_units").delete().eq("name", u);
-        if (error) { showError("تعذر الحذف", errorText(error) || "حدث خطأ."); return; }
-        setOwnUnits(prev => prev.filter(x => x !== u));
-    };
-
     // The units as they will be saved, and the unit the balance is counted in: the old one when it
     // is still there (adding a carton above «قطعة» keeps the count in pieces), otherwise the unit
     // in the same place (a renamed unit).
@@ -163,10 +142,6 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
         quantity: qty, base_unit: base, unit1: newUnits[0], unit2: newUnits[1] || null, unit3: newUnits[2] || null,
         unit1_to_unit2: newUnits[1] ? f1 : null, unit2_to_unit3: newUnits[2] ? f2 : null,
     };
-    const preview = useMemo(() => {
-        try { return parseInventoryNumber(qty) === null ? "" : formatInventoryStock(draft); } catch { return ""; }
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- draft is rebuilt from these on every render
-    }, [qty, base, level, units, f1, f2]);
 
     const problem = (): string | null => {
         if (isNew && !branch) return "اختر الفرع.";
@@ -175,8 +150,7 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
         if (new Set(newUnits).size !== newUnits.length) return "أسماء التعبئات يجب أن تختلف.";
         if (newUnits[1] && !(Number(parseInventoryNumber(f1)) > 0)) return `اكتب كم ${newUnits[1]} في ${newUnits[0]}.`;
         if (newUnits[2] && !(Number(parseInventoryNumber(f2)) > 0)) return `اكتب كم ${newUnits[2]} في ${newUnits[1]}.`;
-        if (!service && !isNew && parseInventoryNumber(qty) === null) return "اكتب الرصيد (0 إذا لا يوجد).";
-        if (!service && isNew && newUnits.some((_, i) => qtyBy[i].trim() !== "" && parseInventoryNumber(qtyBy[i]) === null)) return "العدد لازم يكون رقم.";
+        if (!service && newUnits.some((_, i) => qtyBy[i].trim() !== "" && parseInventoryNumber(qtyBy[i]) === null)) return "العدد لازم يكون رقم.";
         if (packPrices && newUnits.every((_, i) => parseInventoryNumber(prices[i]) === null)) return "اكتب سعر تعبئة واحدة على الأقل.";
         if (isNew && packPrices && prices.some(v => { const n = parseInventoryNumber(v); return n !== null && n > 0 && n < 500; })) return "سعر البيع أقل من 500 دينار: ينقرّب لأدنى 500 ويصير صفر.";
         return null;
@@ -197,7 +171,7 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
             name: name.trim(), category, supplier, store, location, notes, min_quantity: num(min),
             unit1: newUnits[0], unit2: newUnits[1] || null, unit3: newUnits[2] || null,
             unit1_to_unit2: newUnits[1] ? num(f1) : null, unit2_to_unit3: newUnits[2] ? num(f2) : null,
-            base_unit: base, quantity: isNew ? String(newQty) : num(qty),
+            base_unit: base, quantity: String(newQty),
             item_kind: service ? "service" : "product",
         };
         // A service: balance and minimum 0 (the server does the same).
@@ -217,7 +191,7 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
         if (seePurchase) { data.purchase_price = service ? "" : num(purchase); data.purchase_currency = buyCur; }
         if (seeSpecial) data.special_price = sellNum(special);
         if (seeWholesale) data.price_wholesale = sellNum(wholesale);
-        if (isNew && barcode.trim()) data.barcode = barcode.trim();
+        if (isNew ? barcode.trim() : barcode.trim() !== (item.barcode || "")) data.barcode = barcode.trim();
         setSaving(true);
         try {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any -- these functions are not in the generated types
@@ -261,102 +235,7 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
     };
 
     const field = "input-field w-full text-sm";
-    const serviceSwitch = (
-        <button type="button" role="switch" aria-checked={service} onClick={() => setService(v => !v)}
-            className={`w-full flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-right ${service ? "border-rose-500 bg-rose-500/10" : "border-border bg-card hover:bg-muted"}`}>
-            <span>
-                <span className="block font-bold text-sm">مادة خدمية</span>
-                <span className="block text-xs text-muted-foreground">غسل، أجور عمل، فحص… تنباع بسعرها وما تنخصم من المخزن (بدون رصيد ولا سعر شراء ولا تعبئة).</span>
-            </span>
-            <span className={`shrink-0 w-10 h-6 rounded-full p-0.5 transition-colors ${service ? "bg-rose-600" : "bg-muted-foreground/30"}`}>
-                <span className={`block w-5 h-5 rounded-full bg-white transition-transform ${service ? "-translate-x-4" : ""}`} />
-            </span>
-        </button>
-    );
     const per = base === "قطعة" ? "" : base; // «الرصيد», not «الرصيد بـقطعة»
-    const label = "text-xs text-muted-foreground mb-1 block";
-    const onEnter = (e: React.KeyboardEvent) => { if (e.key === "Enter" && !saving) { e.preventDefault(); save(); } };
-
-    const packaging = (
-        <div className="space-y-3">
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-                {LEVELS.map(l => (
-                    <button key={l.level} type="button" onClick={() => setLevel(l.level)}
-                        className={`rounded-xl border p-2.5 text-right ${level === l.level ? "border-rose-500 bg-rose-500/10" : "border-border bg-card hover:bg-muted"}`}>
-                        <span className="block font-bold text-sm">{l.label}</span>
-                        <span className="block text-xs text-muted-foreground">{l.hint}</span>
-                    </button>
-                ))}
-            </div>
-            <datalist id="inventoryUnits">{suggestions.map(u => <option key={u} value={u} />)}</datalist>
-            <div className="space-y-2">
-                {newUnits.map((u, i) => (
-                    <div key={i} className="grid grid-cols-2 md:grid-cols-3 gap-2 items-end rounded-xl border border-border p-3">
-                        <div>
-                            <label className={label}>{level === 0 ? "الوحدة" : `التعبئة ${i + 1}${i === 0 && level > 1 ? " (الأكبر)" : ""}`}</label>
-                            {level === 0 ? <div className="input-field text-sm bg-muted/40">اعتيادية</div>
-                                : <input list="inventoryUnits" value={units[i]} placeholder="دبة، كارتون، لتر…" onChange={e => setUnits(prev => prev.map((x, k) => (k === i ? e.target.value : x)))} className={field} />}
-                        </div>
-                        {i > 0 ? (
-                            <div>
-                                <label className={label}>كم {u || `التعبئة ${i + 1}`} في {newUnits[i - 1] || `التعبئة ${i}`}</label>
-                                <input inputMode="decimal" dir="ltr" value={i === 1 ? f1 : f2} onChange={e => (i === 1 ? setF1 : setF2)(e.target.value)} className={field} />
-                            </div>
-                        ) : <div className="hidden md:block" />}
-                        {packPrices && (
-                            <div className={i > 0 ? "col-span-2 md:col-span-1" : ""}>
-                                <label className={label}>{level === 0 ? "السعر" : `سعر ${u || "التعبئة"}`} (د.ع)</label>
-                                <input inputMode="decimal" dir="ltr" value={prices[i]} disabled={!u} onChange={e => setPriceBy(prev => ({ ...prev, [u]: e.target.value }))} className={field} />
-                            </div>
-                        )}
-                    </div>
-                ))}
-            </div>
-            {level > 0 && <div className="rounded-xl border border-dashed border-border p-3 space-y-2">
-                <p className="text-xs text-muted-foreground">التعبئة مو موجودة بالاقتراحات؟ أضفها هنا وتطلع للكل.</p>
-                <div className="flex gap-2">
-                    <input value={newUnit} onChange={e => setNewUnit(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); addUnit(); } }} placeholder="مثلاً: شوال، رول، بكت" className={field} />
-                    <button type="button" onClick={addUnit} className="shrink-0 px-3 rounded-xl border border-border text-sm font-bold flex items-center gap-1 hover:bg-muted"><Plus size={14} /> أضف للاقتراحات</button>
-                </div>
-                {ownUnits.length > 0 && <div className="flex flex-wrap gap-1.5">
-                    {ownUnits.map(u => <span key={u} className="text-xs rounded-lg bg-muted px-2 py-1 flex items-center gap-1">{u}
-                        <button type="button" onClick={() => removeUnit(u)} aria-label={`حذف ${u} من الاقتراحات`} className="text-muted-foreground hover:text-rose-400"><X size={12} /></button></span>)}
-                </div>}
-            </div>}
-        </div>
-    );
-    const details = <>
-        <NamePicker label="المجموعة" what="مجموعة" value={category} names={names.groups} onChange={setCategory} />
-        <NamePicker label="الشركة" what="شركة" value={supplier} names={names.suppliers} onChange={setSupplier} />
-        <div><label className={label}>المخزن</label><input value={store} onChange={e => setStore(e.target.value)} className={field} /></div>
-        <div><label className={label}>الموقع</label><input value={location} onChange={e => setLocation(e.target.value)} className={field} /></div>
-    </>;
-    const minField = <div><label className={label}>الحد الأدنى{per ? ` (بـ${per})` : ""}</label><input inputMode="decimal" dir="ltr" value={min} onChange={e => setMin(e.target.value)} className={field} /></div>;
-    const purchaseField = seePurchase && <div><label className={label}>سعر الشراء{per ? ` (لكل ${per})` : ""}</label>
-        <div className="flex gap-1.5">
-            <input inputMode="decimal" dir="ltr" value={purchase} onChange={e => typePurchase(e.target.value)} onKeyDown={isNew ? onEnter : undefined} className={field} />
-            {/* The purchase price is often in dollars (Abbas); the selling prices stay in dinars. */}
-            <div className="shrink-0 flex rounded-xl border border-border overflow-hidden text-sm font-bold" role="group" aria-label="عملة سعر الشراء">
-                {(["IQD", "USD"] as const).map(c => <button key={c} type="button" onClick={() => setBuyCur(c)} aria-pressed={buyCur === c}
-                    className={`px-3 ${buyCur === c ? "bg-rose-600 text-white" : "hover:bg-muted"}`}>{c === "USD" ? "$" : "د.ع"}</button>)}
-            </div>
-        </div></div>;
-    const otherPrices = <>
-        {seeSpecial && <div><label className={label}>سعر الخاص{per ? ` (لكل ${per})` : ""}</label><input inputMode="decimal" dir="ltr" value={special} onChange={e => setSpecial(e.target.value)} className={field} /></div>}
-        {seeWholesale && <div><label className={label}>سعر الجملة{per ? ` (لكل ${per})` : ""}</label><input inputMode="decimal" dir="ltr" value={wholesale} onChange={e => setWholesale(e.target.value)} className={field} /></div>}
-    </>;
-    // A service's one price: the price of the unit its balance would be counted in (its selling price).
-    const bi = Math.max(newUnits.indexOf(base), 0);
-    const servicePrice = packPrices && <div><label className={label}>سعر البيع (د.ع)</label>
-        <input inputMode="decimal" dir="ltr" value={prices[bi]} onChange={e => setPriceBy(prev => ({ ...prev, [newUnits[bi]]: e.target.value }))} onKeyDown={isNew ? onEnter : undefined} className={field} /></div>;
-    const notesField = <div className="md:col-span-2"><label className={label}>ملاحظات</label><textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2} className={field} /></div>;
-    const qtyField = (
-        <div>
-            <label className={label}>الرصيد{per ? ` بـ${per}` : ""}</label>
-            <input inputMode="decimal" dir="ltr" value={qty} placeholder={isNew ? "0" : undefined} onChange={e => setQty(e.target.value)} onKeyDown={isNew ? onEnter : undefined} className={field} />
-            {preview && level > 0 && newUnits.every(Boolean) && <p className="text-xs text-muted-foreground mt-1">يعني: <b className="text-foreground">{preview}</b></p>}
-        </div>
-    );
 
     // «جدول التعبئة» of the add card: up to 3 levels, each with its unit, its ratio to the level above, the purchase
     // and selling price of that unit, the profit, and «افتراضية» (the unit the balance is counted in).
@@ -419,7 +298,7 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
     };
     const fillKey = `${prices[0]}|${f1}|${f2}|${newUnits.join("/")}|${base}`;
     useEffect(() => {
-        if (isNew && level > 1) fillSell(prices[0]);
+        if (level > 1) fillSell(prices[0]);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- re-run only when an input in fillKey changes
     }, [fillKey]);
     const typeBuy = (i: number, v: string) => {
@@ -444,25 +323,25 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
     const row = (t: string, children: React.ReactNode, key?: string) => (
         <label key={key} className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-2 text-sm"><span className="text-muted-foreground">{t}</span><span className="min-w-0">{children}</span></label>);
     return (
-        // «إضافة مادة» is a full screen, like Murabba's add card (owner, 2026-12-21): compact fields, the buttons in the
-        // header so nothing needs scrolling to save. Editing stays a window.
-        <div className={isNew ? "fixed inset-0 z-50 bg-background" : "fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3"} dir="rtl" onClick={isNew ? undefined : onClose}>
-            <div className={isNew ? "compact-form h-full overflow-y-auto" : "bg-background border border-border rounded-3xl w-full max-w-2xl max-h-[92vh] overflow-y-auto p-5 md:p-6 space-y-5"} onClick={e => e.stopPropagation()}>
-                {isNew ? <div className="sticky top-0 z-10 bg-background/95 backdrop-blur border-b border-border">
+        // «إضافة مادة» and «تعديل المادة» are one full screen laid out like Murabba's item card (owner, 2026-12-21):
+        // compact fields, the buttons in the header so nothing needs scrolling to save.
+        <div className="fixed inset-0 z-50 bg-background" dir="rtl">
+            <div className="compact-form h-full overflow-y-auto">
+                <div className="sticky top-0 z-10 bg-background/95 backdrop-blur border-b border-border">
                     <div className="max-w-6xl mx-auto px-4 py-2.5 flex items-center gap-2">
-                        <h2 className="text-base font-bold flex items-center gap-2 me-auto"><Plus className="text-rose-500" size={18} /> إضافة مادة</h2>
-                        <button onClick={resetNew} disabled={saving} className="px-3 py-1.5 rounded-lg border border-border text-sm font-bold flex items-center gap-1.5 hover:bg-muted"><Plus size={15} /> جديد</button>
-                        <button onClick={() => save(!!onRefresh)} disabled={saving} className="px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold disabled:opacity-60 flex items-center gap-1.5">
+                        <h2 className="text-base font-bold flex items-center gap-2 me-auto">{isNew
+                            ? <><Plus className="text-rose-500" size={18} /> إضافة مادة</>
+                            : <><Pencil className="text-rose-500" size={17} /> تعديل المادة <span className="font-mono text-xs text-muted-foreground">{item.murabba_id || item.item_code}</span></>}</h2>
+                        {isNew
+                            ? <button onClick={resetNew} disabled={saving} className="px-3 py-1.5 rounded-lg border border-border text-sm font-bold flex items-center gap-1.5 hover:bg-muted"><Plus size={15} /> جديد</button>
+                            : canDelete && <button onClick={remove} disabled={saving} className="px-3 py-1.5 rounded-lg border border-rose-500/40 text-rose-400 text-sm font-bold flex items-center gap-1.5 hover:bg-rose-500/10"><Trash2 size={15} /> حذف</button>}
+                        <button onClick={() => save(isNew && !!onRefresh)} disabled={saving} className="px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold disabled:opacity-60 flex items-center gap-1.5">
                             {saving && <Loader2 size={15} className="animate-spin" />} حفظ</button>
                         <button onClick={onClose} className="p-1.5 rounded-lg bg-muted hover:bg-rose-500 hover:text-white border border-border" aria-label="إغلاق"><X size={17} /></button>
                     </div>
                 </div>
-                : <div className="flex items-center justify-between gap-3">
-                    <h2 className="text-lg font-bold flex items-center gap-2"><Pencil className="text-rose-500" size={18} /> تعديل المادة <span className="font-mono text-sm text-muted-foreground">{item.murabba_id || item.item_code}</span></h2>
-                    <button onClick={onClose} className="p-2 rounded-xl bg-muted hover:bg-rose-500 hover:text-white border border-border" aria-label="إغلاق"><X size={18} /></button>
-                </div>}
 
-                {isNew ? <div className="max-w-6xl mx-auto p-4 space-y-3">
+                <div className="max-w-6xl mx-auto p-4 space-y-3">
                     {/* «إضافة مادة» laid out like Murabba's add card, tab «عام» (owner, 2026-12-21: «مطابق للمربع»):
                         the head (type, store, name, company, code, group, barcode, الإضافة), then the packaging columns
                         (default, unit, count; the ratio between two levels), then purchase / general sale / profit per level
@@ -470,12 +349,13 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2 rounded-xl border border-border p-3">
                         {row("نوع المادة", <select value={kindNow} onChange={e => setKind(e.target.value as "plain" | "packed" | "service")} className={field}>
                             <option value="plain">اعتيادية</option><option value="packed">معبئة</option><option value="service">خدمية</option></select>)}
-                        {row("المخزن", canPickBranch && branches.length > 1
+                        {row("المخزن", isNew && canPickBranch && branches.length > 1
                             ? <select value={branch} onChange={e => setBranch(e.target.value)} className={field}>{branches.map(b => <option key={b.id} value={b.id}>{branchLabel(b.name)}</option>)}</select>
                             : <div className="input-field text-sm bg-muted/40">{branchLabel(branches.find(b => b.id === branch)?.name || "—")}</div>)}
-                        {row("إسم المادة", <input ref={nameRef} autoFocus value={name} onChange={e => setName(e.target.value)} className={field} />)}
+                        {row("إسم المادة", <input ref={nameRef} autoFocus={isNew} value={name} onChange={e => setName(e.target.value)} className={field} />)}
                         {row("الشركة", <NameSelect label="الشركة" what="شركة" value={supplier} names={names.suppliers} onChange={setSupplier} />)}
-                        {row("كود المادة", <input value={code} onChange={e => setCode(e.target.value)} dir="ltr" placeholder="تلقائي" className={field} />)}
+                        {row("كود المادة", isNew ? <input value={code} onChange={e => setCode(e.target.value)} dir="ltr" placeholder="تلقائي" className={field} />
+                            : <div className="input-field text-sm bg-muted/40 font-mono" dir="ltr">{code || "—"}</div>)}
                         {row("المجموعة", <NameSelect label="المجموعة" what="مجموعة" value={category} names={names.groups} onChange={setCategory} />)}
                         {row("الباركود", <input value={barcode} onChange={e => setBarcode(e.target.value)} dir="ltr" placeholder="بحث عن طريق الباركود" className={field} />)}
                         {row("الإضافة", <input value={notes} onChange={e => setNotes(e.target.value)} className={field} />)}
@@ -497,7 +377,7 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
                                             <input type="radio" name="defaultUnit" checked={i === newUnits.indexOf(base)} onChange={() => makeBase(i)} /> التعبئة الافتراضية</label>}
                                         {level > 0 && row("التعبئة", <input list="inventoryUnits" value={units[i]} placeholder={i === 0 ? "كارتون" : i === 1 ? "دبة" : "لتر"}
                                             onChange={e => setUnits(prev => prev.map((x, k) => (k === i ? e.target.value : x)))} className={field} />)}
-                                        {row("العدد", <input inputMode="decimal" dir="ltr" value={withCommasDecimal(qtyBy[i])} placeholder="0" onChange={e => setQtyBy(prev => prev.map((x, k) => (k === i ? noCommas(e.target.value) : x)))} className={field} />)}
+                                        {row("العدد", <input inputMode="decimal" dir="ltr" value={signedCommas(qtyBy[i])} placeholder="0" onChange={e => setQtyBy(prev => prev.map((x, k) => (k === i ? noCommas(e.target.value) : x)))} className={field} />)}
                                     </div>
                                 </div>)}
                             </div>
@@ -523,30 +403,26 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
                                         onBlur={e => setRowProfit(i, e.target.value)} onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} className={field} />
                                     : <div className="input-field text-sm bg-muted/40 text-muted-foreground">—</div>) : <div className="hidden md:block" />}
                                 {i === 0 && !service && seePurchase && <>
-                                    {row("آخر شراء", <div className="input-field text-sm bg-muted/40 text-muted-foreground">—</div>)}<div className="hidden md:block" /><div className="hidden md:block" />
+                                    {row("آخر شراء", <div className="input-field text-sm bg-muted/40 text-muted-foreground" dir="ltr">{item.last_purchase_price != null ? `${withCommasDecimal(String(item.last_purchase_price))}${buyCur === "USD" ? " $" : ""}` : "—"}</div>)}<div className="hidden md:block" /><div className="hidden md:block" />
                                     {row("احتساب الكلفة", <div className="input-field text-sm bg-muted/40">معدل الكلفة</div>)}<div className="hidden md:block" /><div className="hidden md:block" />
                                 </>}
                             </div>)}
                         </div>
                         {!service && newQty > 0 && level > 0 && newUnits.every(Boolean) && <p className="text-xs text-muted-foreground">الرصيد: <b className="text-foreground">{formatInventoryStock({ ...draft, quantity: String(newQty) })}</b></p>}
                     </div>
-                </div> : <>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        <div className="md:col-span-2"><label className={label}>اسم المادة</label><input value={name} onChange={e => setName(e.target.value)} className={field} /></div>
-                        {details}
-                    </div>
-                    <div className="space-y-3">{serviceSwitch}{!service && <><h3 className="font-bold text-sm">التعبئة</h3>{packaging}</>}</div>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        {service ? servicePrice : <>{qtyField}{minField}{purchaseField}</>}{otherPrices}{notesField}
-                    </div>
-                </>}
 
-                {!isNew && <div className="flex flex-wrap gap-2 justify-end">
-                    {canDelete && <button onClick={remove} disabled={saving} className="ml-auto px-4 py-2.5 rounded-xl border border-rose-500/40 text-rose-400 hover:bg-rose-500/10 font-bold flex items-center gap-2"><Trash2 size={16} /> حذف المادة</button>}
-                    <button onClick={onClose} className="px-4 py-2.5 rounded-xl border border-border font-bold">إلغاء</button>
-                    <button onClick={() => save()} disabled={saving} className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold disabled:opacity-60 flex items-center gap-2">
-                        {saving && <Loader2 size={16} className="animate-spin" />} حفظ</button>
-                </div>}
+                    {/* What Murabba keeps in «بيانات اضافية» and the other price levels: the location, the minimum, and the
+                        wholesale and special prices (per default unit). */}
+                    <div className="rounded-xl border border-border p-3 space-y-3">
+                        <div className="text-sm font-bold border-b border-border pb-2">بيانات إضافية</div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2">
+                            {row("الموقع", <input value={location} onChange={e => setLocation(e.target.value)} className={field} />)}
+                            {!service ? row(`الحد الأدنى${per ? ` (${per})` : ""}`, <input inputMode="decimal" dir="ltr" value={min} onChange={e => setMin(e.target.value)} className={field} />) : <div className="hidden md:block" />}
+                            {seeWholesale && row(`الجملة${per ? ` (${per})` : ""}`, <input inputMode="decimal" dir="ltr" value={withCommasDecimal(wholesale)} onChange={e => setWholesale(noCommas(e.target.value))} onBlur={() => setWholesale(floor500Text)} className={field} />)}
+                            {seeSpecial && row(`الخاص${per ? ` (${per})` : ""}`, <input inputMode="decimal" dir="ltr" value={withCommasDecimal(special)} onChange={e => setSpecial(noCommas(e.target.value))} onBlur={() => setSpecial(floor500Text)} className={field} />)}
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
     );
