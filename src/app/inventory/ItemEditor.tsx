@@ -147,7 +147,9 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
     // is still there (adding a carton above «قطعة» keeps the count in pieces), otherwise the unit
     // in the same place (a renamed unit).
     const newUnits = level === 0 ? ["قطعة"] : units.slice(0, level).map(u => u.trim());
+    // A new item counts in its first (largest) packaging until another is marked «التعبئة الافتراضية», as in Murabba.
     const base = newUnits.includes(baseHint) ? baseHint
+        : isNew ? newUnits[0]
         : newUnits.includes(oldBase) ? oldBase : newUnits[Math.min(Math.max(oldUnits.indexOf(oldBase), 0), newUnits.length - 1)];
     const prices = newUnits.map(u => priceBy[u] ?? "");
     const draft = {
@@ -443,7 +445,7 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
                     <div className="rounded-2xl border border-border p-4 space-y-4">
                         <div className="text-sm font-bold border-b border-border pb-2">عام</div>
                         {!service && <>
-                            {level > 0 && row("عدد التعبئات", <select value={level} onChange={e => setLevel(Number(e.target.value) as Level)} className={`${field} w-24`}>
+                            {level > 0 && row("عدد التعبئات", <select value={level} onChange={e => setLevel(Number(e.target.value) as Level)} className="input-field text-sm w-24">
                                 {[1, 2, 3].map(n => <option key={n} value={n}>{n}</option>)}</select>)}
                             <datalist id="inventoryUnits">{suggestions.map(u => <option key={u} value={u} />)}</datalist>
                             <div className="flex flex-col md:flex-row md:items-end gap-3">
