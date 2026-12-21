@@ -327,7 +327,7 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
     return createPortal(
         // «إضافة مادة» and «تعديل المادة» are one full screen laid out like Murabba's item card (owner, 2026-12-21):
         // compact fields, the buttons in the header so nothing needs scrolling to save.
-        <div className="fixed inset-0 z-50 bg-background" dir="rtl">
+        <div className="fixed inset-0 z-50 bg-background font-ibm" dir="rtl">
             <div className="compact-form h-full overflow-y-auto">
                 <div className="sticky top-0 z-10 bg-background/95 backdrop-blur border-b border-border">
                     <div className="max-w-6xl mx-auto px-4 py-2.5 flex items-center gap-2">
