@@ -3,7 +3,7 @@
 import { useBranchFilter } from "@/lib/useBranchFilter";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
-import { ChartPie, Download, FileUp, List, Loader2, Package, Pencil, Plus, RefreshCw, Search, ShieldAlert } from "lucide-react";
+import { ArrowRight, ChartPie, Columns3, Download, FileUp, List, Loader2, Package, Pencil, Plus, RefreshCw, Search, ShieldAlert } from "lucide-react";
 import { setUrlQuery, useUrlQuery } from "@/lib/useUrlQuery";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
@@ -18,6 +18,7 @@ import { StatTile } from "@/components/shared/StatTile";
 import { ItemEditor } from "./ItemEditor";
 import { InventorySummary } from "./InventorySummary";
 import MurabbaImport from "./MurabbaImport";
+import { Pills } from "./summary/shared";
 import { ALL_PRICE_FIELDS, formatPurchase, formatPurchaseSums, type InventoryPriceField } from "@/lib/inventoryPrices";
 import { priceColumnsFor } from "@/lib/permissions";
 import { useCan } from "@/lib/useCan";
@@ -44,37 +45,41 @@ function errorMessage(error: unknown): string {
     return error && typeof error === "object" && "message" in error ? String(error.message) : String(error);
 }
 
+// «عرض المواد» like Murabba's (owner, 2026-12-21): name, code, group, company, default packaging, the count in
+// packagings («21 كارتون و 2 دبة»), purchase and selling price, location by default; the rest on demand.
 const INVENTORY_COLUMNS: InventoryColumn[] = [
-    { key: "branch", label: "الفرع", defaultVisible: true, value: (item, branches) => item.branches?.name || branches.find(b => b.id === item.branch_id)?.name || "—" },
-    { key: "code", label: "ت / كود المادة", defaultVisible: true, value: item => item.murabba_id || item.item_code || "—" },
-    { key: "name", label: "إسم المادة", defaultVisible: true, value: item => <><b>{item.name}</b><div className="text-xs text-muted-foreground">{item.supplier || ""}</div></>, exportValue: item => item.name },
+    { key: "name", label: "الاسم", defaultVisible: true, value: item => <b>{item.name}</b>, exportValue: item => item.name },
+    { key: "code", label: "الكود", defaultVisible: true, value: item => item.murabba_id || item.item_code || "—" },
     { key: "category", label: "المجموعة", defaultVisible: true, value: item => item.category || "—" },
-    { key: "stock", label: "موجود المخزن", defaultVisible: true, value: item => formatInventoryStock(item) },
-    { key: "quantity", label: "العدد", value: item => Number(item.quantity || 0).toLocaleString("en-US") },
+    { key: "supplier", label: "الشركة", defaultVisible: true, value: item => item.supplier || "—" },
+    { key: "unit", label: "التعبئة الافتراضية", defaultVisible: true, value: item => item.base_unit || item.unit1 || "قطعة" },
+    { key: "stock", label: "العدد", defaultVisible: true, value: item => formatInventoryStock(item) },
+    { key: "purchase_price", label: "سعر الشراء", price: "purchase_price", defaultVisible: true, value: item => formatPurchase(item.purchase_price, item.purchase_currency) },
+    { key: "sell_price", label: "سعر البيع", price: "sell_price", defaultVisible: true, value: item => formatMoney(item.sell_price) },
+    { key: "location", label: "الموقع", defaultVisible: true, value: item => item.location || "—" },
+    { key: "branch", label: "الفرع", value: (item, branches) => item.branches?.name || branches.find(b => b.id === item.branch_id)?.name || "—" },
+    { key: "quantity", label: "العدد (بالتعبئة الافتراضية)", value: item => Number(item.quantity || 0).toLocaleString("en-US") },
     { key: "count1", label: "عدد1", value: item => item.unit1 ? Number(item.quantity) / stockUnitsPerPackage(item, item.unit1) : "—" },
     { key: "count2", label: "عدد2", value: item => item.unit2 ? Number(item.quantity) / stockUnitsPerPackage(item, item.unit2) : "—" },
     { key: "count3", label: "عدد3", value: item => item.unit3 ? Number(item.quantity) / stockUnitsPerPackage(item, item.unit3) : "—" },
-    { key: "unit", label: "التعبئة", defaultVisible: true, value: item => item.base_unit || item.unit1 || "قطعة" },
     { key: "unit1", label: "تعبئة 1", value: item => item.unit1 || "—" },
     { key: "unit2", label: "تعبئة 2", value: item => item.unit2 || "—" },
     { key: "unit3", label: "تعبئة 3", value: item => item.unit3 || "—" },
     { key: "units_per1", label: "عدد تعبئة 1", value: item => item.unit1_to_unit2 ?? "—" },
     { key: "units_per2", label: "عدد تعبئة 2", value: item => item.unit2_to_unit3 ?? "—" },
-    { key: "sell_price", label: "سعر العام", price: "sell_price", defaultVisible: true, value: item => formatMoney(item.sell_price) },
-    { key: "purchase_price", label: "سعر الشراء", price: "purchase_price", value: item => formatPurchase(item.purchase_price, item.purchase_currency) },
     { key: "special_price", label: "سعر الخاص", price: "special_price", value: item => formatMoney(item.special_price) },
     { key: "wholesale", label: "سعر الجملة", price: "price_wholesale", value: item => formatMoney(item.price_wholesale) },
     { key: "price_unit1", label: "سعر التعبئة 1", price: "price_unit1", value: item => formatMoney(item.price_unit1) },
     { key: "price_unit2", label: "سعر التعبئة 2", price: "price_unit2", value: item => formatMoney(item.price_unit2) },
     { key: "price_unit3", label: "سعر التعبئة 3", price: "price_unit3", value: item => formatMoney(item.price_unit3) },
     { key: "last_purchase", label: "آخر شراء", price: "last_purchase_price", value: item => formatPurchase(item.last_purchase_price, item.purchase_currency) },
-    { key: "minimum", label: "الحد الأدنى", defaultVisible: true, value: item => hasNoStock(item) ? "—" : Number(item.min_quantity ?? 5).toLocaleString("en-US") },
-    { key: "supplier", label: "الشركة", value: item => item.supplier || "—" },
-    { key: "store", label: "المخزن", defaultVisible: true, value: item => item.store || "—" },
-    { key: "location", label: "الموقع", value: item => item.location || "—" },
+    { key: "minimum", label: "الحد الأدنى", value: item => hasNoStock(item) ? "—" : Number(item.min_quantity ?? 5).toLocaleString("en-US") },
+    { key: "store", label: "المخزن", value: item => item.store || "—" },
     { key: "notes", label: "ملاحظات", value: item => item.notes || "—" },
     { key: "added", label: "تاريخ الإضافة", value: item => item.created_at ? new Date(item.created_at).toLocaleDateString("en-GB") : "—" },
 ];
+/** In the address: the group or company «بدون …». */
+const NONE = "-";
 // Labour and services (no stock) are told apart by item_kind «service» or by isServiceItem (src/lib/inventory.ts).
 // A material is «منخفض» only when some stock is left at or under its minimum; zero is «نافد».
 const stockState = (item: InventoryRow): "service" | "out" | "low" | "ok" => {
@@ -127,17 +132,23 @@ export default function InventoryPage() {
     const tabParam = query.get("tab");
     const activeTab: "list" | "import" | "summary" = tabParam === "import" || tabParam === "summary" ? tabParam : "list";
     const setActiveTab = (t: "list" | "import" | "summary") =>
-        setUrlQuery({ tab: t === "list" ? null : t }, { drop: ["card", "grp", "sup", "sbranch", "days", "step", "pt"] });
+        setUrlQuery({ tab: t === "list" ? null : t }, { drop: ["card", "grp", "sup", "sbranch", "days", "step", "pt", "cols"] });
+    // «عرض المواد» filters, kept in the address: group (g), company (s), count below (lt) / above (gt);
+    // ?cols=1 is the screen that picks the columns.
+    const groupF = query.get("g"), supplierF = query.get("s");
+    const ltF = query.get("lt"), gtF = query.get("gt");
+    const lt = ltF != null && ltF !== "" && Number.isFinite(Number(ltF)) ? Number(ltF) : null;
+    const gt = gtF != null && gtF !== "" && Number.isFinite(Number(gtF)) ? Number(gtF) : null;
+    const pickingColumns = query.get("cols") === "1";
     const [visibleColumns, setVisibleColumns] = useState<string[]>([]);
     const [columnsReady, setColumnsReady] = useState(false);
-    const [columnsMenuOpen, setColumnsMenuOpen] = useState(false);
 
     // The saved column list, or the default one. Decided only once the permissions have arrived
     // (they load a moment after the account), or the default would be saved without the prices.
-    // v2: lists saved before that fix were missing the selling price, so everyone starts again once.
+    // v3 (2026-12-21): the Murabba columns are the new default, so everyone starts again once.
     useEffect(() => {
         if (!employeeId || (!isAdmin && !permissionsReady)) return;
-        const key = `inventoryColumns:v2:${employeeId}`;
+        const key = `inventoryColumns:v3:${employeeId}`;
         try {
             const saved = localStorage.getItem(key);
             const parsed = saved ? JSON.parse(saved) : null;
@@ -150,7 +161,7 @@ export default function InventoryPage() {
 
     useEffect(() => {
         if (!columnsReady || !employeeId) return;
-        try { localStorage.setItem(`inventoryColumns:v2:${employeeId}`, JSON.stringify(visibleColumns)); } catch {}
+        try { localStorage.setItem(`inventoryColumns:v3:${employeeId}`, JSON.stringify(visibleColumns)); } catch {}
     }, [columnsReady, employeeId, visibleColumns]);
 
     const fetchBranches = useCallback(async () => {
@@ -205,18 +216,46 @@ export default function InventoryPage() {
     const words = useMemo(() => searchWords(search), [search]);
     const filteredItems = useMemo(() => items.filter(item => {
         // Every word anywhere in the item, in any order («لكوي رصاصي»), one Arabic spelling.
-        const matches = matchesWords(words, item.name, item.item_code, item.murabba_id, item.category, item.supplier, item.store, item.branches?.name);
+        const matches = matchesWords(words, item.name, item.item_code, item.murabba_id);
         const state = stockState(item);
         const kindOk = kind === "all" || (kind === "services" ? state === "service" : state !== "service");
-        return matches && kindOk && (!onlyLow || state === "low" || state === "out");
-    }), [items, words, onlyLow, kind]);
+        const g = (item.category || "").trim(), sp = (item.supplier || "").trim(), q = Number(item.quantity || 0);
+        return matches && kindOk && (!onlyLow || state === "low" || state === "out")
+            && (groupF == null || g === (groupF === NONE ? "" : groupF))
+            && (supplierF == null || sp === (supplierF === NONE ? "" : supplierF))
+            && (lt == null || q < lt) && (gt == null || q > gt);
+    }), [items, words, onlyLow, kind, groupF, supplierF, lt, gt]);
+    // The groups and companies of the items on the page (branch and kind), with their counts.
+    const facets = useMemo(() => {
+        const g = new Map<string, number>(), sp = new Map<string, number>();
+        items.forEach(i => {
+            const st = stockState(i);
+            if (kind !== "all" && (kind === "services") !== (st === "service")) return;
+            const a = (i.category || "").trim(), b = (i.supplier || "").trim();
+            g.set(a, (g.get(a) ?? 0) + 1); sp.set(b, (sp.get(b) ?? 0) + 1);
+        });
+        const list = (m: Map<string, number>) => [...m.entries()].sort((x, y) => (x[0] ? 0 : 1) - (y[0] ? 0 : 1) || y[1] - x[1] || x[0].localeCompare(y[0], "ar"));
+        return { groups: list(g), suppliers: list(sp) };
+    }, [items, kind]);
+    // Under the table: the count and, for what has stock, the purchase and selling sums and the profit;
+    // dinars and dollars each on their own (owner rule), by the purchase currency.
+    const totals = useMemo(() => {
+        const t = { items: filteredItems.length, iqd: { buy: 0, sell: 0, n: 0 }, usd: { buy: 0, sell: 0, n: 0 } };
+        filteredItems.forEach(i => {
+            const q = Number(i.quantity || 0);
+            if (hasNoStock(i) || q <= 0) return;
+            const b = i.purchase_currency === "USD" ? t.usd : t.iqd;
+            b.buy += q * Number(i.purchase_price || 0); b.sell += q * Number(i.sell_price || 0); b.n++;
+        });
+        return t;
+    }, [filteredItems]);
     const counts = useMemo(() => {
         const c = { materials: 0, services: 0, low: 0, out: 0, withStock: 0 };
         items.forEach(i => { const st = stockState(i); if (st === "service") c.services++; else { c.materials++; if (st === "low") c.low++; if (st === "out") c.out++; else c.withStock++; } });
         return c;
     }, [items]);
     // Back to the first page whenever the list changes.
-    const listKey = `${search}|${onlyLow}|${kind}|${selectedBranch}`;
+    const listKey = `${search}|${onlyLow}|${kind}|${selectedBranch}|${groupF}|${supplierF}|${lt}|${gt}`;
     const [lastKey, setLastKey] = useState(listKey);
     if (lastKey !== listKey) { setLastKey(listKey); setShown(PAGE_ROWS); }
 
@@ -262,7 +301,10 @@ export default function InventoryPage() {
                 </div>
             </div>
 
-            {activeTab === "summary" && isAdmin ? <InventorySummary branches={branches} /> : activeTab === "list" || !canImport ? <>
+            {activeTab === "summary" && isAdmin ? <InventorySummary branches={branches} />
+            : (activeTab === "list" || !canImport) && pickingColumns ? <ColumnsScreen columns={INVENTORY_COLUMNS.filter(c => !c.price || canSee(c.price))} visible={visibleColumns}
+                onChange={setVisibleColumns} onDefault={() => setVisibleColumns(defaultVisibleColumnKeys(priceFields))} />
+            : activeTab === "list" || !canImport ? <>
                 {(editing || adding) && <ItemEditor item={adding ? null : editing} units={unitOptions} priceFields={priceFields} branches={branches}
                     branchId={(allBranches && selectedBranch) || employeeBranchId || ""} canPickBranch={allBranches} canDelete={canDelete} existing={items}
                     onClose={() => { setEditing(null); setAdding(false); }} onSaved={() => { setEditing(null); setAdding(false); fetchInventory(); }} onRefresh={fetchInventory} />}
@@ -281,24 +323,30 @@ export default function InventoryPage() {
                     {([["materials", `المواد (${counts.materials})`], ["services", `الخدمات والأجور (${counts.services})`], ["all", "الكل"]] as const).map(([k, label]) =>
                         <button key={k} onClick={() => setKind(k)} className={`px-4 py-2 rounded-xl border text-sm font-bold ${kind === k ? "bg-rose-600 text-white border-rose-500" : "bg-card border-border text-muted-foreground"}`}>{label}</button>)}
                 </div>
-                <div className="glass-card rounded-2xl p-4 grid grid-cols-2 md:flex md:flex-row gap-3 relative z-20">
-                    <div className="relative flex-1 col-span-2"><Search size={17} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground" /><input value={search} onChange={e => setSearch(e.target.value)} className="input-field w-full pr-10" placeholder="بحث بالاسم أو رقم المادة أو الشركة..." /></div>
-                    {allBranches && <select value={selectedBranch} onChange={e => setSelectedBranch(e.target.value)} className="input-field col-span-2 md:w-56"><option value="">كل الفروع</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select>}
-                    <button onClick={() => setOnlyLow(v => !v)} className={`px-4 py-2 rounded-xl border font-bold ${onlyLow ? "border-amber-500/40 bg-amber-500/10 text-amber-300" : "border-border"}`}>المنخفض والنافد</button>
-                    <button onClick={fetchInventory} className="p-2.5 rounded-xl border border-border flex items-center justify-center gap-2 font-bold" title="تحديث القائمة"><RefreshCw size={18} /><span className="md:hidden">تحديث</span></button>
-                    <div className="relative">
-                        <button onClick={() => setColumnsMenuOpen(value => !value)} className="w-full h-full px-4 py-2 rounded-xl border border-border font-bold">اختيار الأعمدة</button>
-                        {/* Above the table (the bar is z-20), and on a phone it opens towards the screen, not off its edge. */}
-                        {columnsMenuOpen && <div className="absolute z-30 right-0 md:right-auto md:left-0 top-full mt-2 w-72 max-w-[calc(100vw-2.5rem)] max-h-[60vh] overflow-auto rounded-xl border border-border bg-card p-3 shadow-2xl">
-                            <div className="flex justify-between items-center mb-2"><span className="font-bold text-sm">الأعمدة الظاهرة</span><button onClick={() => setVisibleColumns(defaultVisibleColumnKeys(priceFields))} className="text-xs text-rose-400">إعادة الافتراضي</button></div>
-                            {INVENTORY_COLUMNS.filter(column => !column.price || canSee(column.price)).map(column => <label key={column.key} className="flex items-center gap-2 py-1.5 text-sm">
-                                <input type="checkbox" checked={visibleColumns.includes(column.key)} onChange={event => setVisibleColumns(current => event.target.checked ? [...new Set([...current, column.key])] : current.filter(key => key !== column.key))} />
-                                <span>{column.label}</span>{column.price && <span className="text-xs text-amber-400">سعر</span>}
-                            </label>)}
-                            <button onClick={() => setColumnsMenuOpen(false)} className="sticky bottom-0 mt-2 w-full py-2 rounded-lg bg-rose-600 text-white text-sm font-bold">تم</button>
-                        </div>}
+                <div className="glass-card rounded-2xl p-4 space-y-3">
+                    <div className="flex flex-col md:flex-row gap-3">
+                        <div className="relative flex-1"><Search size={17} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground" /><input value={search} onChange={e => setSearch(e.target.value)} className="input-field w-full pr-10" placeholder="بحث بالاسم أو الكود..." aria-label="بحث بالاسم أو الكود" /></div>
+                        <div className="grid grid-cols-2 gap-2 md:w-80">
+                            <label className="text-xs text-muted-foreground">العدد أصغر من
+                                <input inputMode="decimal" dir="ltr" value={ltF ?? ""} onChange={e => setUrlQuery({ lt: e.target.value.trim() || null }, { replace: true })} className="input-field w-full mt-1" placeholder="—" /></label>
+                            <label className="text-xs text-muted-foreground">العدد أكبر من
+                                <input inputMode="decimal" dir="ltr" value={gtF ?? ""} onChange={e => setUrlQuery({ gt: e.target.value.trim() || null }, { replace: true })} className="input-field w-full mt-1" placeholder="—" /></label>
+                        </div>
                     </div>
-                    <button onClick={exportInventory} className="px-4 py-2 rounded-xl border border-emerald-500/30 text-emerald-400 font-bold"><Download size={16} className="inline ml-2" />تصدير</button>
+                    {allBranches && <Pills size="sm" scroll label="المخزن" value={selectedBranch} onChange={v => setSelectedBranch(v)}
+                        options={[{ v: "", label: "كل الفروع" }, ...branches.map(b => ({ v: b.id, label: b.name }))]} />}
+                    <Pills size="sm" scroll label="المجموعة" value={groupF ?? "*"} onChange={v => setUrlQuery({ g: v === "*" ? null : v }, { replace: true })}
+                        options={[{ v: "*", label: "كل المجموعات" }, ...facets.groups.map(([n, c]) => ({ v: n || NONE, label: n || "بدون مجموعة", count: c }))]} />
+                    <Pills size="sm" scroll label="الشركة" value={supplierF ?? "*"} onChange={v => setUrlQuery({ s: v === "*" ? null : v }, { replace: true })}
+                        options={[{ v: "*", label: "كل الشركات" }, ...facets.suppliers.map(([n, c]) => ({ v: n || NONE, label: n || "بدون شركة", count: c }))]} />
+                    <div className="flex flex-wrap gap-2 border-t border-border pt-3">
+                        <button onClick={() => setOnlyLow(v => !v)} className={`px-4 py-2 rounded-xl border font-bold text-sm ${onlyLow ? "border-amber-500/40 bg-amber-500/10 text-amber-300" : "border-border"}`}>المنخفض والنافد</button>
+                        {(groupF != null || supplierF != null || lt != null || gt != null) && <button onClick={() => setUrlQuery({ g: null, s: null, lt: null, gt: null }, { replace: true })} className="px-4 py-2 rounded-xl border border-border text-sm font-bold text-rose-400">مسح الفلاتر</button>}
+                        <span className="ms-auto" />
+                        <button onClick={fetchInventory} className="p-2.5 rounded-xl border border-border flex items-center justify-center gap-2 font-bold text-sm" title="تحديث القائمة"><RefreshCw size={16} /><span className="md:hidden">تحديث</span></button>
+                        <button onClick={() => setUrlQuery({ cols: "1" })} className="px-4 py-2 rounded-xl border border-border font-bold text-sm flex items-center gap-1.5"><Columns3 size={16} />الأعمدة</button>
+                        <button onClick={exportInventory} className="px-4 py-2 rounded-xl border border-emerald-500/30 text-emerald-400 font-bold text-sm"><Download size={16} className="inline ml-2" />تصدير</button>
+                    </div>
                 </div>
                 <div className="glass-card rounded-2xl border border-border overflow-auto">
                     <table className="w-full min-w-[900px] text-sm text-right">
@@ -317,6 +365,7 @@ export default function InventoryPage() {
                         </tbody>
                     </table>
                 </div>
+                {!loading && <ListTotals t={totals} seeBuy={canSee("purchase_price")} seeSell={canSee("sell_price")} />}
                 {!loading && filteredItems.length > shown && (
                     <div className="flex items-center justify-center gap-3 text-sm text-muted-foreground">
                         <span>معروض {shown.toLocaleString("en-US")} من {filteredItems.length.toLocaleString("en-US")}</span>
@@ -327,4 +376,52 @@ export default function InventoryPage() {
                 defaultBranch={(allBranches && selectedBranch) || employeeBranchId || ""} onApplied={fetchInventory} />}
         </div>
     );
+}
+
+/** Picking the columns: its own screen (?cols=1) with «رجوع»; the choice is kept for this account. */
+function ColumnsScreen({ columns, visible, onChange, onDefault }: { columns: InventoryColumn[]; visible: string[]; onChange: (v: string[]) => void; onDefault: () => void }) {
+    const back = () => setUrlQuery({ cols: null });
+    const toggle = (k: string) => onChange(visible.includes(k) ? visible.filter(x => x !== k) : [...visible, k]);
+    return <section className="space-y-4">
+        <div className="glass-card rounded-2xl p-3 md:p-4 flex flex-wrap items-center gap-3">
+            <button type="button" onClick={back} className="px-3.5 py-2 rounded-xl bg-rose-600 text-white font-bold text-sm flex items-center gap-1.5 shadow-sm"><ArrowRight size={16} /> رجوع</button>
+            <h2 className="font-bold">الأعمدة الظاهرة</h2>
+            <span className="text-xs text-muted-foreground">{visible.filter(k => columns.some(c => c.key === k)).length} من {columns.length}. ينحفظ اختيارك لحسابك.</span>
+            <button type="button" onClick={onDefault} className="ms-auto text-sm font-bold text-rose-400">إعادة الافتراضي</button>
+        </div>
+        <div className="glass-card rounded-2xl p-4 flex flex-wrap gap-2">
+            {columns.map(c => {
+                const on = visible.includes(c.key);
+                return <button key={c.key} type="button" aria-pressed={on} onClick={() => toggle(c.key)}
+                    className={`px-3 py-2 rounded-xl border text-sm font-bold transition ${on ? "bg-rose-600 text-white border-rose-600" : "bg-card border-border hover:border-rose-500/50"}`}>
+                    {c.label}{c.price && <span className={`ms-1.5 text-[10px] ${on ? "text-white/80" : "text-amber-400"}`}>سعر</span>}</button>;
+            })}
+        </div>
+    </section>;
+}
+
+type Sums = { buy: number; sell: number; n: number };
+const money = (n: number) => Math.round(n).toLocaleString("en-US");
+const usdMoney = (n: number) => `$${n.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+/** Under the list: how many items, and for those with stock the purchase and selling sums and the profit,
+ *  by purchase currency (dinars and dollars never added together). */
+function ListTotals({ t, seeBuy, seeSell }: { t: { items: number; iqd: Sums; usd: Sums }; seeBuy: boolean; seeSell: boolean }) {
+    const pct = (b: Sums) => b.buy > 0 ? `${Math.round((1000 * (b.sell - b.buy)) / b.buy) / 10}%` : "—";
+    const row = (title: string, b: Sums, usd: boolean) => b.n === 0 ? null :
+        <div className="rounded-xl border border-border p-3 space-y-1.5">
+            <div className="text-xs font-bold text-muted-foreground">{title} <span className="font-normal">({b.n.toLocaleString("en-US")} مادة بيها رصيد)</span></div>
+            <dl className="grid grid-cols-3 gap-2 text-sm">
+                {seeBuy && <div><dt className="text-[11px] text-muted-foreground">مجموع الشراء</dt><dd className={`font-bold tabular-nums ${usd ? "text-sky-500" : ""}`}><span dir="ltr">{usd ? usdMoney(b.buy) : money(b.buy)}</span>{usd ? "" : " د.ع"}</dd></div>}
+                {seeSell && <div><dt className="text-[11px] text-muted-foreground">مجموع البيع</dt><dd className="font-bold tabular-nums"><span dir="ltr">{money(b.sell)}</span> د.ع</dd></div>}
+                {seeBuy && seeSell && <div><dt className="text-[11px] text-muted-foreground">نسبة الربح</dt><dd className="font-bold tabular-nums"><span dir="ltr">{usd ? "—" : pct(b)}</span></dd>
+                    {usd && <dd className="text-[10px] text-muted-foreground">الشراء بالدولار والبيع بالدينار</dd>}</div>}
+            </dl>
+        </div>;
+    return <div className="glass-card rounded-2xl p-4 space-y-3">
+        <div className="text-sm font-bold">عدد المواد: <span className="tabular-nums">{t.items.toLocaleString("en-US")}</span></div>
+        {(seeBuy || seeSell) && <div className="grid md:grid-cols-2 gap-3">
+            {row("الشراء بالدينار", t.iqd, false)}
+            {row("الشراء بالدولار", t.usd, true)}
+        </div>}
+    </div>;
 }
