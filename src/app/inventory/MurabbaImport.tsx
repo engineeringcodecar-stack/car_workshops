@@ -276,24 +276,38 @@ export default function MurabbaImport({ branches, defaultBranch, onApplied }: { 
                 <span><Check size={15} className="inline ml-1 text-emerald-400" />نفس عناوين المرة الماضية: انطبق الربط المحفوظ لـ{branchName} ({presetUsed}).</span>
                 {!editMap && <button onClick={() => setEditMap(true)} className="px-3 py-1.5 rounded-lg border border-border font-bold text-xs">تعديل الربط</button>}
             </div>}
-            <div className="overflow-auto rounded-xl border border-border">
-                <table className="w-full text-sm text-right">
-                    <thead className="bg-muted/60 text-muted-foreground sticky top-0"><tr><th className="p-2.5">العمود بالملف</th><th className="p-2.5">أول 3 قيم</th><th className="p-2.5 w-64">هذا العمود هو…</th><th className="p-2.5 w-10" /></tr></thead>
-                    <tbody>{columns.map(c => {
-                        const f = mapping[c.index] || "ignore";
-                        const known = f !== "ignore";
-                        return <tr key={c.index} className="border-t border-border/70">
-                            <td className="p-2.5 font-bold whitespace-nowrap">{c.header}</td>
-                            <td className="p-2.5 text-xs text-muted-foreground">{c.samples.map((s, i) => <span key={i} className="inline-block ml-2 px-1.5 py-0.5 rounded bg-muted/50 max-w-[14rem] truncate align-middle">{s}</span>)}</td>
-                            <td className="p-2.5">
-                                <select value={f} disabled={!editMap} onChange={e => setMapping(m => ({ ...m, [c.index]: e.target.value as FieldKey }))} className="input-field w-full py-1.5 text-sm" aria-label={`هذا العمود هو… (${c.header})`}>
-                                    {IMPORT_FIELDS.map(x => <option key={x.key} value={x.key}>{x.label}</option>)}
-                                </select>
-                                {IMPORT_FIELDS.find(x => x.key === f)?.hint && <div className="text-[11px] text-muted-foreground mt-1">{IMPORT_FIELDS.find(x => x.key === f)?.hint}</div>}
-                            </td>
-                            <td className="p-2.5 text-center">{known ? <Check size={16} className="inline text-emerald-400" /> : <CircleHelp size={16} className="inline text-muted-foreground" />}</td>
-                        </tr>;
-                    })}</tbody>
+            {/* Laid out like the sheet itself (owner, 2026-12-21): one column per column of the file, its title on top,
+                «هذا العمود هو…» under it, then its first values; the row of columns scrolls sideways. */}
+            <div className="overflow-x-auto rounded-xl border border-border">
+                <table className="text-sm text-right border-collapse">
+                    <tbody>
+                        <tr className="bg-muted/60">
+                            <th className="sticky right-0 z-10 bg-muted p-2.5 text-xs text-muted-foreground whitespace-nowrap border-l border-border">العمود بالملف</th>
+                            {columns.map(c => {
+                                const known = (mapping[c.index] || "ignore") !== "ignore";
+                                return <th key={c.index} className="p-2.5 min-w-[11rem] font-bold whitespace-nowrap border-l border-border/60">
+                                    <span className="flex items-center justify-between gap-2">{c.header}
+                                        {known ? <Check size={15} className="text-emerald-400 shrink-0" /> : <CircleHelp size={15} className="text-muted-foreground shrink-0" />}</span></th>;
+                            })}
+                        </tr>
+                        <tr className="border-t border-border/70 align-top">
+                            <th className="sticky right-0 z-10 bg-background p-2.5 text-xs text-muted-foreground font-normal whitespace-nowrap border-l border-border">هذا العمود هو…</th>
+                            {columns.map(c => {
+                                const f = mapping[c.index] || "ignore";
+                                const hint = IMPORT_FIELDS.find(x => x.key === f)?.hint;
+                                return <td key={c.index} className="p-2 border-l border-border/60">
+                                    <select value={f} disabled={!editMap} onChange={e => setMapping(m => ({ ...m, [c.index]: e.target.value as FieldKey }))} className="input-field w-full py-1.5 text-sm" aria-label={`هذا العمود هو… (${c.header})`}>
+                                        {IMPORT_FIELDS.map(x => <option key={x.key} value={x.key}>{x.label}</option>)}
+                                    </select>
+                                    {hint && <div className="text-[11px] text-muted-foreground mt-1 max-w-[11rem]">{hint}</div>}
+                                </td>;
+                            })}
+                        </tr>
+                        {[0, 1, 2].map(r => <tr key={r} className="border-t border-border/40">
+                            <th className="sticky right-0 z-10 bg-background p-2.5 text-xs text-muted-foreground font-normal whitespace-nowrap border-l border-border">{r === 0 ? "أول 3 قيم" : ""}</th>
+                            {columns.map(c => <td key={c.index} className="p-2.5 text-xs text-muted-foreground border-l border-border/60 max-w-[14rem] truncate">{c.samples[r] ?? ""}</td>)}
+                        </tr>)}
+                    </tbody>
                 </table>
             </div>
             {check.errors.length > 0 && <ul className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-sm list-disc pr-6 space-y-1">{check.errors.map(e => <li key={e}>{e}</li>)}</ul>}
