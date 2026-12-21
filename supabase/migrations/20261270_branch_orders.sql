@@ -1,19 +1,20 @@
 -- 20261270 — «طلب البضاعة», step 3: «بين الأفرع» (owner, 2026-12-21; spec «فكرة تبويب طلب البضاعة»).
 -- Each branch the garage supplies (المجر، القطاع، الصناعية; «فرع قطع الغيار» orders on its own) asks the garage for
 -- what it needs, and the garage sends it from its own stock.
---   need       = the branch's sales in the period − its stock (never below zero) − what it already has on an open
---                order (draft or sent), in the garage item's default unit (same conversion as 20261269);
---   available  = the garage's stock − its own sales in the same period (its own need is kept), never below zero;
+--   need       = the branch's sales in the period − its stock (never below zero) − what it already asked for in the
+--                same period (any order not cancelled), in the garage item's default unit (same conversion as 20261269);
+--   available  = the garage's stock − its own sales in the same period (its own need is kept) − what it already
+--                promised the branches in the period (orders not cancelled), never below zero;
 --   send now   = the need, or — when the garage cannot cover every branch — its share of «available» in proportion
 --                to each branch's need (owner's choice, 2026-12-21). Edited by hand before the order is made;
 --   waiting    = need − send now. It is already in the garage's purchase order (20261269 counts the branches' full
 --                need), so nothing more is written for it.
 -- No safety margin on branch orders (owner: the margin is only on the garage's purchase).
 -- An order goes «مسودة» → «أُرسل للكراج» → «جهّزه الكراج» → «استلمه الفرع» (or «ملغى» before it is prepared).
--- «جهّزه الكراج» moves the stock: each line takes its quantity off the garage item and adds it to the branch item
--- (converted to the branch item's unit), with one inventory_transactions row on each side carrying the order's id
--- (reference_id). This is the only stock movement this adds: a transfer tied to a branch order, not a stock-voucher
--- section. Owner/Admin only (inventory_require_manager); the tables are read and written through these functions.
+-- The stock is NOT moved by an order (owner, 2026-12-21): the garage and the branches record the transfer in Murabba
+-- and bring their counts in with «استيراد وتحديث», so moving it here too would count it twice. That is why orders of
+-- the period are taken off the need and the garage's «available» instead.
+-- Owner/Admin only (inventory_require_manager); the tables are read and written through these functions.
 
 CREATE TABLE IF NOT EXISTS public.branch_orders (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -46,7 +47,7 @@ CREATE INDEX IF NOT EXISTS branch_order_lines_target ON public.branch_order_line
 ALTER TABLE public.branch_orders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.branch_order_lines ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.branch_orders, public.branch_order_lines FROM PUBLIC, anon, authenticated;
-COMMENT ON TABLE public.branch_orders IS '«طلب بين الأفرع» (20261270): a branch asks the garage; prepared = stock moved. Through the branch_order_* functions only.';
+COMMENT ON TABLE public.branch_orders IS '«طلب بين الأفرع» (20261270): a branch asks the garage. No stock is moved here (Murabba records the transfer; counts come in by import). Through the branch_order_* functions only.';
 COMMENT ON COLUMN public.branch_order_lines.unit IS 'The garage item''s default unit; qty and need are in it.';
 COMMENT ON COLUMN public.branch_order_lines.factor IS 'Garage default units per one branch default unit: the branch receives qty / factor.';
 
@@ -92,13 +93,17 @@ BEGIN
     ), garage AS (
         SELECT p.* FROM bn_items p
         WHERE p.branch_id = v_buyer AND NOT EXISTS (SELECT 1 FROM twins t WHERE t.branch_id = p.branch_id AND t.k = p.k)
+    ), period_lines AS (
+        -- Orders of the period: the stock does not move with them, so they are taken off here instead.
+        SELECT l.* FROM public.branch_order_lines l JOIN public.branch_orders o ON o.id = l.order_id
+        WHERE o.status <> 'cancelled' AND o.created_at >= public.sales_day_start(v_from)
     ), open_qty AS (
-        SELECT l.target_inventory_id, sum(l.qty) AS q
-        FROM public.branch_order_lines l JOIN public.branch_orders o ON o.id = l.order_id
-        WHERE o.status IN ('draft', 'sent') GROUP BY 1
+        SELECT target_inventory_id, sum(qty) AS q FROM period_lines GROUP BY 1
+    ), promised AS (
+        SELECT source_inventory_id, sum(qty) AS q FROM period_lines GROUP BY 1
     ), need AS (
         SELECT b.id AS target_id, b.branch_id, b.name, b.unit AS branch_unit, g.id AS source_id, g.unit, g.stock AS garage_stock,
-               GREATEST(g.stock - GREATEST(g.sold, 0), 0) AS available,
+               GREATEST(g.stock - GREATEST(g.sold, 0) - COALESCE((SELECT pr.q FROM promised pr WHERE pr.source_inventory_id = g.id), 0), 0) AS available,
                public.inventory_stock_per_package((SELECT x FROM public.inventory x WHERE x.id = g.id), b.unit) AS factor,
                b.sold, b.stock
         FROM bn_items b
@@ -178,11 +183,10 @@ BEGIN
     UPDATE public.branch_order_lines SET qty = p_qty WHERE id = p_line;
 END $$;
 
--- Moves an order to its next stage. «prepared» moves the stock.
+-- Moves an order to its next stage. No stock is moved (see the header).
 CREATE OR REPLACE FUNCTION public.branch_order_set_status(p_id UUID, p_status TEXT)
 RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE
-    me public.employees%ROWTYPE; o public.branch_orders%ROWTYPE; l RECORD; v_before NUMERIC; v_add NUMERIC;
+DECLARE me public.employees%ROWTYPE; o public.branch_orders%ROWTYPE;
 BEGIN
     me := public.inventory_require_manager();
     SELECT * INTO o FROM public.branch_orders WHERE id = p_id FOR UPDATE;
@@ -191,27 +195,6 @@ BEGIN
          OR (o.status = 'sent' AND p_status IN ('prepared', 'cancelled'))
          OR (o.status = 'prepared' AND p_status = 'received')) THEN
         RAISE EXCEPTION 'ما يصير ينتقل الطلب من «%» إلى «%».', o.status, p_status;
-    END IF;
-    IF p_status = 'prepared' THEN
-        FOR l IN SELECT bl.*, s.name AS s_name, s.item_code AS s_code, s.branch_id AS s_branch,
-                        t.name AS t_name, t.item_code AS t_code, t.branch_id AS t_branch
-                 FROM public.branch_order_lines bl
-                 JOIN public.inventory s ON s.id = bl.source_inventory_id
-                 JOIN public.inventory t ON t.id = bl.target_inventory_id
-                 WHERE bl.order_id = o.id AND bl.qty > 0 LOOP
-            SELECT COALESCE(quantity, 0) INTO v_before FROM public.inventory WHERE id = l.source_inventory_id FOR UPDATE;
-            UPDATE public.inventory SET quantity = v_before - l.qty WHERE id = l.source_inventory_id;
-            INSERT INTO public.inventory_transactions (branch_id, inventory_id, item_code, item_name, transaction_type,
-                quantity_changed, quantity_before, quantity_after, user_name, reference_id)
-            VALUES (l.s_branch, l.source_inventory_id, l.s_code, l.s_name, 'نقل إلى فرع', -l.qty, v_before, v_before - l.qty, me.name, o.id);
-
-            v_add := l.qty / l.factor;
-            SELECT COALESCE(quantity, 0) INTO v_before FROM public.inventory WHERE id = l.target_inventory_id FOR UPDATE;
-            UPDATE public.inventory SET quantity = v_before + v_add WHERE id = l.target_inventory_id;
-            INSERT INTO public.inventory_transactions (branch_id, inventory_id, item_code, item_name, transaction_type,
-                quantity_changed, quantity_before, quantity_after, user_name, reference_id)
-            VALUES (l.t_branch, l.target_inventory_id, l.t_code, l.t_name, 'نقل من الكراج', v_add, v_before, v_before + v_add, me.name, o.id);
-        END LOOP;
     END IF;
     UPDATE public.branch_orders SET status = p_status,
         sent_at = CASE WHEN p_status = 'sent' THEN now() ELSE sent_at END, sent_by = CASE WHEN p_status = 'sent' THEN me.name ELSE sent_by END,

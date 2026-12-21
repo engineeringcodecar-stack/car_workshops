@@ -143,7 +143,7 @@ export function PurchaseOrders({ branches }: { branches: Branch[] }) {
                     options={[{ v: "all", label: "الكل", count: counts.all }, ...KINDS.filter(k => counts[k.key]).map(k => ({ v: k.key, label: k.label, count: counts[k.key] })),
                         ...(counts.other ? [{ v: "other", label: "غيرها", count: counts.other }] : [])]} />}
             </> : view === "branches" ? <p className="text-xs text-muted-foreground">
-                كل فرع يطلب من الكراج: الاحتياج = مبيعات الفرع − رصيده − اللي عنده بطلب مفتوح. المتاح = رصيد الكراج − مبيعاته بنفس الفترة. إذا المتاح ما يكفي كل الأفرع يتوزع حسب نسبة احتياج كل فرع. الباقي «ينتظر الشراء» وهو أصلاً محسوب بطلبية الكراج من الشركات. «جهّزه الكراج» ينقل الرصيد بالمخزن.</p>
+                كل فرع يطلب من الكراج: الاحتياج = مبيعات الفرع − رصيده − اللي عنده بطلب مفتوح. المتاح = رصيد الكراج − مبيعاته بنفس الفترة. إذا المتاح ما يكفي كل الأفرع يتوزع حسب نسبة احتياج كل فرع. الباقي «ينتظر الشراء» وهو أصلاً محسوب بطلبية الكراج من الشركات. الطلب ما يغيّر المخزن: النقل ينسجل بالمربع ويوصل بالاستيراد، ولهذا طلبات نفس الفترة تنطرح من الاحتياج والمتاح.</p>
             : view === "companies" ? <p className="text-xs text-muted-foreground">
                 الطلبية = (احتياج كل فرع + مبيعات الكراج) × (1 + الهامش) − رصيد الكراج، وتتقرّب للأعلى. احتياج الفرع = مبيعاته − رصيده (السالب صفر). كله بتعبئة الكراج الافتراضية. العدد يتعدّل قبل الطباعة.</p>
             : <p className="text-xs text-muted-foreground">احتياج بالأفرع ما انحسب بالطلبيات لأن ما ينربط بمادة الكراج بأمان. صحّح الاسم أو التعبئة بالمخزن، أو استثنِ المادة إذا ما تنشترى.</p>}
@@ -295,8 +295,8 @@ function ReviewCard({ row, branchName, suppliers, onDone }: {
 const BDAYS = [7, 14, 30] as const;
 
 // «بين الأفرع»: what each branch the garage supplies needs, how much the garage can send now (shared in proportion
-// to each branch's need when it cannot cover them all), and the orders: draft → sent → prepared (stock moved) →
-// received. Data: inventory_branch_needs / branch_order_* (20261270).
+// to each branch's need when it cannot cover them all), and the orders: draft → sent → prepared → received. No stock
+// is moved: Murabba records the transfer and the counts come in by import (owner, 2026-12-21). Data: inventory_branch_needs / branch_order_* (20261270).
 function BranchOrders({ branches, buyerId, branchName }: { branches: Branch[]; buyerId: string; branchName: (id: string) => string }) {
     const [days, setDays] = useState<number>(7);
     const [branch, setBranch] = useState(branches[0]?.id || "");
@@ -333,7 +333,6 @@ function BranchOrders({ branches, buyerId, branchName }: { branches: Branch[]; b
         load();
     };
     const move = async (o: BOrder, status: BOrder["status"]) => {
-        if (status === "prepared" && !(await showConfirm("جهّزه الكراج", `ينقص الرصيد من ${branchName(o.supplier_branch_id)} وينضاف لـ ${branchName(o.branch_id)} لـ ${o.lines.filter(l => l.qty > 0).length} مادة. ما يرجع.`, "نقل الرصيد"))) return;
         if (status === "cancelled" && !(await showConfirm("إلغاء الطلب", `طلب رقم ${o.order_no} يتلغى.`, "إلغاء الطلب"))) return;
         setBusy(true);
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- branch_order_set_status is not in the generated types
@@ -402,7 +401,7 @@ function BranchOrders({ branches, buyerId, branchName }: { branches: Branch[]; b
                     <span className="text-xs text-muted-foreground">{new Date(o.created_at).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" })}{o.created_by ? ` • ${o.created_by}` : ""}</span>
                     <div className="flex flex-wrap gap-1.5 ms-auto">
                         {o.status === "draft" && <button type="button" onClick={() => move(o, "sent")} disabled={busy} className="px-3 py-1.5 rounded-lg bg-sky-600 text-white text-xs font-bold">إرسال للكراج</button>}
-                        {o.status === "sent" && <button type="button" onClick={() => move(o, "prepared")} disabled={busy} className="px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-bold">جهّزه الكراج (ينقل الرصيد)</button>}
+                        {o.status === "sent" && <button type="button" onClick={() => move(o, "prepared")} disabled={busy} className="px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-bold">جهّزه الكراج</button>}
                         {o.status === "prepared" && <button type="button" onClick={() => move(o, "received")} disabled={busy} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold">استلمه الفرع</button>}
                         {(o.status === "draft" || o.status === "sent") && <button type="button" onClick={() => move(o, "cancelled")} disabled={busy} className="px-3 py-1.5 rounded-lg border border-border text-xs font-bold">إلغاء</button>}
                         {o.status !== "cancelled" && <button type="button" onClick={() => print(o)} className="px-3 py-1.5 rounded-lg border border-border text-xs font-bold flex items-center gap-1"><Printer size={13} /> مستند نقل</button>}
