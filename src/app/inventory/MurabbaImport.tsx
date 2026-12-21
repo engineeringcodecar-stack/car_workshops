@@ -11,6 +11,7 @@ import { showConfirm, showError, showSuccess } from "@/lib/alerts";
 import {
     buildLines, fileColumns, findHeaderRow, guessMapping, headersKeyOf, IMPORT_FIELDS, mappingCheck, priceChanges, rowsToApply,
     type Column, type FieldKey, type Line, type Mapping, type StockItem,
+    finalQty, takesNegative,
 } from "@/lib/murabbaImport";
 
 type Branch = { id: string; name: string };
@@ -162,6 +163,8 @@ export default function MurabbaImport({ branches, defaultBranch, onApplied }: { 
         return g;
     }, [built]);
     const changed = byTab.matched.filter(l => l.newQty !== null && l.newQty !== undefined && Number(l.oldQty ?? 0) !== l.newQty).length;
+    // Items whose negative balance comes off the file's number (20261262).
+    const negatives = byTab.matched.filter(takesNegative);
 
     const apply = async (mode: ApplyMode) => {
         if (!built) return;
@@ -177,7 +180,7 @@ export default function MurabbaImport({ branches, defaultBranch, onApplied }: { 
         if (!ok) return;
         setBusy(true);
         try {
-            const preview = built.lines.map(l => ({ r: l.row, n: l.name, s: l.status, id: l.item?.id ?? null, o: l.oldQty ?? null, q: l.newQty ?? null, why: l.reason ?? null }));
+            const preview = built.lines.map(l => ({ r: l.row, n: l.name, s: l.status, id: l.item?.id ?? null, o: l.oldQty ?? null, q: l.newQty ?? null, f: finalQty(l), why: l.reason ?? null }));
             const { data, error } = await supabase.rpc("apply_murabba_import" as never, { p_branch: branchId, p_mode: mode, p_file: fileName, p_rows: rows, p_preview: { file: fileName, header_row: headerRow + 1, mapping, lines: preview } } as never);
             if (error) throw error;
             setResult({ mode, counts: (data || {}) as Record<string, number> });
@@ -289,6 +292,7 @@ export default function MurabbaImport({ branches, defaultBranch, onApplied }: { 
                     <button onClick={() => apply("all")} disabled={busy || !schemaReady} className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-bold disabled:opacity-40">{busy ? <Loader2 size={16} className="inline animate-spin" /> : "الكل"}</button>
                 </div>
             </div>
+            <NegativeLines lines={negatives} />
             <div className="flex flex-wrap gap-2">{(Object.keys(TAB_LABEL) as PreviewTab[]).map(t => {
                 const count = t === "missing" ? built.missing.length : byTab[t].length;
                 return <button key={t} onClick={() => goTab(t)} className={`px-4 py-2 rounded-xl border text-sm font-bold ${tab === t ? "bg-rose-600 text-white border-rose-500" : "bg-card border-border text-muted-foreground"}`}>{TAB_LABEL[t]} ({count.toLocaleString("en-US")})</button>;
@@ -304,12 +308,25 @@ export default function MurabbaImport({ branches, defaultBranch, onApplied }: { 
             <h2 className="font-bold text-lg"><Check className="inline ml-1 text-emerald-400" />انطبق «{MODE_LABEL[result.mode]}» على {branchName}</h2>
             <ul className="text-sm space-y-1">
                 {result.mode !== "prices" && <li>رصيد تغيّر: <b>{n(result.counts.quantities_changed)}</b> (بدون تغيير: {n(result.counts.quantities_same)})</li>}
+                {result.mode !== "prices" && Number(result.counts.negative_offset) > 0 && <li>رصيد سالب انطرح من العدد المستورد: <b>{n(result.counts.negative_offset)}</b> مادة</li>}
                 {result.mode !== "quantities" && <li>أسعار تحدّثت: <b>{n(result.counts.prices)}</b></li>}
                 {result.mode === "all" && <li>مواد جديدة: <b>{n(result.counts.new)}</b>، منها تحتاج إكمال التعبئة: <b>{n(result.counts.needs_packaging)}</b></li>}
             </ul>
             <p className="text-xs text-muted-foreground">المعاينة انحفظت بسجل الاستيراد.</p>
             <button onClick={() => { setMatrix([]); go("upload"); }} className="px-4 py-2 rounded-xl border border-border font-bold">ملف ثاني</button>
         </div>}
+    </div>;
+}
+
+/** «كان −5، انطرح من 15، يصير 10», one line per item; the numbers kept left-to-right inside the Arabic line. */
+function NegativeLines({ lines }: { lines: Line[] }) {
+    if (!lines.length) return null;
+    const q = (v: number | null | undefined) => <span dir="ltr" className="inline-block tabular-nums">{n(v)}</span>;
+    return <div className="glass-card rounded-2xl border border-sky-500/30 bg-sky-500/10 p-4 text-sm space-y-2">
+        <p className="font-bold">رصيد سالب — ينطرح من العدد المستورد ({lines.length.toLocaleString("en-US")} مادة) <span className="text-xs font-normal text-muted-foreground">بـ «الكميات بس» و«الكل»</span></p>
+        <ul className="max-h-56 overflow-y-auto text-xs space-y-1 list-disc pr-5">
+            {lines.map(l => <li key={l.row}><b>{l.item?.name || l.name}</b> <span className="text-muted-foreground">(السطر {l.row})</span>: كان {q(l.oldQty)}، انطرح من {q(l.newQty)}، يصير {q(finalQty(l))}</li>)}
+        </ul>
     </div>;
 }
 
@@ -320,13 +337,14 @@ function PreviewTable({ tab, lines, missing, shown, choose }: { tab: PreviewTab;
         <tbody>{missing.length === 0 ? empty(3) : missing.slice(0, shown).map(i => <tr key={i.id} className="border-t border-border/60"><td className="p-2.5">{i.name}</td><td className="p-2.5 tabular-nums">{n(i.quantity)} {i.base_unit || i.unit1}</td><td className="p-2.5 font-mono text-xs">{i.murabba_id || "—"}</td></tr>)}</tbody></table>;
     if (tab === "matched") return <table className="w-full text-sm text-right">{head(["السطر", "بالملف", "عدنا", "الرصيد: القديم ← الجديد", "الفرق", "الأسعار"])}
         <tbody>{lines.length === 0 ? empty(6) : lines.slice(0, shown).map(l => {
-            const d = l.newQty === null || l.newQty === undefined ? null : l.newQty - Number(l.oldQty ?? 0);
+            const f = finalQty(l);
+            const d = f === null ? null : f - Number(l.oldQty ?? 0);
             const prices = priceChanges(l);
             return <tr key={l.row} className="border-t border-border/60">
                 <td className="p-2.5 text-xs text-muted-foreground tabular-nums">{l.row}</td>
                 <td className="p-2.5">{l.name}{l.stockText && <div className="text-xs text-muted-foreground">{l.stockText}</div>}</td>
                 <td className="p-2.5 text-muted-foreground">{l.item?.name !== l.name ? l.item?.name : "نفس الاسم"}</td>
-                <td className="p-2.5 tabular-nums whitespace-nowrap" dir="ltr">{n(l.oldQty)} → {n(l.newQty)} <span className="text-xs text-muted-foreground">{l.item?.base_unit || l.item?.unit1}</span></td>
+                <td className="p-2.5 tabular-nums whitespace-nowrap" dir="ltr">{n(l.oldQty)} → {n(f)} <span className="text-xs text-muted-foreground">{l.item?.base_unit || l.item?.unit1}</span></td>
                 <td className={`p-2.5 tabular-nums font-bold ${d === null || Math.abs(d) < 1e-9 ? "text-muted-foreground" : d > 0 ? "text-emerald-400" : "text-rose-400"}`} dir="ltr">{d === null ? "—" : Math.abs(d) < 1e-9 ? "0" : `${d > 0 ? "+" : ""}${n(d)}`}</td>
                 <td className="p-2.5 text-xs">{prices.length ? prices.map(p => <div key={p} dir="rtl">{p}</div>) : <span className="text-muted-foreground">بدون تغيير</span>}</td>
             </tr>;
