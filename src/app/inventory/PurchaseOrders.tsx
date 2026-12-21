@@ -48,7 +48,8 @@ export function PurchaseOrders({ branches }: { branches: Branch[] }) {
     const names = useNameLists([]);
     // «من الشركات»
     const buyerId = useMemo(() => branches.find(b => b.name.includes("الكراج"))?.id || "", [branches]);
-    const others = useMemo(() => branches.filter(b => b.id !== buyerId), [branches, buyerId]);
+    // The branches the garage supplies; «فرع قطع الغيار» orders on its own (owner, 2026-12-21).
+    const others = useMemo(() => branches.filter(b => b.id !== buyerId && !b.name.includes("قطع الغيار")), [branches, buyerId]);
     const [picked, setPicked] = useState<string[] | null>(null);
     const chosen = picked ?? others.map(b => b.id);
     const [margin, setMargin] = useState("10");

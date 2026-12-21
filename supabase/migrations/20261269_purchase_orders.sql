@@ -1,5 +1,6 @@
 -- 20261269 — «طلب البضاعة», step 2: «من الشركات» (owner, 2026-12-21; spec «فكرة تبويب طلب البضاعة»).
--- The garage branch («فرع الكراج») is the only buyer: it buys for itself and for the branches it supplies. For every
+-- The garage branch («فرع الكراج») is the only buyer: it buys for itself and for the branches it supplies (المجر،
+-- القطاع، الصناعية). «فرع قطع الغيار» orders on its own and is left out. For every
 -- item the garage holds, the order is
 --     ceil( (Σ need of each branch + garage sales) × (1 + margin%) − garage stock )
 -- where a branch's need = its sales in the period − its own stock, never below zero. Everything is counted in the
@@ -49,7 +50,9 @@ DECLARE
 BEGIN
     PERFORM public.inventory_require_manager();
     IF v_buyer IS NULL THEN RAISE EXCEPTION 'ما لگيت فرع الكراج.'; END IF;
-    v_branches := COALESCE(p_branches, ARRAY(SELECT id FROM public.branches WHERE id <> v_buyer));
+    -- «فرع قطع الغيار» buys for itself (owner, 2026-12-21): it is never one of the branches the garage supplies.
+    v_branches := COALESCE(p_branches, ARRAY(SELECT id FROM public.branches WHERE id <> v_buyer AND name NOT LIKE '%قطع الغيار%'));
+    v_branches := ARRAY(SELECT b.id FROM public.branches b WHERE b.id = ANY(v_branches) AND b.name NOT LIKE '%قطع الغيار%');
     v_branches := ARRAY(SELECT unnest(v_branches) EXCEPT SELECT v_buyer);
 
     IF to_regclass('pg_temp.po_items') IS NOT NULL THEN DROP TABLE pg_temp.po_items; END IF;
