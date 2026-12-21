@@ -682,3 +682,11 @@ select option:disabled {
     .modal-safe-bottom { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
     .modal-panel input, .modal-panel select, .modal-panel textarea { font-size: 16px; }
 }
+
+/* «إضافة مادة» full screen (like Murabba's card): compact fields. */
+.compact-form .input-field {
+    padding: 0.4rem 0.75rem;
+    border-radius: 0.5rem;
+    font-size: 0.875rem;
+    min-height: 2.25rem;
+}

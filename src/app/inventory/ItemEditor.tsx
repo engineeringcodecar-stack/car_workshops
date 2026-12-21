@@ -415,19 +415,30 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
     const row = (t: string, children: React.ReactNode, key?: string) => (
         <label key={key} className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-2 text-sm"><span className="text-muted-foreground">{t}</span><span className="min-w-0">{children}</span></label>);
     return (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3" dir="rtl" onClick={onClose}>
-            <div className={`bg-background border border-border rounded-3xl w-full ${isNew ? "max-w-5xl" : "max-w-2xl"} max-h-[92vh] overflow-y-auto p-5 md:p-6 space-y-5`} onClick={e => e.stopPropagation()}>
-                <div className="flex items-center justify-between gap-3">
-                    <h2 className="text-lg font-bold flex items-center gap-2">{isNew ? <><Plus className="text-rose-500" size={18} /> إضافة مادة</> : <><Pencil className="text-rose-500" size={18} /> تعديل المادة <span className="font-mono text-sm text-muted-foreground">{item.murabba_id || item.item_code}</span></>}</h2>
-                    <button onClick={onClose} className="p-2 rounded-xl bg-muted hover:bg-rose-500 hover:text-white border border-border" aria-label="إغلاق"><X size={18} /></button>
+        // «إضافة مادة» is a full screen, like Murabba's add card (owner, 2026-12-21): compact fields, the buttons in the
+        // header so nothing needs scrolling to save. Editing stays a window.
+        <div className={isNew ? "fixed inset-0 z-50 bg-background" : "fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3"} dir="rtl" onClick={isNew ? undefined : onClose}>
+            <div className={isNew ? "compact-form h-full overflow-y-auto" : "bg-background border border-border rounded-3xl w-full max-w-2xl max-h-[92vh] overflow-y-auto p-5 md:p-6 space-y-5"} onClick={e => e.stopPropagation()}>
+                {isNew ? <div className="sticky top-0 z-10 bg-background/95 backdrop-blur border-b border-border">
+                    <div className="max-w-6xl mx-auto px-4 py-2.5 flex items-center gap-2">
+                        <h2 className="text-base font-bold flex items-center gap-2 me-auto"><Plus className="text-rose-500" size={18} /> إضافة مادة</h2>
+                        <button onClick={resetNew} disabled={saving} className="px-3 py-1.5 rounded-lg border border-border text-sm font-bold flex items-center gap-1.5 hover:bg-muted"><Plus size={15} /> جديد</button>
+                        <button onClick={() => save(!!onRefresh)} disabled={saving} className="px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold disabled:opacity-60 flex items-center gap-1.5">
+                            {saving && <Loader2 size={15} className="animate-spin" />} حفظ</button>
+                        <button onClick={onClose} className="p-1.5 rounded-lg bg-muted hover:bg-rose-500 hover:text-white border border-border" aria-label="إغلاق"><X size={17} /></button>
+                    </div>
                 </div>
+                : <div className="flex items-center justify-between gap-3">
+                    <h2 className="text-lg font-bold flex items-center gap-2"><Pencil className="text-rose-500" size={18} /> تعديل المادة <span className="font-mono text-sm text-muted-foreground">{item.murabba_id || item.item_code}</span></h2>
+                    <button onClick={onClose} className="p-2 rounded-xl bg-muted hover:bg-rose-500 hover:text-white border border-border" aria-label="إغلاق"><X size={18} /></button>
+                </div>}
 
-                {isNew ? <>
+                {isNew ? <div className="max-w-6xl mx-auto p-4 space-y-3">
                     {/* «إضافة مادة» laid out like Murabba's add card, tab «عام» (owner, 2026-12-21: «مطابق للمربع»):
                         the head (type, store, name, company, code, group, barcode, الإضافة), then the packaging columns
                         (default, unit, count; the ratio between two levels), then purchase / general sale / profit per level
                         with the currencies, «اعتماد النسبة», «آخر شراء» and «احتساب الكلفة». */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2.5 rounded-2xl border border-border p-4">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2 rounded-xl border border-border p-3">
                         {row("نوع المادة", <select value={kindNow} onChange={e => setKind(e.target.value as "plain" | "packed" | "service")} className={field}>
                             <option value="plain">اعتيادية</option><option value="packed">معبئة</option><option value="service">خدمية</option></select>)}
                         {row("المخزن", canPickBranch && branches.length > 1
@@ -442,7 +453,7 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
                         {sameName && <p className="md:col-span-2 text-xs text-amber-400 font-bold">موجودة مادة بنفس الاسم بهذا المخزن. إذا هي غيرها (حجم ثاني) خلّي الحجم بالاسم.</p>}
                     </div>
 
-                    <div className="rounded-2xl border border-border p-4 space-y-4">
+                    <div className="rounded-xl border border-border p-3 space-y-3">
                         <div className="text-sm font-bold border-b border-border pb-2">عام</div>
                         {!service && <>
                             {level > 0 && row("عدد التعبئات", <select value={level} onChange={e => setLevel(Number(e.target.value) as Level)} className="input-field text-sm w-24">
@@ -452,7 +463,7 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
                                 {newUnits.map((u, i) => <div key={i} className="contents">
                                     {i > 0 && <label className="text-xs text-muted-foreground md:w-24 shrink-0">كم {u || "…"} بالـ{newUnits[i - 1] || "…"}
                                         <input inputMode="decimal" dir="ltr" value={i === 1 ? f1 : f2} onChange={e => (i === 1 ? setF1 : setF2)(e.target.value)} className={`${field} mt-1`} /></label>}
-                                    <div className="flex-1 min-w-0 space-y-2 rounded-xl border border-border p-3">
+                                    <div className="flex-1 min-w-0 space-y-1.5 rounded-lg border border-border p-2">
                                         {level > 0 && <label className="flex items-center gap-2 text-xs cursor-pointer">
                                             <input type="radio" name="defaultUnit" checked={i === newUnits.indexOf(base)} onChange={() => makeBase(i)} /> التعبئة الافتراضية</label>}
                                         {level > 0 && row("التعبئة", <input list="inventoryUnits" value={units[i]} placeholder={i === 0 ? "كارتون" : i === 1 ? "دبة" : "لتر"}
@@ -463,7 +474,7 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
                             </div>
                         </>}
 
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-x-6 gap-y-2.5">
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-x-6 gap-y-2">
                             {!service && seePurchase ? row("عملة الشراء", <select value={buyCur} onChange={e => setBuyCur(e.target.value as PurchaseCurrency)} className={field}>
                                 <option value="IQD">دينار</option><option value="USD">دولار</option></select>) : <div className="hidden md:block" />}
                             {row("عملة البيع", <div className="input-field text-sm bg-muted/40">دينار</div>)}
@@ -489,7 +500,7 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
                         </div>
                         {!service && newQty > 0 && level > 0 && newUnits.every(Boolean) && <p className="text-xs text-muted-foreground">الرصيد: <b className="text-foreground">{formatInventoryStock({ ...draft, quantity: String(newQty) })}</b></p>}
                     </div>
-                </> : <>
+                </div> : <>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                         <div className="md:col-span-2"><label className={label}>اسم المادة</label><input value={name} onChange={e => setName(e.target.value)} className={field} /></div>
                         {details}
@@ -500,19 +511,12 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
                     </div>
                 </>}
 
-                <div className="flex flex-wrap gap-2 justify-end">
-                    {!isNew && canDelete && <button onClick={remove} disabled={saving} className="ml-auto px-4 py-2.5 rounded-xl border border-rose-500/40 text-rose-400 hover:bg-rose-500/10 font-bold flex items-center gap-2"><Trash2 size={16} /> حذف المادة</button>}
-                    {isNew ? <>
-                        {/* Murabba: «جديد» clears the card, «حفظ» saves and leaves it ready for the next material. */}
-                        <button onClick={resetNew} disabled={saving} className="px-4 py-2.5 rounded-xl border border-border font-bold flex items-center gap-2"><Plus size={16} /> جديد</button>
-                        <button onClick={() => save(!!onRefresh)} disabled={saving} className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold disabled:opacity-60 flex items-center gap-2">
-                            {saving && <Loader2 size={16} className="animate-spin" />} حفظ</button>
-                    </> : <>
-                        <button onClick={onClose} className="px-4 py-2.5 rounded-xl border border-border font-bold">إلغاء</button>
-                        <button onClick={() => save()} disabled={saving} className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold disabled:opacity-60 flex items-center gap-2">
-                            {saving && <Loader2 size={16} className="animate-spin" />} حفظ</button>
-                    </>}
-                </div>
+                {!isNew && <div className="flex flex-wrap gap-2 justify-end">
+                    {canDelete && <button onClick={remove} disabled={saving} className="ml-auto px-4 py-2.5 rounded-xl border border-rose-500/40 text-rose-400 hover:bg-rose-500/10 font-bold flex items-center gap-2"><Trash2 size={16} /> حذف المادة</button>}
+                    <button onClick={onClose} className="px-4 py-2.5 rounded-xl border border-border font-bold">إلغاء</button>
+                    <button onClick={() => save()} disabled={saving} className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold disabled:opacity-60 flex items-center gap-2">
+                        {saving && <Loader2 size={16} className="animate-spin" />} حفظ</button>
+                </div>}
             </div>
         </div>
     );
