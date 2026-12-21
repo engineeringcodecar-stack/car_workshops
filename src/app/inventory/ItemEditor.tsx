@@ -508,10 +508,10 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
                                 <input type="checkbox" checked={!!lockPct} onChange={e => setLockPct(e.target.checked ? newUnits.map((_, i) => profitOf(i)) : null)} /> اعتماد النسبة</label> : <div className="hidden md:block" />}
 
                             {newUnits.map((u, i) => <div key={i} className="contents">
-                                {!service && seePurchase ? row(`شراء ${level === 0 ? "" : u || "…"}`.trim(), <input inputMode="decimal" dir="ltr"
+                                {!service && seePurchase ? row(`شراء ${level === 0 ? "" : u || ORD[i]}`.trim(), <input inputMode="decimal" dir="ltr"
                                     value={buyEdit?.i === i ? buyEdit.text : buyOf(i) ?? (i === 0 ? purchase : "")} onBlur={() => setBuyEdit(null)}
                                     onChange={e => typeBuy(i, e.target.value)} className={field} />) : <div className="hidden md:block" />}
-                                {packPrices ? row(i === 0 ? `بيع ${level === 0 ? "" : `${u || "…"} `}العام` : `بيع ${u || "…"}`, <input inputMode="decimal" dir="ltr" value={prices[i]} disabled={!u}
+                                {packPrices ? row(i === 0 ? `بيع ${level === 0 ? "" : `${u || ORD[i]} `}العام` : `بيع ${u || ORD[i]}`, <input inputMode="decimal" dir="ltr" value={prices[i]} disabled={!u}
                                     onChange={e => { const v = e.target.value; setPriceBy(prev => ({ ...prev, [u]: v })); if (i > 0) setOwnSell(prev => prev.map((x, k) => (k === i ? v.trim() !== "" : x))); }}
                                     onBlur={() => setPriceBy(prev => ({ ...prev, [u]: floor500Text(prev[u] ?? "") }))} className={field} />)
                                     : <div className="hidden md:block" />}
