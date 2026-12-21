@@ -20,6 +20,7 @@ import { dec, iqdNum, STICKY_BAR, STICKY_HEAD, usd, useStickyBar } from "@/lib/s
 import { matchesWords, searchWords } from "@/lib/textMatch";
 import { goToUrlQuery, setUrlQuery, useUrlQuery } from "@/lib/useUrlQuery";
 import { Pills, rpcCache } from "./summary/shared";
+import { Combobox } from "@/components/shared/Combobox";
 
 type Branch = { id: string; name: string };
 type Seller = { inventory_id: string | null; item_name: string; sales: number; profit_iqd: number | null; qty: number; share_pct: number | null; unpriced_profit_lines: number };
@@ -133,20 +134,19 @@ export function InventorySummary({ branches }: { branches: Branch[] }) {
     return <div className="space-y-5">
         <StickyBar>
             <div className="w-full space-y-2 sm:space-y-3">
-                <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-x-4 gap-y-2">
-                    <Pills size="sm" scroll label="الفرع" value={branch} onChange={v => setUrlQuery({ sbranch: v || null }, { replace: true })}
-                        options={[{ v: "", label: "كل الفروع" }, ...branches.map(b => ({ v: b.id, label: branchLabel(b.name) }))]} />
-                    <div className="flex items-center gap-2 sm:contents">
-                        <div className="flex-1 min-w-0"><Pills size="sm" scroll label="الفترة" value={days} onChange={d => setUrlQuery({ days: d === 30 ? null : d }, { replace: true })}
-                            options={DAYS.map(d => ({ v: d, label: `${d} يوم` }))} /></div>
-                        <button type="button" onClick={refresh} className="sm:ms-auto p-2 sm:p-2.5 rounded-xl bg-muted border border-border shrink-0" title="تحديث" aria-label="تحديث">
-                            <RefreshCw size={16} /></button>
-                    </div>
+                {/* Branch and company are searchable lists on one line (owner, 2026-12-21), like «عرض المواد». */}
+                <div className="grid grid-cols-2 gap-2 md:max-w-xl">
+                    <Combobox label="الفرع" searchable={false} value={branch} onChange={v => setUrlQuery({ sbranch: v || null }, { replace: true })}
+                        options={[{ value: "", label: "الكل" }, ...branches.map(b => ({ value: b.id, label: branchLabel(b.name) }))]} />
+                    <Combobox label="الشركة" value={supQ ?? ""} onChange={v => setUrlQuery({ sup: v || null }, { replace: true })}
+                        options={[{ value: "", label: "الكل" }, ...(l?.suppliers ?? []).map(x => ({ value: x.name, label: x.name, count: x.items })),
+                            ...(l && l.no_supplier > 0 ? [{ value: NONE, label: "بدون شركة", count: l.no_supplier }] : [])]} />
                 </div>
-                <div className="border-t border-border pt-2 sm:pt-3">
-                    <Pills size="sm" scroll label="الشركة" value={supQ ?? ""} onChange={v => setUrlQuery({ sup: v || null }, { replace: true })}
-                        options={[{ v: "", label: "كل الشركات" }, ...(l?.suppliers ?? []).map(x => ({ v: x.name, label: x.name, count: x.items })),
-                            ...(l && l.no_supplier > 0 ? [{ v: NONE, label: "بدون شركة", count: l.no_supplier }] : [])]} />
+                <div className="flex items-center gap-2 border-t border-border pt-2 sm:pt-3">
+                    <div className="flex-1 min-w-0"><Pills size="sm" scroll label="الفترة" value={days} onChange={d => setUrlQuery({ days: d === 30 ? null : d }, { replace: true })}
+                        options={DAYS.map(d => ({ v: d, label: `${d} يوم` }))} /></div>
+                    <button type="button" onClick={refresh} className="ms-auto p-2 sm:p-2.5 rounded-xl bg-muted border border-border shrink-0" title="تحديث" aria-label="تحديث">
+                        <RefreshCw size={16} /></button>
                 </div>
             </div>
         </StickyBar>
