@@ -10,6 +10,8 @@ import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { ShieldAlert, Trash2, Loader2, RefreshCw, ChevronDown, UserRound, Pencil, Percent, Ban, RotateCcw, LockOpen, EyeOff, Undo2, Plus, Activity, CalendarDays, SlidersHorizontal, Users, Building2, Clock, X } from "lucide-react";
 import { StatTile } from "@/components/shared/StatTile";
+import { setUrlQuery, useUrlQuery } from "@/lib/useUrlQuery";
+import { InventoryOversight } from "./InventoryOversight";
 
 type Entry = {
     id: number; at: string; actor_id: string | null; actor_name: string | null; actor_role: string | null;
@@ -162,6 +164,9 @@ export default function OversightPage() {
     const { employeeRole, allowedPages, loading: authLoading } = useAuth();
     const isAdmin = employeeRole === "Owner" || employeeRole === "Admin";
     const canView = isAdmin || employeeRole === "BranchManager" || (Array.isArray(allowedPages) && allowedPages.includes("oversight"));
+    // Two sub-tabs for Owner/Admin: the log (default) and «رقابة المخزن» (?sub=inventory).
+    const urlQ = useUrlQuery();
+    const sub: "log" | "inventory" = isAdmin && urlQ.get("sub") === "inventory" ? "inventory" : "log";
 
     const today = baghdadDay();
     const [from, setFrom] = useState(() => { const d = new Date(); d.setUTCDate(d.getUTCDate() - 6); return baghdadDay(d); });
@@ -199,7 +204,7 @@ export default function OversightPage() {
     const loading = fetchedKey !== fetchKey;
 
     useEffect(() => {
-        if (!canView) return;
+        if (!canView || sub === "inventory") return;
         let cancelled = false;
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the audit functions are not in the generated types yet
         const rpc = (supabase as any).rpc.bind(supabase);
@@ -220,7 +225,7 @@ export default function OversightPage() {
             setFetchedKey(fetchKey);
         });
         return () => { cancelled = true; };
-    }, [canView, fetchKey, range, branch, listArgs]);
+    }, [canView, sub, fetchKey, range, branch, listArgs]);
 
     const loadMore = async () => {
         setLoadingMore(true);
@@ -261,10 +266,20 @@ export default function OversightPage() {
                     <p className="text-muted-foreground text-sm mt-1">كل حذف وتعديل على الفواتير والخصومات والمخزن والحسابات، مع الحساب اللي سواه. السجل يكتبه النظام وحده ولا أحد يقدر يعدّله أو يمسحه.</p>
                 </div>
             </div>
-            <button onClick={() => setTick(t => t + 1)} disabled={loading} className="px-4 py-2.5 rounded-xl bg-card border border-border flex items-center gap-2 text-sm hover:border-rose-500/40 transition-colors disabled:opacity-60">
+            {sub === "log" && <button onClick={() => setTick(t => t + 1)} disabled={loading} className="px-4 py-2.5 rounded-xl bg-card border border-border flex items-center gap-2 text-sm hover:border-rose-500/40 transition-colors disabled:opacity-60">
                 <RefreshCw size={15} className={loading ? "animate-spin" : ""} />تحديث
-            </button>
+            </button>}
         </header>
+
+        {isAdmin && <nav aria-label="أقسام الرقابة" className="flex items-center gap-1 overflow-x-auto -mx-1 px-1 [scrollbar-width:none]">
+            {([["log", "سجل العمليات"], ["inventory", "رقابة المخزن"]] as const).map(([k, label]) =>
+                <button key={k} type="button" aria-current={sub === k ? "page" : undefined}
+                    onClick={() => setUrlQuery({ sub: k === "log" ? null : k }, { drop: ["view", "who", "days"] })}
+                    className={`shrink-0 px-3.5 py-2 rounded-xl text-sm font-bold transition ${sub === k ? "bg-rose-600/10 text-rose-600 dark:text-rose-400 ring-1 ring-rose-500/40" : "text-muted-foreground hover:bg-muted"}`}>
+                    {label}</button>)}
+        </nav>}
+
+        {sub === "inventory" ? <InventoryOversight branches={branches} branch={branch} setBranch={setBranch} /> : <>
 
         {/* Totals for the period */}
         <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -385,5 +400,6 @@ export default function OversightPage() {
                     <button onClick={loadMore} disabled={loadingMore} className="px-5 py-2 rounded-xl bg-card border border-border text-sm flex items-center gap-2 hover:border-rose-500/40 disabled:opacity-50">{loadingMore && <Loader2 size={14} className="animate-spin" />}عرض المزيد</button></div>}
             </section>
         </div>}
+        </>}
     </div></main>;
 }

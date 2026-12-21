@@ -1,14 +1,14 @@
 "use client";
 
 // «الملخص المخزني»: the third tab of /inventory (Owner and Admin; inventory summary, phase 4, migration 20261249).
-// Screens, one at a time (owner's decision, 2026-12-19): the cards (inventory_summary) → a card's categories →
-// a category's brands → a brand's items, each a table asked from the server (inventory_breakdown) when it opens.
-// The screen is kept in the address (?tab=summary&card=…&cat=…&brand=…, plus sbranch and days), so the browser's
-// back button and a reload come back to it. Money: dinars and dollars in their own columns, never added (owner
-// rule). Stagnant: stock, no sale in the period's days, created before them (20261251).
-// Two sub-tabs (owner, 2026-12-21: the manager's features are taken out): «نظرة عامة» (the above) and «الرقابة»
-// (inventory_oversight, 20261257), kept in the address as ?sub=oversight.
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+// By the Murabba classification (owner, 2026-12-21, migration 20261265): group = inventory.category, company =
+// inventory.supplier. Screens, one at a time: the cards (inventory_group_summary) → a card's groups → a group's
+// items, each a table asked from the server (inventory_group_breakdown) when it opens. The company filter sits on
+// top and applies to every screen. The screen is kept in the address (?tab=summary&card=…&grp=…, plus sbranch,
+// days and sup), so the browser's back button and a reload come back to it. Money: dinars and dollars in their
+// own columns, never added (owner rule). Stagnant: stock, no sale in the period's days, created before them.
+// «الرقابة» moved to «الرقابة الإدارية» (/oversight?sub=inventory).
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import {
     AlertTriangle, Archive, ArrowDown, ArrowRight, ArrowUp, BadgeDollarSign, ChevronLeft, Loader2, Package, PackageX,
     Percent, PieChart, RefreshCw, Search, Star, TrendingUp, Wallet,
@@ -18,7 +18,6 @@ import { attendanceMissing, dbMessage, enNum, fmtBaghdad, rpc } from "@/lib/atte
 import { dec, iqdNum, STICKY_BAR, STICKY_HEAD, usd, useStickyBar } from "@/lib/salesLedger";
 import { matchesWords, searchWords } from "@/lib/textMatch";
 import { goToUrlQuery, setUrlQuery, useUrlQuery } from "@/lib/useUrlQuery";
-import { OversightTab } from "./summary/Oversight";
 import { Pills, rpcCache } from "./summary/shared";
 
 type Branch = { id: string; name: string };
@@ -26,7 +25,7 @@ type Seller = { inventory_id: string | null; item_name: string; sales: number; p
 type Month = { month: string; items_in_stock: number; stagnant_items: number; stagnant_pct: number | null; stagnant_value_iqd: number; stagnant_value_usd: number; approx: boolean };
 type Summary = {
     stock_value_iqd: number; stock_value_usd: number; stock_items: number; stock_items_iqd: number; stock_items_usd: number;
-    unpriced_items: number; negative_items: number;
+    unpriced_items: number; negative_items: number; monthly_all_suppliers?: boolean;
     stagnant_value_iqd: number; stagnant_value_usd: number; stagnant_items: number;
     stagnant_pct_items: number | null; stagnant_pct_value_iqd: number | null; stagnant_pct_value_usd: number | null;
     period_from: string; period_to: string; sales_total: number;
@@ -35,11 +34,11 @@ type Summary = {
     stagnant_monthly: Month[];
 };
 type Metric = "stock_value" | "stock_items" | "stagnant_value" | "stagnant_items" | "sales" | "profit" | "qty";
-type Level = "category" | "brand" | "item";
+type Level = "group" | "item";
 type Row = {
     id: string; name: string; value_iqd: number; value_usd: number; count: number; unpriced: number;
     pct_iqd: number | null; pct_usd: number | null; pct_count: number | null;
-    inventory_id: string | null; stock: number | null; unit: string | null; sold_qty: number | null; last_sold_at: string | null;
+    inventory_id: string | null; stock: number | null; unit: string | null; sold_qty: number | null; last_sold_at: string | null; supplier?: string | null;
 };
 type Breakdown = { total_iqd: number; total_usd: number; total_count: number; rows: Row[] };
 type RpcError = { code?: string; message?: string } | null;
@@ -48,6 +47,9 @@ const DAYS = [30, 90, 365];
 const COUNT_METRICS: Metric[] = ["stock_items", "stagnant_items"];
 const SALES_METRICS: Metric[] = ["sales", "profit", "qty"];
 const PAGE = 200;
+/** In the address: the group or company «بدون …» (an empty name). */
+const NONE = "-";
+type Lists = { groups: { name: string; items: number }[]; suppliers: { name: string; items: number }[]; no_group: number; no_supplier: number };
 
 type CardKey = "stock_value" | "stock_items" | "stagnant_value" | "stagnant_items" | "stagnant_pct" | "top_sellers" | "top_profit" | "best_item" | "sales_share";
 const CARDS: Record<CardKey, { title: string; metric: Metric; icon: typeof Wallet; tone: string }> = {
@@ -111,13 +113,13 @@ export function InventorySummary({ branches }: { branches: Branch[] }) {
     const days = DAYS.includes(daysQ) ? daysQ : 30;
     const cardQ = q.get("card");
     const card = isCard(cardQ) ? cardQ : null;
-    const cat = card ? q.get("cat") : null;
-    const brand = card && cat ? q.get("brand") : null;
-    const sub: "overview" | "oversight" = q.get("sub") === "oversight" ? "oversight" : "overview";
+    const grpQ = card ? q.get("grp") : null;
+    const group = grpQ == null ? null : grpQ === NONE ? "" : grpQ;          // "" = without group
+    const supQ = q.get("sup");
+    const supplier = supQ == null || supQ === "" ? null : supQ === NONE ? "" : supQ;   // null = every company
     const [tick, setTick] = useState(0);
     const [missing, setMissing] = useState(false);
-    const navRef = useRef<HTMLElement>(null);
-    useEffect(() => { navRef.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "center" }); }, [sub]);
+    const lists = useRpc<Lists>("inventory_group_lists", { p_branch: branch || null });
 
     // Past months of the stagnant chart: taken once per opening when missing (the monthly job takes the rest).
     const fill = useRpc<{ months_taken: number }>("inventory_snapshot_fill", {}, () => setMissing(true));
@@ -126,8 +128,7 @@ export function InventorySummary({ branches }: { branches: Branch[] }) {
     if (missing) return <div className="glass-card rounded-2xl p-8 text-center text-muted-foreground">الملخص المخزني مو مفعّل على القاعدة بعد (migration 20261249).</div>;
 
     const refresh = () => { cache.clear(); rpcCache.clear(); setTick(t => t + 1); };
-    const branchName = (id: string) => branches.find(b => b.id === id)?.name ?? "—";
-    const openSub = (k: "overview" | "oversight") => setUrlQuery({ sub: k === "overview" ? null : k }, { drop: ["card", "cat", "brand", "view", "who"] });
+    const l = lists.data ?? lists.stale;
     return <div className="space-y-5">
         <StickyBar>
             <div className="w-full space-y-2 sm:space-y-3">
@@ -141,28 +142,25 @@ export function InventorySummary({ branches }: { branches: Branch[] }) {
                             <RefreshCw size={16} /></button>
                     </div>
                 </div>
-                <nav ref={navRef} aria-label="أقسام الملخص" className="flex items-center gap-1 overflow-x-auto -mx-1 px-1 border-t border-border pt-2 sm:pt-3 [scrollbar-width:none]">
-                    {([["overview", "نظرة عامة"], ["oversight", "الرقابة"]] as const).map(([k, label]) =>
-                        <button key={k} type="button" onClick={() => openSub(k)} aria-current={sub === k ? "page" : undefined}
-                            className={`shrink-0 px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-sm font-bold transition ${sub === k ? "bg-rose-600/10 text-rose-600 dark:text-rose-400 ring-1 ring-rose-500/40" : "text-muted-foreground hover:bg-muted"}`}>
-                            {label}</button>)}
-                </nav>
+                <div className="border-t border-border pt-2 sm:pt-3">
+                    <Pills size="sm" scroll label="الشركة" value={supQ ?? ""} onChange={v => setUrlQuery({ sup: v || null }, { replace: true })}
+                        options={[{ v: "", label: "كل الشركات" }, ...(l?.suppliers ?? []).map(x => ({ v: x.name, label: x.name, count: x.items })),
+                            ...(l && l.no_supplier > 0 ? [{ v: NONE, label: "بدون شركة", count: l.no_supplier }] : [])]} />
+                </div>
             </div>
         </StickyBar>
-        {sub === "oversight"
-            ? <OversightTab key={tick} ctx={{ branch, days, branchName }} q={q} />
-            : card
-            ? <DrillScreen key={tick} card={card} cat={cat} brand={brand} branch={branch} days={days} />
-            : <Overview key={tick} branch={branch} days={days} ready={filled} onMissing={() => setMissing(true)} />}
+        {card
+            ? <DrillScreen key={tick} card={card} group={group} supplier={supplier} branch={branch} days={days} />
+            : <Overview key={tick} branch={branch} days={days} supplier={supplier} ready={filled} onMissing={() => setMissing(true)} />}
     </div>;
 }
 
 // ── The cards ────────────────────────────────────────────────────────────────────────────────────────
-function Overview({ branch, days, ready, onMissing }: { branch: string; days: number; ready: boolean; onMissing: () => void }) {
-    const { data, stale, loading } = useRpc<Summary>("inventory_summary", ready ? { p_branch: branch || null, p_days: days } : null, onMissing);
+function Overview({ branch, days, supplier, ready, onMissing }: { branch: string; days: number; supplier: string | null; ready: boolean; onMissing: () => void }) {
+    const { data, stale, loading } = useRpc<Summary>("inventory_group_summary", ready ? { p_branch: branch || null, p_days: days, p_supplier: supplier } : null, onMissing);
     const s = data ?? stale;
     if (!s) return <div className="py-16 flex justify-center"><Loader2 className="animate-spin text-muted-foreground" /></div>;
-    const open = (k: CardKey) => setUrlQuery({ card: k }, { drop: ["cat", "brand"] });
+    const open = (k: CardKey) => setUrlQuery({ card: k }, { drop: ["grp"] });
     const c = (k: CardKey, body: ReactNode, title?: string) => <SummaryCard k={k} title={title ?? CARDS[k].title} onOpen={() => open(k)}>{body}</SummaryCard>;
     return <div className={`space-y-4 ${loading ? "opacity-60" : ""}`}>
         {(s.negative_items > 0 || s.unpriced_items > 0) && <div className="flex flex-wrap gap-2 text-xs">
@@ -184,6 +182,7 @@ function Overview({ branch, days, ready, onMissing }: { branch: string; days: nu
                 : <Big v="—" sub="ماكو ربح محسوب بالفترة" />)}
             {c("sales_share", <Share rows={s.sales_share} />, `نسبة المبيعات · ${iqdNum(s.sales_total)} د.ع`)}
         </div>
+        {s.monthly_all_suppliers && <p className="text-[11px] text-muted-foreground">الرسم الشهري لكل الشركات (ينحفظ لكل فرع، مو لكل شركة).</p>}
         <StagnantChart months={s.stagnant_monthly} nowPct={s.stagnant_pct_items} nowItems={s.stock_items} nowStagnant={s.stagnant_items} />
     </div>;
 }
@@ -223,7 +222,7 @@ function Share({ rows }: { rows: Summary["sales_share"] }) {
     return <div className="space-y-1.5">{rows.slice(0, 5).map(r => <div key={r.id || r.name} className="flex items-center gap-2 text-xs">
         <span className="w-20 truncate">{r.name}</span>
         <PctBar pct={r.pct} />
-    </div>)}{rows.length > 5 && <div className="text-[11px] text-muted-foreground">+ {rows.length - 5} أقسام ثانية</div>}</div>;
+    </div>)}{rows.length > 5 && <div className="text-[11px] text-muted-foreground">+ {rows.length - 5} مجموعات ثانية</div>}</div>;
 }
 function PctBar({ pct, className = "" }: { pct: number | null; className?: string }) {
     const p = Math.max(0, Math.min(100, Number(pct || 0)));
@@ -306,36 +305,26 @@ function StagnantChart({ months, nowPct, nowItems, nowStagnant }: { months: Mont
 }
 
 // ── A screen of the drill-down: categories, brands or items ──────────────────────────────────────────
-function DrillScreen({ card, cat, brand, branch, days }: { card: CardKey; cat: string | null; brand: string | null; branch: string; days: number }) {
+function DrillScreen({ card, group, supplier, branch, days }: { card: CardKey; group: string | null; supplier: string | null; branch: string; days: number }) {
     const metric = CARDS[card].metric;
-    const level: Level = brand ? "item" : cat ? "brand" : "category";
-    const base = { p_metric: metric, p_branch: branch || null, p_days: days };
-    const here = useRpc<Breakdown>("inventory_breakdown", { ...base, p_level: level, p_category: cat, p_brand: brand });
-    // Names for the path: from the level above (cached, so usually no second call).
-    const cats = useRpc<Breakdown>("inventory_breakdown", cat ? { ...base, p_level: "category", p_category: null, p_brand: null } : null);
-    const brands = useRpc<Breakdown>("inventory_breakdown", brand ? { ...base, p_level: "brand", p_category: cat, p_brand: null } : null);
-    const catName = cat ? cats.data?.rows.find(r => r.id === cat)?.name ?? "…" : null;
-    const brandName = brand ? brands.data?.rows.find(r => r.id === brand)?.name ?? "…" : null;
+    const level: Level = group != null ? "item" : "group";
+    const here = useRpc<Breakdown>("inventory_group_breakdown", { p_metric: metric, p_branch: branch || null, p_group: group, p_supplier: supplier, p_days: days });
+    const groupName = group == null ? null : group || "بدون مجموعة";
 
-    const go = (to: "summary" | "card" | "cat") => {
+    const go = (to: "summary" | "card") => {
         const p = new URLSearchParams(window.location.search);
         if (to === "summary") p.delete("card");
-        if (to !== "cat") p.delete("cat");
-        p.delete("brand");
+        p.delete("grp");
         goToUrlQuery(p);
     };
-    const back = () => go(brand ? "cat" : cat ? "card" : "summary");
-    const crumbs: { label: string; to?: "summary" | "card" | "cat" }[] = [
+    const back = () => go(group != null ? "card" : "summary");
+    const crumbs: { label: string; to?: "summary" | "card" }[] = [
         { label: "الملخص", to: "summary" },
-        { label: CARDS[card].title, to: cat ? "card" : undefined },
-        ...(catName ? [{ label: catName, to: brand ? "cat" as const : undefined }] : []),
-        ...(brandName ? [{ label: brandName }] : []),
+        { label: CARDS[card].title, to: group != null ? "card" : undefined },
+        ...(groupName ? [{ label: groupName }] : []),
     ];
-    const what = level === "category" ? "الأقسام" : level === "brand" ? "البراندات" : "المواد";
-    const open = (r: Row) => {
-        if (level === "category") setUrlQuery({ cat: r.id }, { drop: ["brand"] });
-        else if (level === "brand") setUrlQuery({ brand: r.id });
-    };
+    const what = level === "group" ? "المجموعات" : "المواد";
+    const open = (r: Row) => { if (level === "group") setUrlQuery({ grp: r.id === "" ? NONE : r.id }); };
 
     return <section className="space-y-3">
         <div className="glass-card rounded-2xl p-3 md:p-4 flex flex-wrap items-center gap-3">
@@ -352,7 +341,7 @@ function DrillScreen({ card, cat, brand, branch, days }: { card: CardKey; cat: s
         </div>
         {here.failed ? <div className="glass-card rounded-2xl p-8 text-center text-sm text-red-500">ما انجلب. جرّب «تحديث».</div>
             : !here.data ? <div className="py-16 flex justify-center"><Loader2 className="animate-spin text-muted-foreground" /></div>
-                : <DataTable key={`${level}|${cat}|${brand}`} data={here.data} metric={metric} level={level} days={days} onOpen={level === "item" ? undefined : open} />}
+                : <DataTable key={`${level}|${group}|${supplier}`} data={here.data} metric={metric} level={level} days={days} onOpen={level === "item" ? undefined : open} />}
     </section>;
 }
 
@@ -375,7 +364,7 @@ function columns(metric: Metric, level: Level, days: number, data: Breakdown): C
         const v = sum(rows, r => (isCount ? r.count : usdOnly ? r.value_usd : r.value_iqd));
         return t ? `${Math.round((1000 * v) / t) / 10}%` : "—";
     };
-    const name: Col = { key: "name", label: level === "category" ? "القسم" : level === "brand" ? "البراند" : "المادة", get: r => r.name,
+    const name: Col = { key: "name", label: level === "group" ? "المجموعة" : "المادة", get: r => r.name,
         show: r => <span className="font-bold">{r.name}{r.unpriced > 0 && <span className="ms-1.5 text-[10px] text-amber-500 font-bold whitespace-nowrap">
             {isSales ? `${enNum(r.unpriced)} سطر ربحه غير محسوب` : `${enNum(r.unpriced)} بدون سعر`}</span>}</span> };
     const iqd: Col = { key: "iqd", num: true, label: metric === "sales" ? "المبيعات (د.ع)" : metric === "profit" ? "الربح (د.ع)" : metric === "qty" ? "الكمية" : "القيمة (د.ع)",
@@ -395,7 +384,8 @@ function columns(metric: Metric, level: Level, days: number, data: Breakdown): C
             <span className="text-[11px] text-muted-foreground"> · قبل {enNum(daysAgo(r.last_sold_at))} يوم</span></span> : <span className="text-amber-500 text-xs font-bold">ما انباعت</span> };
     const stock: Col = { key: "stock", num: true, label: "الرصيد", get: r => Number(r.stock ?? -1),
         show: r => r.stock == null ? "—" : <>{dec(r.stock)}{r.unit ? <span className="text-[10px] text-muted-foreground"> {r.unit}</span> : null}</> };
-    return isSales ? [name, qty, iqd, pct, last, stock] : [name, qty, iqd, usdC, pct, last, stock];
+    const sup: Col = { key: "supplier", label: "الشركة", get: r => r.supplier ?? "", show: r => r.supplier ?? <span className="text-muted-foreground">—</span> };
+    return isSales ? [name, sup, qty, iqd, pct, last, stock] : [name, sup, qty, iqd, usdC, pct, last, stock];
 }
 
 function DataTable({ data, metric, level, days, onOpen }: { data: Breakdown; metric: Metric; level: Level; days: number; onOpen?: (r: Row) => void }) {
@@ -423,8 +413,8 @@ function DataTable({ data, metric, level, days, onOpen }: { data: Breakdown; met
         return cur.key === k ? { key: k, dir: (cur.dir === 1 ? -1 : 1) as 1 | -1 } : { key: k, dir: k === "name" ? 1 : -1 };
     });
     const visible = rows.slice(0, shown);
-    const what = level === "category" ? "قسم" : level === "brand" ? "براند" : "مادة";
-    const searchLabel = level === "category" ? "بحث بالأقسام…" : level === "brand" ? "بحث بالبراندات…" : "بحث بالمواد…";
+    const what = level === "group" ? "مجموعة" : "مادة";
+    const searchLabel = level === "group" ? "بحث بالمجموعات…" : "بحث بالمواد…";
 
     return <div className="glass-card rounded-2xl">
         <div className="p-3 border-b border-border flex flex-wrap items-center gap-2">

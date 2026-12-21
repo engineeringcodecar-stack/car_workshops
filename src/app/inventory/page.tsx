@@ -127,7 +127,7 @@ export default function InventoryPage() {
     const tabParam = query.get("tab");
     const activeTab: "list" | "import" | "summary" = tabParam === "import" || tabParam === "summary" ? tabParam : "list";
     const setActiveTab = (t: "list" | "import" | "summary") =>
-        setUrlQuery({ tab: t === "list" ? null : t }, { drop: ["card", "cat", "brand", "sbranch", "days", "sub", "view", "step", "pt"] });
+        setUrlQuery({ tab: t === "list" ? null : t }, { drop: ["card", "grp", "sup", "sbranch", "days", "step", "pt"] });
     const [visibleColumns, setVisibleColumns] = useState<string[]>([]);
     const [columnsReady, setColumnsReady] = useState(false);
     const [columnsMenuOpen, setColumnsMenuOpen] = useState(false);

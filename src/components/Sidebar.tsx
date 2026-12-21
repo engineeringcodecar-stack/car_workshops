@@ -33,7 +33,6 @@ import {
     Search,
     HandCoins,
     Megaphone,
-    Tags,
     ReceiptText,
     Trophy,
 } from "lucide-react";
@@ -181,7 +180,6 @@ export function Sidebar() {
             title: "المخزن",
             items: [
                 { href: "/inventory", label: "المخزن الموحد", icon: <Package size={20} />, roles: ["Owner", "Admin"] },
-                { href: "/inventory/classify", label: "تصنيف المواد", icon: <Tags size={20} />, roles: ["Owner", "Admin"] },
                 { href: "/sales-statement", label: "كشف مبيعات", icon: <ReceiptText size={20} />, roles: ["Owner", "Admin"] },
                 { href: "/top-sellers", label: "الأكثر مبيعاً", icon: <Trophy size={20} />, roles: ["Owner", "Admin"] },
                 { href: "/suggestions", label: "قوائم الموظفين والخانات", icon: <FileSpreadsheet size={20} /> },
@@ -267,8 +265,6 @@ export function Sidebar() {
             if (item.href === '/attendance') return false;
             // «الأهداف» (goals and bonuses for everyone): Owner and Admin only.
             if (item.href === '/goals') return false;
-            // «تصنيف المواد» (main categories and brands of the stock): Owner and Admin only.
-            if (item.href === '/inventory/classify') return false;
             // «كشف مبيعات» and «الأكثر مبيعاً» (sales, cost and profit of every branch): Owner and Admin only.
             if (item.href === '/sales-statement' || item.href === '/top-sellers') return false;
             // «التبليغات» (writing to everyone): Owner and Admin only.
