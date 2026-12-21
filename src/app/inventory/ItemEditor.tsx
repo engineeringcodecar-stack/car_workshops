@@ -110,6 +110,8 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
     // purchase price changes.
     const [qtyBy, setQtyBy] = useState<string[]>(["", "", ""]);
     const [lockPct, setLockPct] = useState<(number | null)[] | null>(null);
+    // Levels whose selling price the employee typed himself: the first level's price no longer fills them.
+    const [ownSell, setOwnSell] = useState<boolean[]>([false, false, false]);
     // «نوع المادة»: اعتيادية (no packaging), معبئة (1–3 levels) or خدمية.
     const kindNow: "plain" | "packed" | "service" = service ? "service" : level === 0 ? "plain" : "packed";
     const setKind = (k: "plain" | "packed" | "service") => {
@@ -393,6 +395,28 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
         return n === null || z === null ? sum : sum + n * z;
     }, 0);
     // «اعتماد النسبة»: a purchase change reprices every level on the profit it had when the box was ticked.
+    // The first level's selling price fills the others by their size (owner, 2026-12-21): a carton at 240,000 with
+    // 20 litres gives the litre 12,000. Rounded down to 500 (a price under 500 to the dinar); a level typed by hand
+    // keeps its price. Also re-run when a ratio or a unit changes.
+    const fillSell = (first: string) => {
+        const p = parseInventoryNumber(first), z0 = sizeOf(0);
+        if (p === null || !z0) return;
+        setPriceBy(prev => {
+            const next = { ...prev };
+            newUnits.forEach((u, i) => {
+                if (i === 0 || !u || ownSell[i]) return;
+                const z = sizeOf(i); if (!z) return;
+                const v = (p * z) / z0;
+                next[u] = String(v >= 500 ? floor500(v) : Math.round(v));
+            });
+            return next;
+        });
+    };
+    const fillKey = `${prices[0]}|${f1}|${f2}|${newUnits.join("/")}|${base}`;
+    useEffect(() => {
+        if (isNew && level > 1) fillSell(prices[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-run only when an input in fillKey changes
+    }, [fillKey]);
     const typeBuy = (i: number, v: string) => {
         setRowBuy(i, v);
         if (!lockPct) return;
@@ -407,7 +431,7 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
     };
     const resetNew = () => {
         setName(""); setCode(""); setBarcode(""); setQty(""); setQtyBy(["", "", ""]); setNotes(""); setPriceBy({}); setPurchase("");
-        setSpecial(""); setWholesale(""); setLockPct(null); setService(false); setLevel(0); setUnits(["", "", ""]); setF1(""); setF2("");
+        setSpecial(""); setWholesale(""); setLockPct(null); setOwnSell([false, false, false]); setService(false); setLevel(0); setUnits(["", "", ""]); setF1(""); setF2("");
         setTimeout(() => nameRef.current?.focus(), 50);
     };
     // Murabba's form: the label on the right of its field, two columns.
@@ -486,7 +510,8 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
                                     value={buyEdit?.i === i ? buyEdit.text : buyOf(i) ?? (i === 0 ? purchase : "")} onBlur={() => setBuyEdit(null)}
                                     onChange={e => typeBuy(i, e.target.value)} className={field} />) : <div className="hidden md:block" />}
                                 {packPrices ? row(i === 0 ? `بيع ${level === 0 ? "" : `${u || "…"} `}العام` : `بيع ${u || "…"}`, <input inputMode="decimal" dir="ltr" value={prices[i]} disabled={!u}
-                                    onChange={e => setPriceBy(prev => ({ ...prev, [u]: e.target.value }))} onBlur={() => setPriceBy(prev => ({ ...prev, [u]: floor500Text(prev[u] ?? "") }))} className={field} />)
+                                    onChange={e => { const v = e.target.value; setPriceBy(prev => ({ ...prev, [u]: v })); if (i > 0) setOwnSell(prev => prev.map((x, k) => (k === i ? v.trim() !== "" : x))); }}
+                                    onBlur={() => setPriceBy(prev => ({ ...prev, [u]: floor500Text(prev[u] ?? "") }))} className={field} />)
                                     : <div className="hidden md:block" />}
                                 {!service && seePurchase && packPrices ? row("نسبة الربح", buyCur === "IQD"
                                     ? <input inputMode="decimal" dir="ltr" key={`${i}|${profitOf(i)}`} defaultValue={profitOf(i) ?? ""} placeholder="%"
