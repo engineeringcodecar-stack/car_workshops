@@ -2,6 +2,7 @@
 
 import { branchLabel } from "@/lib/branchLabel";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
@@ -322,7 +323,8 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
     // (A plain function, not a component: a component made inside render would remount and lose the focus.)
     const row = (t: string, children: React.ReactNode, key?: string) => (
         <label key={key} className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-2 text-sm"><span className="text-muted-foreground">{t}</span><span className="min-w-0">{children}</span></label>);
-    return (
+    // Drawn on document.body: inside the page a transformed parent would cut the full screen short.
+    return createPortal(
         // «إضافة مادة» and «تعديل المادة» are one full screen laid out like Murabba's item card (owner, 2026-12-21):
         // compact fields, the buttons in the header so nothing needs scrolling to save.
         <div className="fixed inset-0 z-50 bg-background" dir="rtl">
@@ -424,6 +426,7 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
                     </div>
                 </div>
             </div>
-        </div>
+        </div>,
+        document.body,
     );
 }
