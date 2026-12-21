@@ -264,17 +264,6 @@ function quantityFor(cells: unknown[], at: (c: unknown[], f: FieldKey) => unknow
     return { qty: num(at(cells, "quantity")) };
 }
 
-/** The balance a line leaves (20261262): an item whose balance is negative now (sold before it was counted) gets
- *  the file's number plus that balance, −5 and 15 → 10; otherwise the file's number. A line that leaves the balance
- *  as it is (the same number) stays as it is. The file's number is what is sent; the server adds the negative. */
-export function finalQty(l: Line): number | null {
-    if (l.newQty === null || l.newQty === undefined) return null;
-    const old = Number(l.oldQty ?? 0);
-    return old < 0 && l.newQty !== old && !l.item?.needs_packaging ? Math.round((l.newQty + old) * 1e6) / 1e6 : l.newQty;
-}
-/** A matched line whose negative balance comes off the file's number. */
-export const takesNegative = (l: Line) => l.status === "matched" && finalQty(l) !== l.newQty;
-
 /** The rows sent to apply_murabba_import for one apply mode. */
 export function rowsToApply(lines: Line[], mode: "quantities" | "prices" | "all"): Record<string, unknown>[] {
     const out: Record<string, unknown>[] = [];
