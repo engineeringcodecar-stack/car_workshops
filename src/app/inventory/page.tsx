@@ -34,7 +34,10 @@ type InventoryRow = {
 };
 type InventoryColumn = { key: string; label: string; price?: InventoryPriceField; defaultVisible?: boolean; value: (item: InventoryRow, branches: Branch[]) => ReactNode; exportValue?: (item: InventoryRow, branches: Branch[]) => unknown };
 /** skipped: the file's rows left out (header row first, the reason in a last column), to download, fix and import again. */
-type Preview = { mode: ImportMode; fileName: string; sheetName: string; rows: ParsedRow[]; rejected: ImportIssue[]; warned: ImportIssue[]; summary: string[]; skipped: unknown[][] };
+/** An item whose balance is negative now (sold before it was counted): the import takes the negative off the
+ *  file's number (20261262): was −5, the file says 15, becomes 10. */
+type NegativeLine = { row: number; key: string; name: string; branch: string; was: number; file: number; becomes: number };
+type Preview = { mode: ImportMode; fileName: string; sheetName: string; rows: ParsedRow[]; rejected: ImportIssue[]; warned: ImportIssue[]; summary: string[]; skipped: unknown[][]; negatives: NegativeLine[] };
 /** What the last import did, kept on screen with every row that had a note. */
 type ImportReport = Omit<Preview, "rows" | "mode"> & { inserted: number; updated: number };
 
@@ -337,7 +340,7 @@ export default function InventoryPage() {
         }
     };
 
-    const preparePreview = () => {
+    const preparePreview = async () => {
         if (!workbook || !sheetName) { showError("اختر ورقة", "اختر ورقة بيانات من الملف قبل المعاينة."); return; }
         const ws = workbook.Sheets[sheetName];
         if (!ws) { showError("ورقة غير موجودة", "تعذر العثور على ورقة البيانات المحددة."); return; }
@@ -356,7 +359,22 @@ export default function InventoryPage() {
         for (const r of rejected) reasons.set(r.row, [reasons.get(r.row), r.reason].filter(Boolean).join(" • "));
         const skipped = reasons.size ? [[...(matrix[0] as unknown[]), "سبب الرفض", "سطر الملف"],
             ...[...reasons].sort((a, b) => a[0] - b[0]).map(([row, why]) => [...((matrix[row - 1] as unknown[]) || []), why, row])] : [];
-        setPreview({ mode: selectedMode, fileName, sheetName, rows: parsed, rejected, warned, summary, skipped });
+        // Items whose balance is negative now: the import takes it off the file's number (prices do not touch the count).
+        const negatives: NegativeLine[] = [];
+        if (selectedMode !== "prices") {
+            const { data: below, error: belowError } = await supabase.from("inventory").select("branch_id, murabba_id, name, quantity").lt("quantity", 0);
+            if (belowError) { showError("تعذرت المعاينة", errorMessage(belowError) || "تعذر قراءة الأرصدة السالبة."); return; }
+            const byKey = new Map((below || []).map(b => [`${b.branch_id}:${String(b.murabba_id || "").trim()}`, b]));
+            for (const row of parsed) {
+                const hit = byKey.get(`${row.branch_id}:${String(row.murabba_id || "").trim()}`);
+                const file = Number(row.quantity);
+                if (!hit || row.quantity === undefined || row.quantity === null || !Number.isFinite(file)) continue;
+                const was = Number(hit.quantity);
+                negatives.push({ row: Number(row.__row), key: String(row.murabba_id), name: hit.name, branch: branches.find(b => b.id === row.branch_id)?.name || "",
+                    was, file, becomes: Math.round((file + was) * 1e6) / 1e6 });
+            }
+        }
+        setPreview({ mode: selectedMode, fileName, sheetName, rows: parsed, rejected, warned, summary, skipped, negatives });
     };
 
     const commitImport = async () => {
@@ -378,7 +396,7 @@ export default function InventoryPage() {
             const updated = Number(result.updated || 0);
             showSuccess("اكتمل الاستيراد", `أضيف ${inserted.toLocaleString("en-US")} مادة، وحُدّث ${updated.toLocaleString("en-US")} صف.`);
             // The report stays on screen: every row with a note, by ت and name, imported with a warning or rejected.
-            setReport({ fileName: preview.fileName, sheetName: preview.sheetName, rejected: preview.rejected, warned: preview.warned, summary: preview.summary, skipped: preview.skipped, inserted, updated });
+            setReport({ fileName: preview.fileName, sheetName: preview.sheetName, rejected: preview.rejected, warned: preview.warned, summary: preview.summary, skipped: preview.skipped, negatives: preview.negatives, inserted, updated });
             setPreview(null);
             setWorkbook(null);
             setFileName("");
@@ -391,9 +409,10 @@ export default function InventoryPage() {
     };
 
     // Every row with a note: ت, name, file row, imported with a warning or rejected, and why.
-    const downloadReport = (r: { fileName: string; rejected: ImportIssue[]; warned: ImportIssue[] }) => {
+    const downloadReport = (r: { fileName: string; rejected: ImportIssue[]; warned: ImportIssue[]; negatives: NegativeLine[] }) => {
         const rows = [["ت", "إسم المادة", "سطر الملف", "الحالة", "الملاحظة"],
-            ...[...r.rejected.map(i => ({ ...i, state: "رُفض — لم يُستورد" })), ...r.warned.map(i => ({ ...i, state: "تنبيه — استُورد" }))]
+            ...[...r.rejected.map(i => ({ ...i, state: "رُفض — لم يُستورد" })), ...r.warned.map(i => ({ ...i, state: "تنبيه — استُورد" })),
+                ...r.negatives.map(n => ({ row: n.row, key: n.key, name: n.name, state: "رصيد سالب", reason: negativeText(n) }))]
                 .sort((a, b) => a.row - b.row).map(i => [i.key, i.name, i.row, i.state, i.reason])];
         const wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), "التقرير");
@@ -523,12 +542,14 @@ export default function InventoryPage() {
                 </div>
                 {report && !preview && <div className="glass-card rounded-2xl p-5 space-y-4">
                     <div><h3 className="text-lg font-bold">تقرير الاستيراد</h3><p className="text-sm text-muted-foreground">{report.fileName} • {report.sheetName} • أضيف {report.inserted.toLocaleString("en-US")} مادة، وحُدّث {report.updated.toLocaleString("en-US")} صف</p></div>
+                    <NegativeLines lines={report.negatives} done />
                     {report.warned.length + report.rejected.length === 0 ? <p className="text-sm text-emerald-500 font-bold">كل الصفوف استُوردت بدون ملاحظات.</p>
                         : <ImportIssues summary={report.summary} warned={report.warned} rejected={report.rejected} done
                             onDownloadRejected={report.skipped.length > 0 ? () => downloadSkipped(report) : undefined} onDownloadReport={() => downloadReport(report)} />}
                 </div>}
                 {preview && <div className="glass-card rounded-2xl p-5 space-y-4">
                     <div className="flex flex-wrap justify-between items-center gap-3"><div><h3 className="text-lg font-bold">المعاينة: {MODE_LABEL[preview.mode]}</h3><p className="text-sm text-muted-foreground">{preview.fileName} • {preview.sheetName} • {preview.rows.length.toLocaleString("en-US")} صف صالح</p></div><button onClick={commitImport} disabled={importing} className="px-5 py-2.5 rounded-xl bg-emerald-600 disabled:opacity-60 text-white font-bold">{importing ? <><Loader2 className="animate-spin inline ml-2" size={16} />جارٍ التطبيق...</> : "تطبيق الاستيراد"}</button></div>
+                    <NegativeLines lines={preview.negatives} done={false} />
                     <ImportIssues summary={preview.summary} warned={preview.warned} rejected={preview.rejected} done={false}
                         onDownloadRejected={preview.skipped.length > 0 ? () => downloadSkipped(preview) : undefined} onDownloadReport={() => downloadReport(preview)} />
                     <div className="overflow-auto border border-border rounded-xl"><table className="w-full text-sm"><thead className="bg-muted"><tr><th className="p-2">سطر الملف</th><th className="p-2">الفرع</th><th className="p-2">ت</th><th className="p-2">المادة</th><th className="p-2">العدد / الأسعار</th></tr></thead><tbody>{preview.rows.slice(0,20).map(row => <tr key={`${row.__key}:${row.__row}`} className="border-t border-border"><td className="p-2 text-center">{row.__row}</td><td className="p-2">{branches.find(b => b.id === row.branch_id)?.name}</td><td className="p-2 font-mono">{row.murabba_id as string}</td><td className="p-2">{String(row.name || "—")}</td><td className="p-2">{row.quantity !== undefined ? String(row.quantity) : previewPrices(row) || "—"}</td></tr>)}</tbody></table></div>
@@ -540,6 +561,25 @@ export default function InventoryPage() {
 }
 
 /** The rows of an import that need a look, by ت and name: imported with a warning, or rejected. */
+const qtyText = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 6 }).replace("-", "\u2212");
+/** A number kept left-to-right inside the Arabic line, so «−5» does not show as «5−». */
+const Qty = ({ n }: { n: number }) => <span dir="ltr" className="inline-block">{qtyText(n)}</span>;
+/** «كان −5، انطرح من 15، يصير 10». */
+function negativeText(n: NegativeLine): string {
+    return `كان ${qtyText(n.was)}، انطرح من ${qtyText(n.file)}، يصير ${qtyText(n.becomes)}`;
+}
+
+/** The items whose negative balance comes off the file's number, one line each. */
+function NegativeLines({ lines, done }: { lines: NegativeLine[]; done: boolean }) {
+    if (!lines.length) return null;
+    return <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3 text-sm text-foreground space-y-2">
+        <p className="font-bold">رصيد سالب — {done ? "انطرح" : "ينطرح"} من العدد المستورد ({lines.length.toLocaleString("en-US")} مادة)</p>
+        <ul className="max-h-56 overflow-y-auto text-xs space-y-1 list-disc pr-5">
+            {lines.map(n => <li key={`${n.branch}:${n.key}`}><b>{issueLabel({ row: n.row, key: n.key, name: n.name, reason: "" })}{n.branch ? ` — ${n.branch}` : ""}</b>: كان <Qty n={n.was} />، انطرح من <Qty n={n.file} />، يصير <Qty n={n.becomes} /></li>)}
+        </ul>
+    </div>;
+}
+
 function ImportIssues({ summary, warned, rejected, done, onDownloadRejected, onDownloadReport }: {
     summary: string[]; warned: ImportIssue[]; rejected: ImportIssue[]; done: boolean;
     onDownloadRejected?: () => void; onDownloadReport: () => void;
