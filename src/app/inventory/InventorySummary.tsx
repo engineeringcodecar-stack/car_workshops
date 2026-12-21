@@ -4,8 +4,8 @@
 // By the Murabba classification (owner, 2026-12-21, migration 20261265): group = inventory.category, company =
 // inventory.supplier. Screens, one at a time: the cards (inventory_group_summary) → a card's groups → a group's
 // items, each a table asked from the server (inventory_group_breakdown) when it opens. The company filter sits on
-// top and applies to every screen. The screen is kept in the address (?tab=summary&card=…&grp=…, plus sbranch,
-// days and sup), so the browser's back button and a reload come back to it. Money: dinars and dollars in their
+// top and applies to every screen. The screen is kept in the address (?tab=summary&card=…&grp=…, plus
+// days and sup; the branch is the sidebar's), so the browser's back button and a reload come back to it. Money: dinars and dollars in their
 // own columns, never added (owner rule). Stagnant: stock, no sale in the period's days, created before them.
 // «الرقابة» moved to «الرقابة الإدارية» (/oversight?sub=inventory).
 import { branchLabel } from "@/lib/branchLabel";
@@ -21,6 +21,7 @@ import { matchesWords, searchWords } from "@/lib/textMatch";
 import { goToUrlQuery, setUrlQuery, useUrlQuery } from "@/lib/useUrlQuery";
 import { Pills, rpcCache } from "./summary/shared";
 import { Combobox } from "@/components/shared/Combobox";
+import { useBranchFilter } from "@/lib/useBranchFilter";
 
 type Branch = { id: string; name: string };
 type Seller = { inventory_id: string | null; item_name: string; sales: number; profit_iqd: number | null; qty: number; share_pct: number | null; unpriced_profit_lines: number };
@@ -110,7 +111,8 @@ function StickyBar({ children }: { children: ReactNode }) {
 
 export function InventorySummary({ branches }: { branches: Branch[] }) {
     const q = useUrlQuery();
-    const branch = q.get("sbranch") ?? "";
+    // The branch is the sidebar's branch (owner, 2026-12-21): changing one changes the other, as on «عرض المواد».
+    const [branch, setBranch] = useBranchFilter();
     const daysQ = Number(q.get("days"));
     const days = DAYS.includes(daysQ) ? daysQ : 30;
     const cardQ = q.get("card");
@@ -136,7 +138,7 @@ export function InventorySummary({ branches }: { branches: Branch[] }) {
             <div className="w-full space-y-2 sm:space-y-3">
                 {/* Branch and company are searchable lists on one line (owner, 2026-12-21), like «عرض المواد». */}
                 <div className="grid grid-cols-2 gap-2 md:max-w-xl">
-                    <Combobox label="الفرع" searchable={false} value={branch} onChange={v => setUrlQuery({ sbranch: v || null }, { replace: true })}
+                    <Combobox label="الفرع" searchable={false} value={branch} onChange={v => setBranch(v)}
                         options={[{ value: "", label: "الكل" }, ...branches.map(b => ({ value: b.id, label: branchLabel(b.name) }))]} />
                     <Combobox label="الشركة" value={supQ ?? ""} onChange={v => setUrlQuery({ sup: v || null }, { replace: true })}
                         options={[{ value: "", label: "الكل" }, ...(l?.suppliers ?? []).map(x => ({ value: x.name, label: x.name, count: x.items })),
