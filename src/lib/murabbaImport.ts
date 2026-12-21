@@ -142,7 +142,7 @@ export type Packaging = {
 };
 export type StockItem = Packaging & {
     id: string; name: string; murabba_id: string | null; murabba_name: string | null; murabba_code: string | null;
-    quantity: number | null; needs_packaging?: boolean | null;
+    quantity: number | null; needs_packaging?: boolean | null; category?: string | null; supplier?: string | null;
     sell_price: number | null; purchase_price: number | null; purchase_currency: string | null; last_purchase_price: number | null;
     price_wholesale: number | null; special_price: number | null; price_unit1: number | null; price_unit2: number | null; price_unit3: number | null;
 };

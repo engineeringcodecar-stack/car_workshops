@@ -7,6 +7,7 @@ import { type ChangeEvent, useCallback, useEffect, useMemo, useState } from "rea
 import * as XLSX from "xlsx";
 import { ArrowRight, Check, CircleHelp, ClipboardPaste, FileUp, Info, Loader2, Upload } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { NamePicker, useNameLists } from "./NamePicker";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
 import {
     buildLines, fileColumns, findHeaderRow, guessMapping, headersKeyOf, IMPORT_FIELDS, mappingCheck, priceChanges, rowsToApply,
@@ -18,7 +19,7 @@ type Step = "upload" | "map" | "preview" | "done";
 type PreviewTab = "matched" | "new" | "duplicate" | "error" | "missing";
 type ApplyMode = "quantities" | "prices" | "all";
 
-const STOCK_FIELDS = "id,name,murabba_id,quantity,base_unit,unit1,unit2,unit3,unit1_to_unit2,unit2_to_unit3,sell_price,purchase_price,purchase_currency,last_purchase_price,price_wholesale,special_price,price_unit1,price_unit2,price_unit3";
+const STOCK_FIELDS = "id,name,murabba_id,category,supplier,quantity,base_unit,unit1,unit2,unit3,unit1_to_unit2,unit2_to_unit3,sell_price,purchase_price,purchase_currency,last_purchase_price,price_wholesale,special_price,price_unit1,price_unit2,price_unit3";
 const NEW_FIELDS = ",murabba_name,murabba_code,needs_packaging"; // 20261255
 const TAB_LABEL: Record<PreviewTab, string> = { matched: "طابقت", new: "جديدة", duplicate: "مكرر", error: "غير مطابقة", missing: "موجودة عدنا ومو بالملف" };
 const MODE_LABEL: Record<ApplyMode, string> = { quantities: "الكميات بس", prices: "الأسعار بس", all: "الكل" };
@@ -61,6 +62,9 @@ export default function MurabbaImport({ branches, defaultBranch, onApplied }: { 
     const [busy, setBusy] = useState(false);
     const [lastImport, setLastImport] = useState<string | null | undefined>(undefined);
     const [result, setResult] = useState<{ mode: ApplyMode; counts: Record<string, number> } | null>(null);
+    // New items' group and company (owner, 2026-12-21): a name of the file that is not a name of the stock is
+    // picked from the stock's names, or kept as a new name after «تأكيد». Key «g:name» / «s:name» → the name used.
+    const [nameMap, setNameMap] = useState<Record<string, string>>({});
 
     // The screen follows the address (the browser's back button), and comes back to the start without a file.
     useEffect(() => {
@@ -161,11 +165,30 @@ export default function MurabbaImport({ branches, defaultBranch, onApplied }: { 
         built?.lines.forEach(l => g[l.status].push(l));
         return g;
     }, [built]);
+    const names = useNameLists(items ?? NO_ITEMS);
+    const unknownNames = useMemo(() => {
+        const g = new Set(names.groups.map(x => x.name)), sp = new Set(names.suppliers.map(x => x.name));
+        const out: { key: string; kind: "g" | "s"; name: string; lines: number }[] = [];
+        const add = (kind: "g" | "s", name: string) => {
+            if (!name || (kind === "g" ? g : sp).has(name)) return;
+            const key = `${kind}:${name}`, hit = out.find(x => x.key === key);
+            if (hit) hit.lines++; else out.push({ key, kind, name, lines: 1 });
+        };
+        byTab.new.forEach(l => { if (l.fresh) { add("g", l.fresh.category.trim()); add("s", l.fresh.supplier.trim()); } });
+        return out;
+    }, [byTab.new, names]);
+    const unresolved = unknownNames.filter(x => !nameMap[x.key]);
+    const mapped = (kind: "g" | "s", v: string) => nameMap[`${kind}:${v.trim()}`] ?? v.trim();
     const changed = byTab.matched.filter(l => l.newQty !== null && l.newQty !== undefined && Number(l.oldQty ?? 0) !== l.newQty).length;
 
     const apply = async (mode: ApplyMode) => {
         if (!built) return;
-        const rows = rowsToApply(built.lines, mode);
+        if (mode === "all" && unresolved.length) {
+            showError("أسماء جديدة تحتاج تأكيد", `${unresolved.length.toLocaleString("en-US")} اسم مجموعة أو شركة بالملف مو موجود بالمخزن: اختار اسم موجود أو أكّده كاسم جديد (تبويب «جديدة»).`);
+            goTab("new"); return;
+        }
+        const lines = built.lines.map(l => (l.fresh ? { ...l, fresh: { ...l.fresh, category: mapped("g", l.fresh.category), supplier: mapped("s", l.fresh.supplier) } } : l));
+        const rows = rowsToApply(lines, mode);
         if (!rows.length) { showError("ماكو شي ينطبق", "ولا سطر يتطبق بهذا الوضع."); return; }
         const parts = [
             mode !== "prices" && `${changed.toLocaleString("en-US")} رصيد يتغيّر (كل تغيير ينكتب حركة «استيراد من المربع» باسمك)`,
@@ -289,12 +312,29 @@ export default function MurabbaImport({ branches, defaultBranch, onApplied }: { 
                     <button onClick={() => apply("all")} disabled={busy || !schemaReady} className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-bold disabled:opacity-40">{busy ? <Loader2 size={16} className="inline animate-spin" /> : "الكل"}</button>
                 </div>
             </div>
+            {tab === "new" && unknownNames.length > 0 && <div className={`glass-card rounded-2xl p-4 space-y-3 border ${unresolved.length ? "border-amber-500/40" : "border-emerald-500/30"}`}>
+                <div className="text-sm font-bold">{unresolved.length ? `أسماء بالملف مو موجودة بالمخزن (${unresolved.length.toLocaleString("en-US")} تحتاج قرار)` : "كل الأسماء الجديدة انحسمت"}</div>
+                <p className="text-xs text-muted-foreground">لكل اسم: اختار اسم موجود من المخزن، أو «تأكيد كاسم جديد». المواد الجديدة ما تنضاف («الكل») لحد ما تنحسم كلها.</p>
+                <div className="grid md:grid-cols-2 gap-3">{unknownNames.map(x => <div key={x.key} className="rounded-xl border border-border p-3 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                        <span className="text-xs text-muted-foreground">{x.kind === "g" ? "مجموعة" : "شركة"} بالملف:</span><b>{x.name}</b>
+                        <span className="text-xs text-muted-foreground">({x.lines.toLocaleString("en-US")} مادة)</span>
+                        {nameMap[x.key] === x.name ? <span className="text-xs text-emerald-500 font-bold">انضافت كاسم جديد</span>
+                            : !nameMap[x.key] && <button type="button" onClick={async () => { if (await showConfirm("اسم جديد", `تضيف «${x.name}» ${x.kind === "g" ? "مجموعة" : "شركة"} جديدة؟`, "تأكيد", false)) setNameMap(m => ({ ...m, [x.key]: x.name })); }}
+                                className="ms-auto px-2.5 py-1 rounded-lg border border-amber-500/50 text-amber-500 text-xs font-bold">تأكيد كاسم جديد</button>}
+                    </div>
+                    <NamePicker label={x.kind === "g" ? "أو اختار مجموعة موجودة" : "أو اختار شركة موجودة"} what={x.kind === "g" ? "مجموعة" : "شركة"}
+                        value={nameMap[x.key] && nameMap[x.key] !== x.name ? nameMap[x.key] : ""} names={x.kind === "g" ? names.groups : names.suppliers}
+                        onChange={v => setNameMap(m => { const n = { ...m }; if (v) n[x.key] = v; else delete n[x.key]; return n; })} />
+                </div>)}</div>
+            </div>}
             <div className="flex flex-wrap gap-2">{(Object.keys(TAB_LABEL) as PreviewTab[]).map(t => {
                 const count = t === "missing" ? built.missing.length : byTab[t].length;
                 return <button key={t} onClick={() => goTab(t)} className={`px-4 py-2 rounded-xl border text-sm font-bold ${tab === t ? "bg-rose-600 text-white border-rose-500" : "bg-card border-border text-muted-foreground"}`}>{TAB_LABEL[t]} ({count.toLocaleString("en-US")})</button>;
             })}</div>
             <div className="glass-card rounded-2xl border border-border overflow-auto max-h-[70vh]">
-                <PreviewTable tab={tab} lines={byTab[tab]} missing={built.missing} shown={shown} choose={(row, id) => setChoices(c => ({ ...c, [row]: id }))} />
+                <PreviewTable tab={tab} lines={byTab[tab]} missing={built.missing} shown={shown} choose={(row, id) => setChoices(c => ({ ...c, [row]: id }))}
+                    nameOf={mapped} isNewName={(kind, v) => unknownNames.some(x => x.kind === kind && x.name === v.trim())} />
             </div>
             {(tab === "missing" ? built.missing.length : byTab[tab].length) > shown && <div className="text-center"><button onClick={() => setShown(s => s + PAGE * 2)} className="px-4 py-2 rounded-xl border border-border font-bold">عرض المزيد</button></div>}
         </div>}
@@ -313,7 +353,15 @@ export default function MurabbaImport({ branches, defaultBranch, onApplied }: { 
     </div>;
 }
 
-function PreviewTable({ tab, lines, missing, shown, choose }: { tab: PreviewTab; lines: Line[]; missing: StockItem[]; shown: number; choose: (row: number, id: string) => void }) {
+const NO_ITEMS: StockItem[] = [];
+
+function PreviewTable({ tab, lines, missing, shown, choose, nameOf, isNewName }: { tab: PreviewTab; lines: Line[]; missing: StockItem[]; shown: number; choose: (row: number, id: string) => void;
+    nameOf: (kind: "g" | "s", v: string) => string; isNewName: (kind: "g" | "s", v: string) => boolean }) {
+    const nameCell = (kind: "g" | "s", v: string | undefined) => {
+        const raw = (v || "").trim(); if (!raw) return <span className="text-muted-foreground">—</span>;
+        const to = nameOf(kind, raw);
+        return <>{to}{isNewName(kind, raw) && (to === raw ? <span className="ms-1 text-[10px] text-amber-500 font-bold">جديد</span> : <span className="block text-[10px] text-muted-foreground">بالملف: {raw}</span>)}</>;
+    };
     const head = (cols: string[]) => <thead className="bg-muted/60 text-muted-foreground sticky top-0 z-[1]"><tr>{cols.map(c => <th key={c} className="p-2.5 whitespace-nowrap">{c}</th>)}</tr></thead>;
     const empty = (cols: number) => <tr><td colSpan={cols} className="p-10 text-center text-muted-foreground">ماكو أسطر بهذا التبويب.</td></tr>;
     if (tab === "missing") return <table className="w-full text-sm text-right">{head(["المادة عدنا", "الرصيد", "ت القديم"])}
@@ -331,9 +379,10 @@ function PreviewTable({ tab, lines, missing, shown, choose }: { tab: PreviewTab;
                 <td className="p-2.5 text-xs">{prices.length ? prices.map(p => <div key={p} dir="rtl">{p}</div>) : <span className="text-muted-foreground">بدون تغيير</span>}</td>
             </tr>;
         })}</tbody></table>;
-    if (tab === "new") return <table className="w-full text-sm text-right">{head(["السطر", "المادة", "التعبئة", "الرصيد", "سعر العام"])}
-        <tbody>{lines.length === 0 ? empty(5) : lines.slice(0, shown).map(l => <tr key={l.row} className="border-t border-border/60">
+    if (tab === "new") return <table className="w-full text-sm text-right">{head(["السطر", "المادة", "المجموعة", "الشركة", "التعبئة", "الرصيد", "سعر العام"])}
+        <tbody>{lines.length === 0 ? empty(7) : lines.slice(0, shown).map(l => <tr key={l.row} className="border-t border-border/60">
             <td className="p-2.5 text-xs text-muted-foreground tabular-nums">{l.row}</td><td className="p-2.5">{l.name}</td>
+            <td className="p-2.5">{nameCell("g", l.fresh?.category)}</td><td className="p-2.5">{nameCell("s", l.fresh?.supplier)}</td>
             <td className="p-2.5">{l.fresh?.unit1 ? [l.fresh.unit1, l.fresh.unit2, l.fresh.unit3].filter(Boolean).join(" / ") : <span className="text-amber-400 font-bold">تحتاج إكمال التعبئة</span>}</td>
             <td className="p-2.5 tabular-nums">{l.fresh?.unit1 ? n(l.fresh.quantity) : <span className="text-xs text-muted-foreground">ما ينكتب لحد ما تنكمل{l.stockText ? ` (${l.stockText})` : ""}</span>}</td>
             <td className="p-2.5 tabular-nums">{n(l.prices.sell_price)}</td></tr>)}</tbody></table>;
