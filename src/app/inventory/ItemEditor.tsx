@@ -85,7 +85,7 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
     const [f2, setF2] = useState(str(item.unit2_to_unit3));
     const [priceBy, setPriceBy] = useState<Record<string, string>>(start.priceBy);
     // The unit the balance is counted in: the item's own, or the copied item's when adding.
-    const [baseHint, setBaseHint] = useState(oldBase);
+    const [baseHint, setBaseHint] = useState(isNew ? "" : oldBase);
     const [purchase, setPurchase] = useState(str(item.purchase_price));
     const [buyCur, setBuyCur] = useState<PurchaseCurrency>(purchaseCurrency(item.purchase_currency));
     // «$13.5» or «13.5 دولار» typed in the purchase price switches it to dollars.
