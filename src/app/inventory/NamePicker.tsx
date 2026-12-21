@@ -65,7 +65,7 @@ export function NamePicker({ label, value, names, onChange, what, max = 14 }: {
             <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto" role="group" aria-label={label}>
                 {shown.map(n => <button key={n.name} type="button" onClick={() => pick(n.name)} aria-pressed={n.name === value}
                     className={`px-2.5 py-1 rounded-full border text-xs font-bold whitespace-nowrap ${n.name === value ? "bg-rose-600 text-white border-rose-600" : "bg-card border-border hover:border-rose-500/50"}`}>
-                    {n.name}<span className={`ms-1 tabular-nums ${n.name === value ? "text-white/80" : "text-muted-foreground"}`}>{n.items.toLocaleString("en-US")}</span></button>)}
+                    <bdi>{n.name}</bdi><span dir="ltr" className={`inline-block mr-1 tabular-nums ${n.name === value ? "text-white/80" : "text-muted-foreground"}`}>{n.items.toLocaleString("en-US")}</span></button>)}
                 {q.trim() && !exact && <button type="button" onClick={addNew} className="px-2.5 py-1 rounded-full border border-dashed border-amber-500/60 text-amber-500 text-xs font-bold flex items-center gap-1">
                     <Plus size={12} />«{q.trim()}» {what} جديدة</button>}
                 {!shown.length && !q.trim() && <span className="text-xs text-muted-foreground">ماكو أسماء بعد.</span>}

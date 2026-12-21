@@ -372,6 +372,19 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
         if (p.amount === null || !s) { setPurchase(p.amount === null ? "" : String(p.amount)); return; }
         setPurchase(String(Math.round((p.amount / s) * 1e6) / 1e6));
     };
+    // «تعبئة افتراضية»: the purchase price and the balance are kept per default unit, so moving the default
+    // converts them (a دبة at 21,500 stays 21,500 when the default goes from كارتون to دبة). The minimum is a
+    // threshold the employee types for the default unit, so it stays as typed.
+    const makeBase = (i: number) => {
+        const u = newUnits[i], s = sizeOf(i);
+        if (!u || u === base) return;
+        if (s) {
+            const conv = (v: string) => { const n = parseInventoryNumber(v); return n === null ? v : String(Math.round(n * 1e6 / s) / 1e6); };
+            const b = buyOf(i); if (b !== null) setPurchase(String(b));
+            setQty(conv);
+        }
+        setBaseHint(u);
+    };
     const setRowProfit = (i: number, v: string) => {
         const pct = parseInventoryNumber(v), b = buyOf(i);
         if (pct === null || !b) return;
@@ -418,7 +431,7 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
                                     onBlur={e => setRowProfit(i, e.target.value)} onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} className={field} />
                                 : <span className="text-xs text-muted-foreground">—</span>}</td>}
                             <td className="p-2 w-28 text-center">{level === 0 ? null
-                                : <button type="button" onClick={() => u && setBaseHint(u)} aria-pressed={isBase}
+                                : <button type="button" onClick={() => makeBase(i)} aria-pressed={isBase}
                                     className={`px-2 py-1 rounded-lg border text-[11px] font-bold whitespace-nowrap ${isBase ? "bg-rose-600 text-white border-rose-600" : "border-border hover:bg-muted"}`}>
                                     {isBase ? "الافتراضية" : "تعبئة افتراضية"}</button>}</td>
                         </tr>;

@@ -66,7 +66,7 @@ export function Pills<T extends string | number>({ options, value, onChange, lab
         {label && <span className="text-xs text-muted-foreground me-1 shrink-0">{label}</span>}
         {options.map(o => <button key={String(o.v)} type="button" onClick={() => onChange(o.v)} aria-pressed={value === o.v}
             className={`shrink-0 ${size === "sm" ? "px-2.5 py-1 text-xs" : "px-3 py-1.5 text-sm"} rounded-full font-bold border whitespace-nowrap transition ${value === o.v ? "bg-rose-600 text-white border-rose-600" : `bg-card border-border hover:border-rose-500/50 ${o.tone ?? ""}`}`}>
-            {o.label}{o.count != null && <span className={`ms-1.5 tabular-nums ${value === o.v ? "text-white/80" : "text-muted-foreground"}`}>{enNum(o.count)}</span>}
+            <bdi>{o.label}</bdi>{o.count != null && <span dir="ltr" className={`inline-block mr-1.5 tabular-nums ${value === o.v ? "text-white/80" : "text-muted-foreground"}`}>{enNum(o.count)}</span>}
         </button>)}
     </div>;
 }
