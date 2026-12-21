@@ -8,6 +8,7 @@ import { showConfirm, showError, showSuccess } from "@/lib/alerts";
 import { formatInventoryStock, parseInventoryNumber, parsePurchaseNumber, stockUnitsPerPackage } from "@/lib/inventory";
 import { purchaseCurrency, type PurchaseCurrency } from "@/lib/inventoryPrices";
 import { foldText } from "@/lib/textMatch";
+import { withCommasDecimal } from "@/lib/format";
 import { NamePicker, NameSelect, useNameLists } from "./NamePicker";
 
 export type EditableItem = {
@@ -54,6 +55,8 @@ function formOf(item: EditableItem) {
 }
 /** Selling prices go down to a multiple of 500 dinars (owner, 2026-12-21): no price with a fraction of 500. */
 // The packaging levels before they have names: «كم التعبئة الثانية بـالتعبئة الأولى».
+// Thousands separators are shown in the add screen's numbers (owner, 2026-12-21); the state keeps the plain number.
+const noCommas = (v: string) => v.replace(/[,،٬]/g, "");
 const ORD = ["التعبئة الأولى", "التعبئة الثانية", "التعبئة الثالثة"];
 const floor500 = (n: number) => Math.floor(n / 500) * 500;
 const floor500Text = (v: string) => { const n = parseInventoryNumber(v); return n === null ? v : String(floor500(n)); };
@@ -494,7 +497,7 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
                                             <input type="radio" name="defaultUnit" checked={i === newUnits.indexOf(base)} onChange={() => makeBase(i)} /> التعبئة الافتراضية</label>}
                                         {level > 0 && row("التعبئة", <input list="inventoryUnits" value={units[i]} placeholder={i === 0 ? "كارتون" : i === 1 ? "دبة" : "لتر"}
                                             onChange={e => setUnits(prev => prev.map((x, k) => (k === i ? e.target.value : x)))} className={field} />)}
-                                        {row("العدد", <input inputMode="decimal" dir="ltr" value={qtyBy[i]} placeholder="0" onChange={e => setQtyBy(prev => prev.map((x, k) => (k === i ? e.target.value : x)))} className={field} />)}
+                                        {row("العدد", <input inputMode="decimal" dir="ltr" value={withCommasDecimal(qtyBy[i])} placeholder="0" onChange={e => setQtyBy(prev => prev.map((x, k) => (k === i ? noCommas(e.target.value) : x)))} className={field} />)}
                                     </div>
                                 </div>)}
                             </div>
@@ -509,10 +512,10 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
 
                             {newUnits.map((u, i) => <div key={i} className="contents">
                                 {!service && seePurchase ? row(`شراء ${level === 0 ? "" : u || ORD[i]}`.trim(), <input inputMode="decimal" dir="ltr"
-                                    value={buyEdit?.i === i ? buyEdit.text : buyOf(i) ?? (i === 0 ? purchase : "")} onBlur={() => setBuyEdit(null)}
-                                    onChange={e => typeBuy(i, e.target.value)} className={field} />) : <div className="hidden md:block" />}
-                                {packPrices ? row(i === 0 ? `بيع ${level === 0 ? "" : `${u || ORD[i]} `}العام` : `بيع ${u || ORD[i]}`, <input inputMode="decimal" dir="ltr" value={prices[i]} disabled={!u}
-                                    onChange={e => { const v = e.target.value; setPriceBy(prev => ({ ...prev, [u]: v })); if (i > 0) setOwnSell(prev => prev.map((x, k) => (k === i ? v.trim() !== "" : x))); }}
+                                    value={withCommasDecimal(buyEdit?.i === i ? buyEdit.text : buyOf(i) ?? (i === 0 ? purchase : ""))} onBlur={() => setBuyEdit(null)}
+                                    onChange={e => typeBuy(i, noCommas(e.target.value))} className={field} />) : <div className="hidden md:block" />}
+                                {packPrices ? row(i === 0 ? `بيع ${level === 0 ? "" : `${u || ORD[i]} `}العام` : `بيع ${u || ORD[i]}`, <input inputMode="decimal" dir="ltr" value={withCommasDecimal(prices[i])} disabled={!u}
+                                    onChange={e => { const v = noCommas(e.target.value); setPriceBy(prev => ({ ...prev, [u]: v })); if (i > 0) setOwnSell(prev => prev.map((x, k) => (k === i ? v.trim() !== "" : x))); }}
                                     onBlur={() => setPriceBy(prev => ({ ...prev, [u]: floor500Text(prev[u] ?? "") }))} className={field} />)
                                     : <div className="hidden md:block" />}
                                 {!service && seePurchase && packPrices ? row("نسبة الربح", buyCur === "IQD"
