@@ -1,6 +1,6 @@
 "use client";
 
-// «الرقابة»: the seventh sub-tab of «الملخص المخزني» (Owner and Admin). inventory_oversight(p_branch, p_days)
+// «الرقابة»: the second sub-tab of «الملخص المخزني», next to «نظرة عامة» (Owner and Admin). inventory_oversight(p_branch, p_days)
 // (migration 20261257) reads what the audit triggers on inventory already write (who, when, each field
 // old → new) and the sold lines under cost from sales_ledger. Four screens kept in the address (?view=…),
 // plus who did it (?who=…). Read only: nothing here changes an item.
@@ -9,9 +9,8 @@ import { ArrowLeftRight, BadgeDollarSign, PencilLine, Trash2, TrendingDown } fro
 import { enNum, fmtBaghdad } from "@/lib/attendance";
 import { iqdNum } from "@/lib/salesLedger";
 import { setUrlQuery } from "@/lib/useUrlQuery";
-import type { Ctx } from "./ctx";
+export type OvCtx = { branch: string; days: number; branchName: (id: string) => string };
 import { type Col, Empty, exportXlsx, ExportButton, GridTable, Pills, Spinner, TabIntro, Tile, useRpc } from "./shared";
-import { openItem } from "./Tabs";
 
 type Change = { old: unknown; new: unknown };
 type EditRow = { id: number; at: string; actor_name: string | null; actor_role: string | null; branch_id: string | null; row_id: string; summary: string | null; changes: Record<string, Change> };
@@ -45,19 +44,19 @@ const ROLE: Record<string, string> = { Owner: "المالك", Admin: "المدي
 const NUM_FIELDS = new Set(["sell_price", "special_price", "price_wholesale", "purchase_price", "last_purchase_price", "price_unit1", "price_unit2", "price_unit3", "min_quantity", "unit1_to_unit2", "unit2_to_unit3"]);
 const dash = <span className="text-muted-foreground">—</span>;
 
-function valueText(ctx: Ctx, key: string, v: unknown): string {
+function valueText(ctx: OvCtx, key: string, v: unknown): string {
     if (v == null || v === "") return "—";
     if (key === "branch_id") return ctx.branchName(String(v));
     if (NUM_FIELDS.has(key)) return iqdNum(Number(v));
     return String(v);
 }
-const changeText = (ctx: Ctx, r: EditRow) => Object.entries(r.changes)
+const changeText = (ctx: OvCtx, r: EditRow) => Object.entries(r.changes)
     .map(([k, c]) => `${FIELD[k] ?? k}: ${valueText(ctx, k, c.old)} ← ${valueText(ctx, k, c.new)}`).join(" • ");
 const actorText = (r: { actor_name: string | null; actor_role: string | null }) =>
     `${r.actor_name ?? "النظام"}${r.actor_role ? ` (${ROLE[r.actor_role] ?? r.actor_role})` : ""}`;
 const nameOf = (r: { summary: string | null }) => (r.summary ?? "").split(" — ")[0] || "—";
 
-function Changes({ ctx, r }: { ctx: Ctx; r: EditRow }) {
+function Changes({ ctx, r }: { ctx: OvCtx; r: EditRow }) {
     return <span className="flex flex-col gap-0.5 items-end xl:items-start">
         {Object.entries(r.changes).map(([k, c]) => {
             const up = NUM_FIELDS.has(k) && c.old != null && c.new != null ? Math.sign(Number(c.new) - Number(c.old)) : 0;
@@ -71,7 +70,7 @@ function Changes({ ctx, r }: { ctx: Ctx; r: EditRow }) {
     </span>;
 }
 
-export function OversightTab({ ctx, q }: { ctx: Ctx; q: URLSearchParams }) {
+export function OversightTab({ ctx, q }: { ctx: OvCtx; q: URLSearchParams }) {
     const { data, stale, loading } = useRpc<Answer>("inventory_oversight", { p_branch: ctx.branch || null, p_days: ctx.days });
     const a = data ?? stale;
     const vq = q.get("view");
@@ -88,7 +87,6 @@ export function OversightTab({ ctx, q }: { ctx: Ctx; q: URLSearchParams }) {
     const list = view !== "loss" && who ? (rows as EditRow[]).filter(r => (r.actor_name ?? "النظام") === who) : rows;
 
     if (!a) return <Spinner />;
-    const open = (id: string | null) => { if (id && ctx.byId.has(id)) openItem(id); };
     const counts = a.counts;
     const capped = (n: number) => n > rows.length ? <p className="text-xs text-amber-500 font-bold">ظاهر آخر {enNum(rows.length)} من {enNum(n)}. صغّر الفترة أو اختار فرع حتى تشوف الباقي.</p> : null;
 
@@ -166,12 +164,12 @@ export function OversightTab({ ctx, q }: { ctx: Ctx; q: URLSearchParams }) {
         </div>
         {view === "loss" && !a.money ? <Empty text="البيع بخسارة يحتاج صلاحية سعر الشراء." />
             : view === "loss" ? <GridTable rows={list as LossRow[]} cols={lossCols} rowKey={r => `${r.sold_at}|${r.invoice_no}|${r.item_name}|${r.total}`}
-                search={r => `${r.item_name} ${r.invoice_no ?? ""} ${r.customer ?? ""}`} onOpen={r => open(r.inventory_id)} what="سطر"
+                search={r => `${r.item_name} ${r.invoice_no ?? ""} ${r.customer ?? ""}`} what="سطر"
                 defaultSort={{ key: "loss", dir: 1 }} empty="ماكو بيع بخسارة بهاي الفترة." />
                 : view === "deleted" ? <GridTable rows={list as DeletedRow[]} cols={delCols} rowKey={r => String(r.id)} search={r => `${nameOf(r)} ${actorText(r)}`}
                     what="مادة" defaultSort={{ key: "at", dir: -1 }} empty="ماكو مادة انحذفت بهاي الفترة." />
                     : <GridTable rows={list as EditRow[]} cols={editCols} rowKey={r => String(r.id)} search={r => `${nameOf(r)} ${actorText(r)} ${changeText(ctx, r)}`}
-                        onOpen={r => open(r.row_id)} what="تعديل" defaultSort={{ key: "at", dir: -1 }}
+                        what="تعديل" defaultSort={{ key: "at", dir: -1 }}
                         empty={view === "prices" ? "ماكو تعديل أسعار بهاي الفترة." : "ماكو تعديل على المواد بهاي الفترة."} />}
     </div>;
 }
