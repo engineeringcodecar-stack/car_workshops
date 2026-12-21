@@ -8,6 +8,7 @@ import { Check, Plus, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { showConfirm } from "@/lib/alerts";
 import { foldText, matchesWords, searchWords } from "@/lib/textMatch";
+import { Combobox } from "@/components/shared/Combobox";
 
 export type NameCount = { name: string; items: number };
 export type NameLists = { groups: NameCount[]; suppliers: NameCount[] };
@@ -72,5 +73,37 @@ export function NamePicker({ label, value, names, onChange, what, max = 14 }: {
             </div>
             {value && <button type="button" onClick={() => { setQ(""); setPicking(false); }} className="text-xs text-muted-foreground">إلغاء (يبقى «{value}»)</button>}
         </>}
+    </div>;
+}
+
+/** Murabba's «الشركة» / «المجموعة» on the add card: a list with a search box, and «…» beside it to write a new name
+ *  (kept only after «تأكيد», like NamePicker). */
+export function NameSelect({ label, value, names, onChange, what }: {
+    label: string; value: string; names: NameCount[]; onChange: (v: string) => void; what: string;
+}) {
+    const [adding, setAdding] = useState(false);
+    const [text, setText] = useState("");
+    const known = names.some(n => foldText(n.name) === foldText(value));
+    const options = [{ value: "", label: "—" }, ...(value && !known ? [{ value, label: `${value} (جديدة)` }] : []),
+        ...names.map(n => ({ value: n.name, label: n.name, count: n.items }))];
+    const addNew = async () => {
+        const v = text.trim().replace(/\s+/g, " ");
+        if (!v) return;
+        const same = names.find(n => foldText(n.name) === foldText(v));
+        if (same) { onChange(same.name); setAdding(false); setText(""); return; }
+        if (!(await showConfirm(`${what} جديدة`, `«${v}» مو موجودة. تنضاف كاسم جديد؟`, "تأكيد كاسم جديد"))) return;
+        onChange(v); setAdding(false); setText("");
+    };
+    return <div className="space-y-1.5">
+        <div className="flex gap-1.5">
+            <Combobox hideLabel label={label} value={value} options={options} onChange={onChange} className="flex-1" />
+            <button type="button" onClick={() => setAdding(a => !a)} aria-label={`${what} جديدة`} title={`${what} جديدة`}
+                className="shrink-0 w-10 rounded-xl border border-border font-bold hover:bg-muted">…</button>
+        </div>
+        {adding && <div className="flex gap-1.5">
+            <input autoFocus value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); addNew(); } }}
+                placeholder={`اسم ${what} الجديدة`} className="input-field w-full text-sm" />
+            <button type="button" onClick={addNew} className="shrink-0 px-3 rounded-xl border border-border text-sm font-bold hover:bg-muted">إضافة</button>
+        </div>}
     </div>;
 }

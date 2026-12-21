@@ -11,9 +11,11 @@ export type ComboOption = { value: string; label: string; count?: number };
  * the chosen value; typing part of a name narrows the list (أ/ا, ة/ه and spaces do not matter).
  * The list opens in a fixed layer, so a row that scrolls sideways on a phone does not cut it off.
  */
-export function Combobox({ label, value, options, onChange, searchable = true, className = "" }: {
+export function Combobox({ label, value, options, onChange, searchable = true, className = "", hideLabel = false }: {
     label: string; value: string; options: ComboOption[]; onChange: (v: string) => void;
     searchable?: boolean; className?: string;
+    /** The label is written beside the field by the caller (a form row), not above it. */
+    hideLabel?: boolean;
 }) {
     const [open, setOpen] = useState(false);
     const [q, setQ] = useState("");
@@ -67,7 +69,7 @@ export function Combobox({ label, value, options, onChange, searchable = true, c
     const active = value !== options[0]?.value;
 
     return <div className={`min-w-0 ${className}`}>
-        <span className="block text-[11px] md:text-xs text-muted-foreground mb-1 truncate">{label}</span>
+        {!hideLabel && <span className="block text-[11px] md:text-xs text-muted-foreground mb-1 truncate">{label}</span>}
         <button ref={btn} type="button" onClick={() => { if (!open) place(); setOpen(o => !o); setHi(0); setQ(""); }} onKeyDown={e => { if (e.key === "ArrowDown" && !open) { e.preventDefault(); place(); setOpen(true); } }}
             aria-haspopup="listbox" aria-expanded={open} aria-label={`${label}: ${chosen?.label ?? ""}`}
             className={`input-field w-full flex items-center justify-between gap-1 md:gap-2 text-xs md:text-sm text-right px-2 md:px-3 ${active ? "border-rose-500/60 text-foreground font-bold" : ""}`}>

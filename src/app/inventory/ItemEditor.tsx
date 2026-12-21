@@ -8,7 +8,7 @@ import { showConfirm, showError, showSuccess } from "@/lib/alerts";
 import { formatInventoryStock, parseInventoryNumber, parsePurchaseNumber, stockUnitsPerPackage } from "@/lib/inventory";
 import { purchaseCurrency, type PurchaseCurrency } from "@/lib/inventoryPrices";
 import { foldText } from "@/lib/textMatch";
-import { NamePicker, useNameLists } from "./NamePicker";
+import { NamePicker, NameSelect, useNameLists } from "./NamePicker";
 
 export type EditableItem = {
     id: string; name: string; murabba_id: string | null; item_code: string; category: string | null;
@@ -432,9 +432,9 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
                             ? <select value={branch} onChange={e => setBranch(e.target.value)} className={field}>{branches.map(b => <option key={b.id} value={b.id}>{branchLabel(b.name)}</option>)}</select>
                             : <div className="input-field text-sm bg-muted/40">{branchLabel(branches.find(b => b.id === branch)?.name || "—")}</div>)}
                         {row("إسم المادة", <input ref={nameRef} autoFocus value={name} onChange={e => setName(e.target.value)} className={field} />)}
-                        <NamePicker label="الشركة" what="شركة" value={supplier} names={names.suppliers} onChange={setSupplier} />
+                        {row("الشركة", <NameSelect label="الشركة" what="شركة" value={supplier} names={names.suppliers} onChange={setSupplier} />)}
                         {row("كود المادة", <input value={code} onChange={e => setCode(e.target.value)} dir="ltr" placeholder="تلقائي" className={field} />)}
-                        <NamePicker label="المجموعة" what="مجموعة" value={category} names={names.groups} onChange={setCategory} />
+                        {row("المجموعة", <NameSelect label="المجموعة" what="مجموعة" value={category} names={names.groups} onChange={setCategory} />)}
                         {row("الباركود", <input value={barcode} onChange={e => setBarcode(e.target.value)} dir="ltr" placeholder="بحث عن طريق الباركود" className={field} />)}
                         {row("الإضافة", <input value={notes} onChange={e => setNotes(e.target.value)} className={field} />)}
                         {sameName && <p className="md:col-span-2 text-xs text-amber-400 font-bold">موجودة مادة بنفس الاسم بهذا المخزن. إذا هي غيرها (حجم ثاني) خلّي الحجم بالاسم.</p>}
