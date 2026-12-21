@@ -454,7 +454,7 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
                                         <input inputMode="decimal" dir="ltr" value={i === 1 ? f1 : f2} onChange={e => (i === 1 ? setF1 : setF2)(e.target.value)} className={`${field} mt-1`} /></label>}
                                     <div className="flex-1 min-w-0 space-y-2 rounded-xl border border-border p-3">
                                         {level > 0 && <label className="flex items-center gap-2 text-xs cursor-pointer">
-                                            <input type="radio" name="defaultUnit" checked={u === base} onChange={() => makeBase(i)} /> التعبئة الافتراضية</label>}
+                                            <input type="radio" name="defaultUnit" checked={i === newUnits.indexOf(base)} onChange={() => makeBase(i)} /> التعبئة الافتراضية</label>}
                                         {level > 0 && row("التعبئة", <input list="inventoryUnits" value={units[i]} placeholder={i === 0 ? "كارتون" : i === 1 ? "دبة" : "لتر"}
                                             onChange={e => setUnits(prev => prev.map((x, k) => (k === i ? e.target.value : x)))} className={field} />)}
                                         {row("العدد", <input inputMode="decimal" dir="ltr" value={qtyBy[i]} placeholder="0" onChange={e => setQtyBy(prev => prev.map((x, k) => (k === i ? e.target.value : x)))} className={field} />)}
