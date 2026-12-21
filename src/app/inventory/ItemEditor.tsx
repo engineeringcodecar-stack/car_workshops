@@ -16,6 +16,8 @@ export type EditableItem = {
     sell_price?: number | null; purchase_price?: number | null; purchase_currency?: string | null; special_price?: number | null; price_wholesale?: number | null;
     price_unit1?: number | null; price_unit2?: number | null; price_unit3?: number | null;
     supplier: string | null; store: string | null; location: string | null; notes: string | null;
+    /** «service»: a مادة خدمية (غسل، أجور عمل…), sold with its price, no balance (migration 20261252). */
+    item_kind?: string | null;
 };
 
 /** 0 = no packaging (قطعة), 1 = one named unit, 2 and 3 = nested packagings (كارتون → دبة → لتر). */
@@ -94,6 +96,8 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
     const [location, setLocation] = useState(item.location || "");
     const [notes, setNotes] = useState(item.notes || "");
     const [min, setMin] = useState(str(item.min_quantity ?? 5));
+    // «مادة خدمية»: no balance, minimum, purchase price or packaging; the name, group and selling price stay.
+    const [service, setService] = useState(item.item_kind === "service");
     const [saving, setSaving] = useState(false);
     // Adding: the packaging and the rarely used fields stay folded until asked for.
     const [packOpen, setPackOpen] = useState(!isNew);
@@ -147,7 +151,7 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
         if (new Set(newUnits).size !== newUnits.length) return "أسماء التعبئات يجب أن تختلف.";
         if (newUnits[1] && !(Number(parseInventoryNumber(f1)) > 0)) return `اكتب كم ${newUnits[1]} في ${newUnits[0]}.`;
         if (newUnits[2] && !(Number(parseInventoryNumber(f2)) > 0)) return `اكتب كم ${newUnits[2]} في ${newUnits[1]}.`;
-        if (parseInventoryNumber(qty || (isNew ? "0" : "")) === null) return "اكتب الرصيد (0 إذا لا يوجد).";
+        if (!service && parseInventoryNumber(qty || (isNew ? "0" : "")) === null) return "اكتب الرصيد (0 إذا لا يوجد).";
         if (packPrices && newUnits.every((_, i) => parseInventoryNumber(prices[i]) === null)) return "اكتب سعر تعبئة واحدة على الأقل.";
         return null;
     };
@@ -163,6 +167,7 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
         setLevel(f.level); setUnits(f.names); setPriceBy(f.priceBy); setBaseHint(f.base);
         setF1(str(x.unit1_to_unit2)); setF2(str(x.unit2_to_unit3));
         setCategory(x.category || ""); setSupplier(x.supplier || ""); setStore(x.store || ""); setLocation(x.location || "");
+        setService(x.item_kind === "service");
         setMin(str(x.min_quantity ?? 5)); setPurchase(str(x.purchase_price)); setBuyCur(purchaseCurrency(x.purchase_currency)); setSpecial(str(x.special_price)); setWholesale(str(x.price_wholesale));
         if (f.level > 0) setPackOpen(true);
         nameRef.current?.focus();
@@ -177,7 +182,10 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
             unit1: newUnits[0], unit2: newUnits[1] || null, unit3: newUnits[2] || null,
             unit1_to_unit2: newUnits[1] ? num(f1) : null, unit2_to_unit3: newUnits[2] ? num(f2) : null,
             base_unit: base, quantity: num(qty || (isNew ? "0" : "")),
+            item_kind: service ? "service" : "product",
         };
+        // A service: balance and minimum 0 (the server does the same).
+        if (service) { data.quantity = "0"; data.min_quantity = "0"; }
         if (packPrices) {
             newUnits.forEach((_, i) => { data[`price_unit${i + 1}`] = num(prices[i]); });
             // The general price is the price of the unit the balance is counted in; when only another
@@ -190,7 +198,7 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
             }
             data.sell_price = String(sell);
         }
-        if (seePurchase) { data.purchase_price = num(purchase); data.purchase_currency = buyCur; }
+        if (seePurchase) { data.purchase_price = service ? "" : num(purchase); data.purchase_currency = buyCur; }
         if (seeSpecial) data.special_price = num(special);
         if (seeWholesale) data.price_wholesale = num(wholesale);
         setSaving(true);
@@ -236,6 +244,18 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
     };
 
     const field = "input-field w-full text-sm";
+    const serviceSwitch = (
+        <button type="button" role="switch" aria-checked={service} onClick={() => setService(v => !v)}
+            className={`w-full flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-right ${service ? "border-rose-500 bg-rose-500/10" : "border-border bg-card hover:bg-muted"}`}>
+            <span>
+                <span className="block font-bold text-sm">مادة خدمية</span>
+                <span className="block text-xs text-muted-foreground">غسل، أجور عمل، فحص… تنباع بسعرها وما تنخصم من المخزن (بدون رصيد ولا سعر شراء ولا تعبئة).</span>
+            </span>
+            <span className={`shrink-0 w-10 h-6 rounded-full p-0.5 transition-colors ${service ? "bg-rose-600" : "bg-muted-foreground/30"}`}>
+                <span className={`block w-5 h-5 rounded-full bg-white transition-transform ${service ? "-translate-x-4" : ""}`} />
+            </span>
+        </button>
+    );
     const per = base === "قطعة" ? "" : base; // «الرصيد», not «الرصيد بـقطعة»
     const label = "text-xs text-muted-foreground mb-1 block";
     const onEnter = (e: React.KeyboardEvent) => { if (e.key === "Enter" && !saving) { e.preventDefault(); save(); } };
@@ -309,6 +329,10 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
         {seeSpecial && <div><label className={label}>سعر الخاص{per ? ` (لكل ${per})` : ""}</label><input inputMode="decimal" dir="ltr" value={special} onChange={e => setSpecial(e.target.value)} className={field} /></div>}
         {seeWholesale && <div><label className={label}>سعر الجملة{per ? ` (لكل ${per})` : ""}</label><input inputMode="decimal" dir="ltr" value={wholesale} onChange={e => setWholesale(e.target.value)} className={field} /></div>}
     </>;
+    // A service's one price: the price of the unit its balance would be counted in (its selling price).
+    const bi = Math.max(newUnits.indexOf(base), 0);
+    const servicePrice = packPrices && <div><label className={label}>سعر البيع (د.ع)</label>
+        <input inputMode="decimal" dir="ltr" value={prices[bi]} onChange={e => setPriceBy(prev => ({ ...prev, [newUnits[bi]]: e.target.value }))} onKeyDown={isNew ? onEnter : undefined} className={field} /></div>;
     const notesField = <div className="md:col-span-2"><label className={label}>ملاحظات</label><textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2} className={field} /></div>;
     const qtyField = (
         <div>
@@ -348,19 +372,20 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        {packPrices && !packOpen && level === 0 && <div><label className={label}>السعر (د.ع)</label>
+                        {service ? servicePrice : packPrices && !packOpen && level === 0 && <div><label className={label}>السعر (د.ع)</label>
                             <input inputMode="decimal" dir="ltr" value={prices[0]} onChange={e => setPriceBy(prev => ({ ...prev, [newUnits[0]]: e.target.value }))} onKeyDown={onEnter} className={field} /></div>}
-                        {qtyField}
-                        {purchaseField}
+                        {!service && qtyField}
+                        {!service && purchaseField}
                     </div>
 
-                    <div className="rounded-xl border border-border">
+                    {serviceSwitch}
+                    {!service && <div className="rounded-xl border border-border">
                         <button type="button" onClick={() => setPackOpen(o => !o)} className="w-full flex items-center justify-between px-3 py-2.5 text-sm">
                             <span>التعبئة: <b>{level === 0 ? "اعتيادية" : newUnits.filter(Boolean).join(" ← ") || "—"}</b></span>
                             <span className="text-xs text-rose-400 flex items-center gap-1">{packOpen ? "إخفاء" : "تغيير التعبئة"} <ChevronDown size={14} className={packOpen ? "rotate-180" : ""} /></span>
                         </button>
                         {packOpen && <div className="p-3 pt-0">{packaging}</div>}
-                    </div>
+                    </div>}
 
                     <div className="rounded-xl border border-border">
                         <button type="button" onClick={() => setMore(o => !o)} className="w-full flex items-center justify-between px-3 py-2.5 text-sm">
@@ -369,7 +394,7 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
                         </button>
                         {more && <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3 pt-0">
                             <div><label className={label}>ت (رقم المادة)</label><input value={code} onChange={e => setCode(e.target.value)} dir="ltr" placeholder="تلقائي" className={field} /></div>
-                            {details}{minField}{otherPrices}{notesField}
+                            {details}{!service && minField}{otherPrices}{notesField}
                         </div>}
                     </div>
                 </> : <>
@@ -377,9 +402,9 @@ export function ItemEditor({ item: given, units: unitOptions, priceFields, branc
                         <div className="md:col-span-2"><label className={label}>اسم المادة</label><input value={name} onChange={e => setName(e.target.value)} className={field} /></div>
                         {details}
                     </div>
-                    <div className="space-y-3"><h3 className="font-bold text-sm">التعبئة</h3>{packaging}</div>
+                    <div className="space-y-3">{serviceSwitch}{!service && <><h3 className="font-bold text-sm">التعبئة</h3>{packaging}</>}</div>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        {qtyField}{minField}{purchaseField}{otherPrices}{notesField}
+                        {service ? servicePrice : <>{qtyField}{minField}{purchaseField}</>}{otherPrices}{notesField}
                     </div>
                 </>}
 

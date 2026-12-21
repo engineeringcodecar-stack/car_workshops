@@ -8,6 +8,26 @@ const SERVICE_NAME = /^(أجور|اجور|أجرة|اجرة|تبديل|فحص|م
 export const isServiceItem = (item: { name?: string | null; category?: string | null }) =>
     SERVICE_CATEGORIES.has(String(item.category || "").trim()) || SERVICE_NAME.test(String(item.name || "").trim());
 
+// «مادة خدمية» (inventory.item_kind, migration 20261252): a service is sold with its price but never taken
+// from stock (غسل، أجور عمل، فحص…). It shows «خدمة» in place of a balance and is never «نافد» or «منخفض».
+// Unlike isServiceItem it stays in the material pickers: the washes are sold from them.
+export const isServiceKind = (item: { item_kind?: string | null }) => item.item_kind === "service";
+/** No balance to show: a service by its kind, or labour by its name / category (isServiceItem). */
+export const hasNoStock = (item: { item_kind?: string | null; name?: string | null; category?: string | null }) =>
+    isServiceKind(item) || isServiceItem(item);
+
+/** Runs a stock query with «,item_kind» added to its columns, and again without it on a database that does
+ *  not have the column yet (42703, before migration 20261252). */
+export async function withItemKind<T>(run: (extra: string) => Promise<T>): Promise<T> {
+    try {
+        return await run(",item_kind");
+    } catch (error) {
+        const code = error && typeof error === "object" && "code" in error ? (error as { code?: string }).code : "";
+        if (code === "42703") return run("");
+        throw error;
+    }
+}
+
 export type InventoryPackaging = {
     quantity: number | string | null;
     base_unit?: string | null;

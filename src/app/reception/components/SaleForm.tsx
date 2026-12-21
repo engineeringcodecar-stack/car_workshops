@@ -10,7 +10,7 @@ import { showSuccess, showError, showConfirm } from "@/lib/alerts";
 import { digitsOnly, decimalsOnly, withCommasDecimal } from "@/lib/format";
 import { useContracts } from "@/lib/contracts";
 import type { Json } from "@/lib/types";
-import { formatInventoryStock, isServiceItem, priceForPackage, stockUnitsPerPackage } from "@/lib/inventory";
+import { formatInventoryStock, isServiceItem, isServiceKind, priceForPackage, stockUnitsPerPackage, withItemKind } from "@/lib/inventory";
 import { fetchAllPaged } from "@/lib/paged";
 import ContractBanner from "@/components/ContractBanner";
 import { ShoppingCart, ArrowRight, Plus, Minus, Trash2, Printer, Loader2, CheckCircle2, Search, Receipt, AlertTriangle } from "lucide-react";
@@ -23,6 +23,7 @@ type InventoryProduct = {
     sell_price: number; base_unit?: string | null; unit1?: string | null; unit2?: string | null; unit3?: string | null;
     unit1_to_unit2?: number | null; unit2_to_unit3?: number | null;
     price_unit1?: number | null; price_unit2?: number | null; price_unit3?: number | null;
+    item_kind?: string | null;
 };
 
 const baseUnitFor = (item: InventoryProduct) => item.base_unit?.trim() || item.unit1?.trim() || "قطعة";
@@ -105,10 +106,10 @@ export default function SaleForm({
             // Every item, including ones at 0 (they are sold and their balance reads negative), paged past
             // the 1,000-row cap: a branch holds more than that.
             try {
-                const rows = await fetchAllPaged<InventoryProduct>((from, to) => supabase.from("inventory")
-                    .select("id,item_code,name,quantity,branch_id,sell_price,base_unit,unit1,unit2,unit3,unit1_to_unit2,unit2_to_unit3,price_unit1,price_unit2,price_unit3")
+                const rows = await withItemKind(extra => fetchAllPaged<InventoryProduct>((from, to) => supabase.from("inventory")
+                    .select("id,item_code,name,quantity,branch_id,sell_price,base_unit,unit1,unit2,unit3,unit1_to_unit2,unit2_to_unit3,price_unit1,price_unit2,price_unit3" + extra)
                     .eq("branch_id", activeBranchId)
-                    .order("name").order("id").range(from, to) as unknown as PromiseLike<{ data: InventoryProduct[] | null; error: unknown }>);
+                    .order("name").order("id").range(from, to) as unknown as PromiseLike<{ data: InventoryProduct[] | null; error: unknown }>));
                 if (!cancelled) { setInventoryProducts(rows); setStockLoadedFor(activeBranchId); }
             } catch (error) {
                 console.error("Failed to load warehouse products:", error);
@@ -496,7 +497,9 @@ export default function SaleForm({
                                                                     {item.item_code && " · "}{price === null ? "السعر غير محدد" : `${fmt(price)} د.ع / ${unit}`}
                                                                 </span>
                                                             </span>
-                                                            {Number(item.quantity) > 0
+                                                            {isServiceKind(item)
+                                                                ? <span className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-xs font-bold text-muted-foreground">خدمة</span>
+                                                                : Number(item.quantity) > 0
                                                                 ? <span className="suggestion-price shrink-0">{formatInventoryStock(item)}</span>
                                                                 : <span className="shrink-0 rounded-full bg-amber-500/10 px-2.5 py-1 text-xs font-bold text-amber-400">نافد{Number(item.quantity) < 0 ? ` (${formatInventoryStock(item)})` : ""} — يُباع بالسالب</span>}
                                                         </button>
@@ -527,7 +530,7 @@ export default function SaleForm({
                                 const qty = parseFloat(p.qty) || 0;
                                 const price = parseFloat(p.price) || 0;
                                 const available = item ? availableOf(item) : 0;
-                                const goesNegative = !!item && usedOf(item) > available;
+                                const goesNegative = !!item && !isServiceKind(item) && usedOf(item) > available;
                                 const needsReason = (!!p.inventory_id || legacyEdit) && !!p.name.trim() && !(price > 0);
                                 const del = (
                                     <button type="button" onClick={() => removeProduct(i)} aria-label="حذف المادة" title="حذف"

@@ -11,7 +11,8 @@ import { showConfirm, showError, showSuccess } from "@/lib/alerts";
 import {
     formatInventoryStock, INVENTORY_UNITS, normalizeInventoryHeader,
     stockUnitsPerPackage,
-    isServiceItem,
+    hasNoStock,
+    withItemKind,
 } from "@/lib/inventory";
 import { StatTile } from "@/components/shared/StatTile";
 import { ItemEditor } from "./ItemEditor";
@@ -29,6 +30,7 @@ type InventoryRow = {
     unit1_to_unit2: number | null; unit2_to_unit3: number | null; price_unit1: number | null;
     price_unit2: number | null; price_unit3: number | null; supplier: string | null; store: string | null;
     location: string | null; notes: string | null; created_at: string | null; branches?: { name: string } | null;
+    item_kind?: string | null;
 };
 type InventoryColumn = { key: string; label: string; price?: InventoryPriceField; defaultVisible?: boolean; value: (item: InventoryRow, branches: Branch[]) => ReactNode; exportValue?: (item: InventoryRow, branches: Branch[]) => unknown };
 /** skipped: the file's rows left out (header row first, the reason in a last column), to download, fix and import again. */
@@ -147,17 +149,17 @@ const INVENTORY_COLUMNS: InventoryColumn[] = [
     { key: "price_unit2", label: "سعر التعبئة 2", price: "price_unit2", value: item => formatMoney(item.price_unit2) },
     { key: "price_unit3", label: "سعر التعبئة 3", price: "price_unit3", value: item => formatMoney(item.price_unit3) },
     { key: "last_purchase", label: "آخر شراء", price: "last_purchase_price", value: item => formatPurchase(item.last_purchase_price, item.purchase_currency) },
-    { key: "minimum", label: "الحد الأدنى", defaultVisible: true, value: item => Number(item.min_quantity ?? 5).toLocaleString("en-US") },
+    { key: "minimum", label: "الحد الأدنى", defaultVisible: true, value: item => hasNoStock(item) ? "—" : Number(item.min_quantity ?? 5).toLocaleString("en-US") },
     { key: "supplier", label: "الشركة", value: item => item.supplier || "—" },
     { key: "store", label: "المخزن", defaultVisible: true, value: item => item.store || "—" },
     { key: "location", label: "الموقع", value: item => item.location || "—" },
     { key: "notes", label: "ملاحظات", value: item => item.notes || "—" },
     { key: "added", label: "تاريخ الإضافة", value: item => item.created_at ? new Date(item.created_at).toLocaleDateString("en-GB") : "—" },
 ];
-// Labour and services (no stock) are told apart by isServiceItem (src/lib/inventory.ts).
+// Labour and services (no stock) are told apart by item_kind «service» or by isServiceItem (src/lib/inventory.ts).
 // A material is «منخفض» only when some stock is left at or under its minimum; zero is «نافد».
 const stockState = (item: InventoryRow): "service" | "out" | "low" | "ok" => {
-    if (isServiceItem(item)) return "service";
+    if (hasNoStock(item)) return "service";
     const q = Number(item.quantity || 0);
     if (q <= 0) return "out";
     return q <= (item.min_quantity ?? 5) ? "low" : "ok";
@@ -244,8 +246,9 @@ export default function InventoryPage() {
         try {
             const all: InventoryRow[] = [];
             const pageSize = 1000;
+            await withItemKind(async extra => { all.length = 0;
             for (let from = 0; from < 10000; from += pageSize) {
-                const fields = [BASE_FIELDS, ...ALL_PRICE_FIELDS.filter(f => priceFields.has(f)), "branches(name)"].join(",");
+                const fields = [BASE_FIELDS + extra, ...ALL_PRICE_FIELDS.filter(f => priceFields.has(f)), "branches(name)"].join(",");
                 let query = supabase.from("inventory")
                     .select(fields)
                     .order("name").range(from, from + pageSize - 1);
@@ -257,6 +260,7 @@ export default function InventoryPage() {
                 all.push(...((data || []) as unknown as InventoryRow[]));
                 if (!data || data.length < pageSize) break;
             }
+            });
             // By the item's number as a number (1, 2, … 10, 11 — not 1, 11, 2), then by name.
             const code = (i: InventoryRow) => String(i.murabba_id || i.item_code || "").trim();
             all.sort((a, b) => (code(a) ? 0 : 1) - (code(b) ? 0 : 1)
@@ -443,7 +447,7 @@ export default function InventoryPage() {
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                     <StatTile icon={<Package size={18} />} tone="text-rose-400 bg-rose-500/10" title="المواد" value={counts.materials.toLocaleString("en-US")} hint={`منها ${counts.withStock.toLocaleString("en-US")} لها رصيد`} />
                     <StatTile icon={<ShieldAlert size={18} />} tone="text-amber-400 bg-amber-500/10" valueClass="text-amber-400" title="منخفضة عن الحد الأدنى" value={counts.low.toLocaleString("en-US")} hint={`ونافدة (صفر): ${counts.out.toLocaleString("en-US")}`} />
-                    {canSee("purchase_price") && <StatTile title="قيمة الرصيد بسعر الشراء" value={formatPurchaseSums(items.filter(i => !isServiceItem(i)).map(i => ({ amount: Number(i.quantity || 0) * Number(i.purchase_price || 0), currency: i.purchase_currency })))} />}
+                    {canSee("purchase_price") && <StatTile title="قيمة الرصيد بسعر الشراء" value={formatPurchaseSums(items.filter(i => !hasNoStock(i)).map(i => ({ amount: Number(i.quantity || 0) * Number(i.purchase_price || 0), currency: i.purchase_currency })))} />}
                     <StatTile title="خدمات وأجور" value={counts.services.toLocaleString("en-US")} hint="بدون رصيد، تُعرض منفصلة" />
                 </div>
                 <div className="flex flex-wrap gap-2">

@@ -7,20 +7,20 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { fetchAllPaged } from "@/lib/paged";
-import { formatInventoryStock, getBaseUnit, isServiceItem, packagingOptions, type InventoryPackaging } from "@/lib/inventory";
+import { formatInventoryStock, getBaseUnit, isServiceItem, isServiceKind, packagingOptions, withItemKind, type InventoryPackaging } from "@/lib/inventory";
 import { matchesWords, searchWords } from "@/lib/textMatch";
 
-export type StockItem = InventoryPackaging & { id: string; name: string; item_code: string | null; murabba_id: string | null; category?: string | null };
+export type StockItem = InventoryPackaging & { id: string; name: string; item_code: string | null; murabba_id: string | null; category?: string | null; item_kind?: string | null };
 export type StockLink = { inventory_id: string; name: string; packageUnit: string };
 type Entry = { details: Record<string, string>; price: string; stock?: Record<string, StockLink> };
 
 /** Every stock item of a branch with its packaging, paged past the 1,000-row cap. */
 export function fetchBranchStock<T>(branchId: string): Promise<T[]> {
-    return fetchAllPaged<T>((from, to) =>
+    return withItemKind(extra => fetchAllPaged<T>((from, to) =>
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- packaging columns are not in the generated types yet
         (supabase as any).from("inventory")
-            .select("id,item_code,murabba_id,name,category,quantity,sell_price,base_unit,unit1,unit2,unit3,unit1_to_unit2,unit2_to_unit3,price_unit1,price_unit2,price_unit3")
-            .eq("branch_id", branchId).order("name").order("id").range(from, to));
+            .select("id,item_code,murabba_id,name,category,quantity,sell_price,base_unit,unit1,unit2,unit3,unit1_to_unit2,unit2_to_unit3,price_unit1,price_unit2,price_unit3" + extra)
+            .eq("branch_id", branchId).order("name").order("id").range(from, to)));
 }
 
 /** The branch's stock (every item, including ones at 0 so an old order still finds its item). */
@@ -40,7 +40,8 @@ export function useBranchStock(branchId: string) {
     return { items: list, byId, loaded: !branchId || loadedFor === branchId };
 }
 
-const inStock = (i: StockItem) => Number(i.quantity || 0) > 0;
+// A service (item_kind) has no balance: never «نافد».
+const inStock = (i: StockItem) => isServiceKind(i) || Number(i.quantity || 0) > 0;
 
 /** Branch items matching what was typed (name or code), in-stock ones first. Out-of-stock ones are
  *  listed too, marked «نافد», and can be picked: the balance then reads negative (20261215). */
@@ -114,7 +115,8 @@ export function StockHitList({ hits, onPick }: { hits: StockItem[]; onPick: (ite
                 title={inStock(it) ? undefined : "لا يوجد رصيد: تُضاف ويصبح رصيدها بالسالب"}>
                 <span className="font-bold truncate text-right flex-1">{it.name}</span>
                 <div className="flex items-center gap-1.5 shrink-0" dir="ltr">
-                    {inStock(it) ? <span className="suggestion-price">{formatInventoryStock(it)}</span>
+                    {isServiceKind(it) ? <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-bold text-muted-foreground" dir="rtl">خدمة</span>
+                        : inStock(it) ? <span className="suggestion-price">{formatInventoryStock(it)}</span>
                         : <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-bold text-amber-400" dir="rtl">نافد{Number(it.quantity) < 0 ? ` (${formatInventoryStock(it)})` : ""}</span>}
                     {(it.murabba_id || it.item_code) && <span className="suggestion-serial">{it.murabba_id || it.item_code}</span>}
                 </div>
