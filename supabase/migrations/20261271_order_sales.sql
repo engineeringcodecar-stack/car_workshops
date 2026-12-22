@@ -214,7 +214,7 @@ BEGIN
     ), pairs AS (
         SELECT b.id AS target_id, g.id AS source_id, g.name, COALESCE(NULLIF(btrim(g.base_unit), ''), NULLIF(btrim(g.unit1), ''), 'قطعة') AS unit,
                COALESCE(NULLIF(btrim(b.base_unit), ''), NULLIF(btrim(b.unit1), ''), 'قطعة') AS branch_unit,
-               public.inventory_stock_per_package(g, COALESCE(NULLIF(btrim(b.base_unit), ''), NULLIF(btrim(b.unit1), ''), 'قطعة')) AS factor,
+               public.inventory_stock_per_package((SELECT x FROM public.inventory x WHERE x.id = g.id), COALESCE(NULLIF(btrim(b.base_unit), ''), NULLIF(btrim(b.unit1), ''), 'قطعة')) AS factor,
                COALESCE(b.quantity, 0) AS b_stock, COALESCE(g.quantity, 0) AS g_stock
         FROM items b JOIN items g ON g.k = b.k AND g.branch_id = v_buyer
         WHERE b.branch_id = p_branch
