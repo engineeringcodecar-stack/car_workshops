@@ -293,9 +293,10 @@ type Item = { target_inventory_id: string; name: string; unit: string; stock: nu
 type Row = Omit<NeedLine, "branch_id" | "sold" | "supplier"> & { id: string; supplier: string; sold: number | null; manual: boolean };
 const ALL = "__all";
 type SalesCheck = { period_from: string; period_to: string; branches: { branch_id: string; murabba_until: string | null; counted: number; murabba: number; system: number;
-    by_name: number; skipped: number; skipped_total: number; skipped_lines: { name: string; why: "no_item" | "many" | "unit"; n: number; total: number }[] }[] };
+    by_name: number; skipped: number; skipped_total: number; skipped_lines: { name: string; why: "no_item" | "many" | "unit" | "renamed"; n: number; total: number }[] }[] };
 const WHY: Record<SalesCheck["branches"][number]["skipped_lines"][number]["why"], string> = {
-    no_item: "ما لگيت مادة بهالاسم بالفرع", many: "أكثر من مادة بنفس الاسم", unit: "ما عرفت التعبئة" };
+    no_item: "ما لگيت مادة بهالاسم بالفرع", many: "أكثر من مادة بنفس الاسم", unit: "ما عرفت التعبئة",
+    renamed: "المادة المربوطة تغيّرت وما لگيت مادة باسم السطر" };
 const dmy = (d: string | null) => (d ? d.split("-").reverse().slice(0, 2).join("/") : "—");
 const num = (v: string) => { const n = Number(v.replace(/,/g, "")); return Number.isFinite(n) ? n : 0; };
 
