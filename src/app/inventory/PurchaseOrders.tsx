@@ -21,7 +21,7 @@ type Branch = { id: string; name: string };
 type ReviewItem = { id: string; branch_id: string; supplier: string | null; quantity: number | null; unit: string | null; sales: number };
 type PoRow = { inventory_id: string; name: string; supplier: string | null; unit: string; needs: Record<string, number>; buyer_sales: number;
     total: number; with_margin: number; buyer_stock: number; order: number };
-type PoReview = { name: string; branch_id: string; unit: string; need: number; reason: "twins" | "unit" | "no_buyer" };
+type PoReview = { id: string; name: string; branch_id: string; unit: string; need: number; reason: "twins" | "unit" | "no_buyer" };
 type Po = { buyer: string; branches: string[]; margin: number; period_from: string; period_to: string; rows: PoRow[]; review: PoReview[]; notes: Record<string, string> };
 const REVIEW_LABEL: Record<PoReview["reason"], string> = {
     no_buyer: "الكراج ما عنده مادة بنفس الاسم", unit: "وحدة الفرع ما موجودة بمادة الكراج", twins: "مادتين بنفس الاسم بنفس الفرع" };
@@ -141,7 +141,7 @@ export function PurchaseOrders({ branches }: { branches: Branch[] }) {
             </p>
             : view === "companies" ? <p className="text-xs text-muted-foreground">
                 الطلبية = (احتياج كل فرع + مبيعات الكراج) × (1 + الهامش) − رصيد الكراج، وتتقرّب للأعلى. احتياج الفرع = مبيعاته − رصيده (السالب صفر). كله بتعبئة الكراج الافتراضية. العدد يتعدّل قبل الطباعة.</p>
-            : <p className="text-xs text-muted-foreground">احتياج بالأفرع ما انحسب بالطلبيات لأن ما ينربط بمادة الكراج بأمان. صحّح الاسم أو التعبئة بالمخزن، أو استثنِ المادة إذا ما تنشترى.</p>}
+            : <p className="text-xs text-muted-foreground">مواد يحتاجها فرع وما انحسبت بطلبية الكراج لأن الكراج ما عنده نفس الاسم. اربطها بمادة الكراج المقابلة (الاقتراحات حسب تشابه الكلمات)، وتنحفظ الربطة وتنحسب كل مرة. إذا الكراج ما يجيبها، اختار «الفرع يشتريها»، وتبقى بطلبية الفرع نفسه.</p>}
         </div>
 
         {view === "companies" && <SalesSource days={days} branches={[...chosen, buyerId]} branchName={branchName} />}
@@ -151,12 +151,7 @@ export function PurchaseOrders({ branches }: { branches: Branch[] }) {
             : <CompanyOrder company={current} companies={companies} onCompany={setCompany} lines={lines} po={po} branchName={branchName}
                 qtyOf={qtyOf} onEdit={(id, v) => setEdits(prev => ({ ...prev, [id]: v }))} onNote={(n) => setPo(prev => prev ? { ...prev, notes: { ...prev.notes, [current]: n } } : prev)} />)
         : view === "review" ? (!po || po.review.length === 0 ? <div className="glass-card rounded-2xl p-8 text-center text-muted-foreground"><Check className="inline text-emerald-400 ml-1" size={18} /> ماكو شي يحتاج مراجعة.</div>
-            : <div className="glass-card rounded-2xl overflow-x-auto"><table className="w-full text-sm text-right">
-                <thead className="bg-muted/60 text-muted-foreground"><tr><th className="p-2.5">المادة</th><th className="p-2.5">الفرع</th><th className="p-2.5">الاحتياج</th><th className="p-2.5">السبب</th></tr></thead>
-                <tbody>{po.review.map((r, i) => <tr key={i} className="border-t border-border/60">
-                    <td className="p-2.5 font-bold">{r.name}</td><td className="p-2.5">{branchName(r.branch_id)}</td>
-                    <td className="p-2.5" dir="ltr">{fmt(r.need)} {r.unit}</td><td className="p-2.5 text-xs text-amber-400">{REVIEW_LABEL[r.reason]}</td></tr>)}</tbody>
-            </table></div>)
+            : <ReviewLinks review={po.review} buyerId={buyerId} branchName={branchName} onChanged={loadPo} />)
         : shown.length === 0 ? <div className="glass-card rounded-2xl p-8 text-center text-muted-foreground"><Check className="inline text-emerald-400 ml-1" size={18} /> ماكو مواد هنا.</div>
         : <div className="space-y-2">{shown.map(r => <ReviewCard key={r.key} row={r} branchName={branchName} suppliers={names.suppliers} onDone={() => drop(r.key)} />)}</div>}
     </div>;
@@ -535,5 +530,113 @@ function BranchOrders({ branches, buyerId, branchName }: { branches: Branch[]; b
             </div>)}
         </>)}
 
+    </div>;
+}
+
+type Suggest = { garage_item_id: string; name: string; unit: string; supplier: string | null; stock: number; score: number; factor: number | null };
+type LinkRow = { item_id: string; branch_id: string; name: string; kind: "link" | "own"; garage_name: string | null; score: number | null; set_by: string | null; set_at: string };
+
+// «تحتاج مراجعة» (20261277): each branch apart; a branch item the garage holds under another name is tied to it once
+// (inventory_item_links) and counts in the garage's order from then on; one the garage does not buy is left to the branch.
+function ReviewLinks({ review, buyerId, branchName, onChanged }: { review: PoReview[]; buyerId: string; branchName: (id: string) => string; onChanged: () => void }) {
+    const branchIds = useMemo(() => [...new Set(review.map(r => r.branch_id))], [review]);
+    const [branch, setBranch] = useState(branchIds[0] || "");
+    const cur = branchIds.includes(branch) ? branch : branchIds[0] || "";
+    const [done, setDone] = useState<Record<string, string>>({});
+    const [sugs, setSugs] = useState<Record<string, Suggest[]>>({});
+    const [links, setLinks] = useState<LinkRow[] | null>(null);
+    const [showLinks, setShowLinks] = useState(false);
+    const rows = useMemo(() => review.filter(r => r.branch_id === cur && !done[r.id]), [review, cur, done]);
+    const idsKey = rows.filter(r => r.reason === "no_buyer").map(r => r.id).join(",");
+
+    useEffect(() => {
+        if (!idsKey) return;
+        let live = true;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inventory_link_suggestions is not in the generated types
+        (supabase as any).rpc("inventory_link_suggestions", { p_ids: idsKey.split(",") }).then(({ data, error }: { data: Record<string, Suggest[]> | null; error: { message: string } | null }) => {
+            if (!live) return;
+            if (error) { showError("تعذّر جلب الاقتراحات", error.message); return; }
+            setSugs(prev => ({ ...prev, ...(data || {}) }));
+        });
+        return () => { live = false; };
+    }, [idsKey]);
+    const loadLinks = useCallback(async () => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inventory_item_links_list is not in the generated types
+        const { data, error } = await (supabase as any).rpc("inventory_item_links_list");
+        if (error) { showError("تعذّر جلب الربطات", error.message); return; }
+        setLinks((data as LinkRow[]) || []);
+    }, []);
+    useEffect(() => { if (!showLinks) return; const t = setTimeout(loadLinks, 0); return () => clearTimeout(t); }, [showLinks, loadLinks]);
+
+    const set = async (r: { id: string; name: string }, kind: "link" | "own" | "none", garage?: { id: string; name: string }) => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inventory_item_link_set is not in the generated types
+        const { error } = await (supabase as any).rpc("inventory_item_link_set", { p_item: r.id, p_kind: kind, p_garage: garage?.id ?? null });
+        if (error) { showError("ما انحفظ", error.message); return false; }
+        if (kind === "none") { showSuccess("انفكّت", `«${r.name}» رجعت للمراجعة.`); loadLinks(); onChanged(); return true; }
+        setDone(prev => ({ ...prev, [r.id]: kind === "link" ? `← ${garage?.name}` : "الفرع يشتريها" }));
+        showSuccess(kind === "link" ? "انربطت" : "انحفظت", kind === "link" ? `«${r.name}» ← «${garage?.name}»` : `«${r.name}»: الفرع يشتريها بنفسه`);
+        return true;
+    };
+    const counts = useMemo(() => { const c: Record<string, number> = {}; review.forEach(r => { if (!done[r.id]) c[r.branch_id] = (c[r.branch_id] || 0) + 1; }); return c; }, [review, done]);
+    const doneN = Object.keys(done).length;
+
+    return <div className="space-y-3">
+        <div className="glass-card rounded-2xl p-3 flex flex-wrap items-center gap-3">
+            <Pills size="sm" label="الفرع" value={cur} onChange={setBranch} options={branchIds.map(b => ({ v: b, label: branchName(b), count: counts[b] || 0 }))} />
+            {doneN > 0 && <button type="button" onClick={onChanged} className="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold">احسب الطلبية من جديد ({doneN} تغيير)</button>}
+            <button type="button" onClick={() => setShowLinks(v => !v)} className="text-xs text-sky-400 hover:underline ms-auto">{showLinks ? "اخفِ الربطات" : "الربطات المحفوظة"}</button>
+        </div>
+        {showLinks && <div className="glass-card rounded-2xl p-3 text-xs space-y-1 max-h-80 overflow-y-auto">
+            {!links ? <Loader2 className="animate-spin" size={16} /> : links.length === 0 ? <span className="text-muted-foreground">ماكو ربطات.</span>
+            : links.map(l => <div key={l.item_id} className="flex flex-wrap items-center gap-2 border-b border-border/40 py-1.5">
+                <b>{branchName(l.branch_id)}</b><span>{l.name}</span>
+                <span className="text-muted-foreground">{l.kind === "link" ? `← ${l.garage_name}` : "← الفرع يشتريها"}</span>
+                <span className="text-muted-foreground">{l.set_by}</span>
+                <button type="button" onClick={() => set({ id: l.item_id, name: l.name }, "none")} className="text-rose-400 hover:underline ms-auto">فكّ</button></div>)}
+        </div>}
+        {rows.length === 0 ? <div className="glass-card rounded-2xl p-8 text-center text-muted-foreground"><Check className="inline text-emerald-400 ml-1" size={18} /> خلصت مراجعة {branchName(cur)}.</div>
+        : rows.map(r => <ReviewLinkRow key={r.id} r={r} sugs={sugs[r.id]} buyerId={buyerId} onSet={set} />)}
+    </div>;
+}
+
+function ReviewLinkRow({ r, sugs, buyerId, onSet }: { r: PoReview; sugs: Suggest[] | undefined; buyerId: string;
+    onSet: (r: { id: string; name: string }, kind: "link" | "own" | "none", garage?: { id: string; name: string }) => Promise<boolean> }) {
+    const [q, setQ] = useState("");
+    const [found, setFound] = useState<Item[] | null>(null);
+    useEffect(() => {
+        const text = q.trim();
+        if (text.length < 2) { const t = setTimeout(() => setFound(null), 0); return () => clearTimeout(t); }
+        let live = true;
+        const t = setTimeout(async () => {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inventory_branch_item_search is not in the generated types
+            const { data } = await (supabase as any).rpc("inventory_branch_item_search", { p_branch: buyerId, p_q: text });
+            if (live) setFound((data as Item[]) || []);
+        }, 300);
+        return () => { live = false; clearTimeout(t); };
+    }, [q, buyerId]);
+    const good = (sugs || []).filter(s => s.score >= 0.4);
+    return <div className="glass-card rounded-2xl p-3 space-y-2">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <b>{r.name}</b><span className="text-xs text-muted-foreground" dir="ltr">يحتاج {fmt(r.need)} {r.unit}</span>
+            <span className="text-xs text-amber-400">{REVIEW_LABEL[r.reason]}</span>
+            {r.reason === "no_buyer" && <button type="button" onClick={() => onSet(r, "own")} className="text-xs px-2.5 py-1 rounded-lg border border-border hover:bg-muted ms-auto">الفرع يشتريها (مو من الكراج)</button>}
+        </div>
+        {r.reason === "no_buyer" ? <>
+            {sugs === undefined ? <Loader2 className="animate-spin text-muted-foreground" size={14} />
+            : good.length === 0 ? <div className="text-xs text-muted-foreground">ما لگيت مادة مشابهة بالكراج. دوّر عليها بالاسم، أو اختار «الفرع يشتريها».</div>
+            : <div className="flex flex-wrap gap-2">{good.map(s => <button type="button" key={s.garage_item_id} disabled={s.factor == null}
+                onClick={() => onSet(r, "link", { id: s.garage_item_id, name: s.name })} title={s.factor == null ? `تعبئة الفرع (${r.unit}) ما موجودة بمادة الكراج (${s.unit}): صحّح التعبئة بالمخزن` : ""}
+                className={`text-right text-xs rounded-lg border px-2.5 py-1.5 ${s.factor == null ? "border-border/50 opacity-50 cursor-not-allowed" : "border-emerald-500/50 hover:bg-emerald-500/10"}`}>
+                <span className="font-bold">اربط ← {s.name}</span> <span className="text-muted-foreground">• {Math.round(s.score * 100)}% • {s.supplier || "بلا شركة"} • رصيد {fmt(s.stock)} {s.unit}{s.factor == null ? " • التعبئة ما تتطابق" : ""}</span></button>)}</div>}
+            <div className="relative md:w-96">
+                <Search size={13} className="absolute top-1/2 -translate-y-1/2 right-2.5 text-muted-foreground" />
+                <input value={q} onChange={e => setQ(e.target.value)} placeholder="دوّر بمواد الكراج" className="input-field w-full py-1 pr-8 text-xs" aria-label={`دوّر بمواد الكراج: ${r.name}`} />
+                {found && <div className="absolute z-20 mt-1 w-full max-h-60 overflow-y-auto rounded-xl border border-border bg-background shadow-xl">
+                    {found.length === 0 ? <div className="p-2 text-xs text-muted-foreground">ماكو.</div>
+                    : found.map(f => <button type="button" key={f.target_inventory_id} onClick={async () => { if (await onSet(r, "link", { id: f.target_inventory_id, name: f.name })) { setQ(""); setFound(null); } }}
+                        className="w-full text-right px-3 py-1.5 text-xs hover:bg-muted border-b border-border/40 last:border-0"><b>{f.name}</b> <span className="text-muted-foreground">• {f.supplier || "بلا شركة"} • {fmt(f.stock)} {f.unit}</span></button>)}
+                </div>}
+            </div>
+        </> : <div className="text-xs text-muted-foreground">{r.reason === "unit" ? "الكراج عنده نفس الاسم بس بتعبئة ثانية: صحّح تعبئة المادة بالمخزن (بالفرع أو بالكراج)." : "مادتين بنفس الاسم بنفس الفرع: غيّر اسم وحدة منهن بالمربع."}</div>}
     </div>;
 }
