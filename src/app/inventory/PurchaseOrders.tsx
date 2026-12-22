@@ -323,7 +323,7 @@ export function SalesSource({ days, branches, branchName }: { days: number; bran
     const rows = data.branches.filter(b => branches.includes(b.branch_id));
     const cur = rows.find(b => b.branch_id === open);
     const skipped = rows.reduce((a, b) => a + b.skipped, 0);
-    const until = [...new Set(rows.map(b => dmy(b.murabba_until)))].join(" / ");
+    const until = [...new Set(rows.filter(b => b.murabba_until).map(b => dmy(b.murabba_until)))].join(" / ") || "—";
     return <div className="glass-card rounded-2xl text-xs">
         <button type="button" onClick={() => setExpanded(v => !v)} aria-expanded={expanded} className="w-full flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-right">
             <span className="font-bold text-sm">المبيعات</span>
