@@ -8,7 +8,8 @@
 // Data: inventory_order_review / inventory_set_supplier / inventory_set_order_excluded (20261268).
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Ban, Check, Loader2, Printer, RefreshCw, Truck } from "lucide-react";
+import { Ban, Check, Loader2, Plus, Printer, RefreshCw, Search, Truck } from "lucide-react";
+import { matchesWords, searchWords } from "@/lib/textMatch";
 import { supabase } from "@/lib/supabase";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
 import { branchLabel } from "@/lib/branchLabel";
@@ -25,7 +26,8 @@ type Po = { buyer: string; branches: string[]; margin: number; period_from: stri
 const REVIEW_LABEL: Record<PoReview["reason"], string> = {
     no_buyer: "الكراج ما عنده مادة بنفس الاسم", unit: "وحدة الفرع ما موجودة بمادة الكراج", twins: "مادتين بنفس الاسم بنفس الفرع" };
 type NeedLine = { branch_id: string; target_inventory_id: string; source_inventory_id: string; name: string; unit: string; branch_unit: string;
-    factor: number; need: number; garage_stock: number; available: number; send_now: number; waiting: number; shared: boolean };
+    factor: number; branch_sold: number; branch_stock: number; ordered: number; need: number; garage_stock: number; garage_sold: number;
+    available: number; send_now: number; waiting: number; shared: boolean };
 type BOrder = { id: string; order_no: number; branch_id: string; supplier_branch_id: string; status: "draft" | "sent" | "prepared" | "received" | "cancelled";
     period_days: number | null; note: string | null; created_at: string; created_by: string | null; prepared_at: string | null; prepared_by: string | null;
     lines: { id: string; name: string; unit: string; need: number; qty: number; branch_qty: number; branch_unit: string }[] };
@@ -143,12 +145,14 @@ export function PurchaseOrders({ branches }: { branches: Branch[] }) {
                     options={[{ v: "all", label: "الكل", count: counts.all }, ...KINDS.filter(k => counts[k.key]).map(k => ({ v: k.key, label: k.label, count: counts[k.key] })),
                         ...(counts.other ? [{ v: "other", label: "غيرها", count: counts.other }] : [])]} />}
             </> : view === "branches" ? <p className="text-xs text-muted-foreground">
-                كل فرع يطلب من الكراج: الاحتياج = مبيعات الفرع − رصيده − اللي عنده بطلب مفتوح. المتاح = رصيد الكراج − مبيعاته بنفس الفترة. إذا المتاح ما يكفي كل الأفرع يتوزع حسب نسبة احتياج كل فرع. الباقي «ينتظر الشراء» وهو أصلاً محسوب بطلبية الكراج من الشركات. الطلب ما يغيّر المخزن: النقل ينسجل بالمربع ويوصل بالاستيراد، ولهذا طلبات نفس الفترة تنطرح من الاحتياج والمتاح.</p>
+                كل فرع يطلب من الكراج: الاحتياج = (مبيعات الفرع − رصيده) × (1 + الهامش) − اللي طلبه بنفس الفترة، ويتقرّب للأعلى بوحدة الفرع. المتاح = رصيد الكراج − مبيعاته − اللي وعد بيه بنفس الفترة. إذا المتاح ما يكفي يتوزع حسب نسبة احتياج كل فرع، والباقي «ينتظر الشراء» (محسوب بطلبية الكراج من الشركات). الطلب ما يغيّر المخزن: النقل ينسجل بالمربع ويوصل بالاستيراد. تكدر تضيف أي مادة يدوياً.
+            </p>
             : view === "companies" ? <p className="text-xs text-muted-foreground">
                 الطلبية = (احتياج كل فرع + مبيعات الكراج) × (1 + الهامش) − رصيد الكراج، وتتقرّب للأعلى. احتياج الفرع = مبيعاته − رصيده (السالب صفر). كله بتعبئة الكراج الافتراضية. العدد يتعدّل قبل الطباعة.</p>
             : <p className="text-xs text-muted-foreground">احتياج بالأفرع ما انحسب بالطلبيات لأن ما ينربط بمادة الكراج بأمان. صحّح الاسم أو التعبئة بالمخزن، أو استثنِ المادة إذا ما تنشترى.</p>}
         </div>
 
+        {view === "companies" && <SalesSource days={days} branches={[...chosen, buyerId]} branchName={branchName} />}
         {view === "branches" ? <BranchOrders branches={others} buyerId={buyerId} branchName={branchName} />
         : loading ? <div className="p-10 text-center text-muted-foreground"><Loader2 className="inline animate-spin" /></div>
         : view === "companies" ? (!po || companies.length === 0 ? <div className="glass-card rounded-2xl p-8 text-center text-muted-foreground">ماكو طلبيات بهالفترة.</div>
@@ -293,43 +297,117 @@ function ReviewCard({ row, branchName, suppliers, onDone }: {
 }
 
 const BDAYS = [7, 14, 30] as const;
+type Pair = { target_inventory_id: string; source_inventory_id: string; name: string; unit: string; branch_unit: string; factor: number; branch_stock: number; garage_stock: number };
+type SalesCheck = { period_from: string; period_to: string; branches: { branch_id: string; murabba_until: string | null; counted: number; murabba: number; system: number;
+    by_name: number; skipped: number; skipped_total: number; skipped_lines: { name: string; why: "no_item" | "many" | "unit"; n: number; total: number }[] }[] };
+const WHY: Record<SalesCheck["branches"][number]["skipped_lines"][number]["why"], string> = {
+    no_item: "ما لگيت مادة بهالاسم بالفرع", many: "أكثر من مادة بنفس الاسم", unit: "ما عرفت التعبئة" };
+const dmy = (d: string | null) => (d ? d.split("-").reverse().slice(0, 2).join("/") : "—");
+const num = (v: string) => { const n = Number(v.replace(/,/g, "")); return Number.isFinite(n) ? n : 0; };
+
+// Where the sales behind the orders come from, per branch, and what was left out (inventory_order_sales_check, 20261271).
+export function SalesSource({ days, branches, branchName }: { days: number; branches: string[]; branchName: (id: string) => string }) {
+    const [data, setData] = useState<SalesCheck | null>(null);
+    const [open, setOpen] = useState<string | null>(null);
+    useEffect(() => {
+        let live = true;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inventory_order_sales_check is not in the generated types
+        (supabase as any).rpc("inventory_order_sales_check", { p_days: days }).then(({ data: d, error }: { data: SalesCheck | null; error: { message: string } | null }) => {
+            if (!live) return;
+            if (error) { showError("تعذّر فحص المبيعات", error.message); return; }
+            setData(d);
+        });
+        return () => { live = false; };
+    }, [days]);
+    if (!data) return null;
+    const rows = data.branches.filter(b => branches.includes(b.branch_id));
+    const cur = rows.find(b => b.branch_id === open);
+    return <div className="glass-card rounded-2xl p-3 space-y-2 text-xs">
+        <div className="font-bold text-sm">مصدر المبيعات <span className="font-normal text-muted-foreground">({dmy(data.period_from)} – {dmy(data.period_to)}): المربع لحد آخر تقرير مرفوع لكل فرع، والنظام للأيام اللي بعده.</span></div>
+        <div className="flex flex-wrap gap-2">{rows.map(b => <button type="button" key={b.branch_id} onClick={() => setOpen(open === b.branch_id ? null : b.branch_id)}
+            className={`text-right rounded-lg border px-2.5 py-1.5 ${open === b.branch_id ? "border-rose-500" : "border-border"}`}>
+            <b>{branchName(b.branch_id)}</b> • المربع لحد {dmy(b.murabba_until)} • {b.counted} سطر محسوب
+            {b.skipped > 0 ? <span className="text-amber-400"> • {b.skipped} ما انحسب ({fmt(b.skipped_total)} د.ع)</span> : <span className="text-emerald-400"> • كله محسوب</span>}</button>)}</div>
+        {cur && cur.skipped > 0 && <div className="overflow-x-auto max-h-64 overflow-y-auto border-t border-border pt-2">
+            <p className="text-muted-foreground mb-1">أسطر من النظام (أوامر العمل) ما ارتبطت بمادة، فما دخلت بالحساب. تنحل إذا انربطت المادة بأمر العمل، أو من ينرفع تقرير مبيعات المربع لهالأيام.</p>
+            <table className="w-full text-right"><thead className="text-muted-foreground"><tr><th className="p-1">الاسم</th><th className="p-1">السبب</th><th className="p-1">مرات</th><th className="p-1">المبلغ</th></tr></thead>
+                <tbody>{cur.skipped_lines.map((l, i) => <tr key={i} className="border-t border-border/40"><td className="p-1">{l.name}</td><td className="p-1 text-amber-400">{WHY[l.why]}</td>
+                    <td className="p-1" dir="ltr">{l.n}</td><td className="p-1" dir="ltr">{fmt(l.total)}</td></tr>)}</tbody></table></div>}
+    </div>;
+}
 
 // «بين الأفرع»: what each branch the garage supplies needs, how much the garage can send now (shared in proportion
 // to each branch's need when it cannot cover them all), and the orders: draft → sent → prepared → received. No stock
-// is moved: Murabba records the transfer and the counts come in by import (owner, 2026-12-21). Data: inventory_branch_needs / branch_order_* (20261270).
+// is moved: Murabba records the transfer and the counts come in by import (owner, 2026-12-21). Need = (sales − stock)
+// × (1 + margin) − asked already, in whole branch units (owner, 2026-12-22). Lines can be added by hand.
+// Data: inventory_branch_needs / inventory_branch_pair_search / branch_order_* (20261270, 20261271).
 function BranchOrders({ branches, buyerId, branchName }: { branches: Branch[]; buyerId: string; branchName: (id: string) => string }) {
     const [days, setDays] = useState<number>(7);
+    const [margin, setMargin] = useState("10");
+    const marginNum = Math.max(0, Number(margin) || 0);
     const [branch, setBranch] = useState(branches[0]?.id || "");
     const [needs, setNeeds] = useState<NeedLine[] | null>(null);
     const [orders, setOrders] = useState<BOrder[] | null>(null);
     const [qty, setQty] = useState<Record<string, string>>({});
+    const [manual, setManual] = useState<Record<string, (Pair & { branch_id: string })[]>>({});
+    const [filter, setFilter] = useState("");
+    const [q, setQ] = useState("");
+    const [found, setFound] = useState<Pair[] | null>(null);
     const [busy, setBusy] = useState(false);
 
     const load = useCallback(async () => {
         setBusy(true);
         /* eslint-disable @typescript-eslint/no-explicit-any -- the branch-order functions are not in the generated types */
-        const [n, o] = await Promise.all([(supabase as any).rpc("inventory_branch_needs", { p_days: days, p_branches: null }), (supabase as any).rpc("branch_orders_list", { p_days: 60 })]);
+        const [n, o] = await Promise.all([(supabase as any).rpc("inventory_branch_needs", { p_days: days, p_branches: null, p_margin: marginNum }), (supabase as any).rpc("branch_orders_list", { p_days: 60 })]);
         /* eslint-enable @typescript-eslint/no-explicit-any */
         setBusy(false);
         if (n.error || o.error) { showError("تعذّر التحميل", (n.error || o.error).message); return; }
         setNeeds(((n.data as { lines: NeedLine[] }) || { lines: [] }).lines || []); setOrders((o.data as BOrder[]) || []); setQty({});
-    }, [days]);
+    }, [days, marginNum]);
     useEffect(() => { const t = setTimeout(load, 0); return () => clearTimeout(t); }, [load]);
 
-    const lines = useMemo(() => (needs || []).filter(l => l.branch_id === branch), [needs, branch]);
-    const qOf = (l: NeedLine) => { const e = qty[l.target_inventory_id]; if (e === undefined) return l.send_now; const n = Number(e.replace(/,/g, "")); return Number.isFinite(n) ? n : 0; };
-    const countBy = useMemo(() => { const c: Record<string, number> = {}; (needs || []).forEach(l => { c[l.branch_id] = (c[l.branch_id] || 0) + 1; }); return c; }, [needs]);
+    // The manual search: every word, items the branch and the garage both have.
+    useEffect(() => {
+        const text = q.trim();
+        if (text.length < 2) { const t = setTimeout(() => setFound(null), 0); return () => clearTimeout(t); }
+        let live = true;
+        const t = setTimeout(async () => {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inventory_branch_pair_search is not in the generated types
+            const { data, error } = await (supabase as any).rpc("inventory_branch_pair_search", { p_branch: branch, p_q: text });
+            if (!live) return;
+            if (error) { showError("تعذّر البحث", error.message); return; }
+            setFound((data as Pair[]) || []);
+        }, 300);
+        return () => { live = false; clearTimeout(t); };
+    }, [q, branch]);
 
+    const words = useMemo(() => searchWords(filter), [filter]);
+    const auto = useMemo(() => (needs || []).filter(l => l.branch_id === branch), [needs, branch]);
+    const extra = useMemo(() => (manual[branch] || []).filter(m => !auto.some(a => a.target_inventory_id === m.target_inventory_id)), [manual, branch, auto]);
+    const shown = useMemo(() => auto.filter(l => matchesWords(words, l.name)), [auto, words]);
+    const qOf = (l: NeedLine) => { const e = qty[l.target_inventory_id]; return e === undefined ? l.send_now : num(e); };
+    const mOf = (m: Pair) => num(qty[m.target_inventory_id] ?? "0");
+    const countBy = useMemo(() => { const c: Record<string, number> = {}; (needs || []).forEach(l => { c[l.branch_id] = (c[l.branch_id] || 0) + 1; }); return c; }, [needs]);
+    const picked = [...auto.filter(l => qOf(l) > 0).map(l => ({ source_inventory_id: l.source_inventory_id, target_inventory_id: l.target_inventory_id, qty: qOf(l), need: l.need })),
+        ...extra.filter(m => mOf(m) > 0).map(m => ({ source_inventory_id: m.source_inventory_id, target_inventory_id: m.target_inventory_id, qty: mOf(m), need: 0 }))];
+    const shortBy = auto.filter(l => l.waiting > 0).length;
+
+    const addManual = (p: Pair) => {
+        if (auto.some(a => a.target_inventory_id === p.target_inventory_id) || extra.some(m => m.target_inventory_id === p.target_inventory_id)) {
+            showError("موجودة بالجدول", `«${p.name}» موجودة، عدّل عددها بالجدول.`); return; }
+        setManual(prev => ({ ...prev, [branch]: [...(prev[branch] || []), { ...p, branch_id: branch }] }));
+        setQty(prev => ({ ...prev, [p.target_inventory_id]: "1" }));
+        setQ(""); setFound(null);
+    };
     const create = async () => {
-        const picked = lines.filter(l => qOf(l) > 0);
         if (!picked.length) { showError("الطلب فارغ", "اكتب عدد لمادة وحدة على الأقل."); return; }
         setBusy(true);
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- branch_order_create is not in the generated types
-        const { error } = await (supabase as any).rpc("branch_order_create", { p_branch: branch, p_days: days, p_note: null,
-            p_lines: picked.map(l => ({ source_inventory_id: l.source_inventory_id, target_inventory_id: l.target_inventory_id, qty: qOf(l), need: l.need })) });
+        const { error } = await (supabase as any).rpc("branch_order_create", { p_branch: branch, p_days: days, p_note: null, p_lines: picked });
         setBusy(false);
         if (error) { showError("ما انسوى الطلب", error.message); return; }
         showSuccess("انسوى الطلب", `${branchName(branch)}: ${picked.length} مادة (مسودة)`);
+        setManual(prev => ({ ...prev, [branch]: [] }));
         load();
     };
     const move = async (o: BOrder, status: BOrder["status"]) => {
@@ -366,31 +444,69 @@ function BranchOrders({ branches, buyerId, branchName }: { branches: Branch[]; b
             <script>window.onload=()=>{window.print();}</script></body></html>`);
         w.document.close();
     };
+    const qtyInput = (id: string, value: string, label: string) => <input inputMode="decimal" dir="ltr" value={value} onChange={e => setQty(prev => ({ ...prev, [id]: e.target.value }))}
+        className="input-field w-20 py-1 text-sm font-bold" aria-label={`يتحوّل هسه: ${label}`} />;
+    const th = "p-2.5 whitespace-nowrap";
+    const td = "p-2.5 tabular-nums";
 
     return <div className="space-y-3">
         <div className="glass-card rounded-2xl p-3 flex flex-wrap items-center gap-3">
             <span className="text-sm text-muted-foreground">يجهّز: <b className="text-foreground">{branchName(buyerId)}</b></span>
             <Pills size="sm" label="الفرع" value={branch} onChange={setBranch} options={branches.map(b => ({ v: b.id, label: branchLabel(b.name), count: countBy[b.id] || 0 }))} />
             <Pills size="sm" label="مبيعات آخر" value={days} onChange={(d: number) => setDays(d)} options={BDAYS.map(d => ({ v: d, label: `${d} يوم` }))} />
+            <label className="flex items-center gap-2 text-sm"><span className="text-muted-foreground">الهامش %</span>
+                <input inputMode="decimal" dir="ltr" value={margin} onChange={e => setMargin(e.target.value)} className="input-field w-16 py-1 text-sm" /></label>
             <button type="button" onClick={load} className="p-2 rounded-xl bg-muted border border-border ms-auto" title="تحديث" aria-label="تحديث">{busy ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />}</button>
         </div>
 
-        {needs && (lines.length === 0 ? <div className="glass-card rounded-2xl p-8 text-center text-muted-foreground"><Check className="inline text-emerald-400 ml-1" size={18} /> {branchName(branch)} ما يحتاج شي من الكراج بهالفترة.</div>
-            : <div className="glass-card rounded-2xl overflow-x-auto">
-                <table className="w-full text-sm text-right">
-                    <thead className="bg-muted/60 text-muted-foreground"><tr><th className="p-2.5">المادة</th><th className="p-2.5">الاحتياج</th><th className="p-2.5 whitespace-nowrap">رصيد الكراج</th>
-                        <th className="p-2.5">المتاح</th><th className="p-2.5 whitespace-nowrap">يتحوّل هسه</th><th className="p-2.5 whitespace-nowrap">ينتظر الشراء</th><th className="p-2.5">الوحدة</th></tr></thead>
-                    <tbody>{lines.map(l => { const q = qOf(l); return <tr key={l.target_inventory_id} className="border-t border-border/60">
+        <SalesSource days={days} branches={[...branches.map(b => b.id), buyerId]} branchName={branchName} />
+
+        {needs && <div className="glass-card rounded-2xl overflow-hidden">
+            <div className="p-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border text-sm">
+                <b>{branchName(branch)}</b>
+                <span className="text-muted-foreground">{auto.length} مادة تحتاج{shortBy ? <> • <span className="text-amber-400">{shortBy} الكراج ما يكفيها</span></> : null}</span>
+                <div className="relative ms-auto w-full md:w-64"><Search size={14} className="absolute top-1/2 -translate-y-1/2 right-2.5 text-muted-foreground" />
+                    <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="فلترة الجدول بالاسم" className="input-field w-full py-1.5 pr-8 text-sm" /></div>
+            </div>
+            {auto.length === 0 && extra.length === 0 ? <div className="p-8 text-center text-muted-foreground"><Check className="inline text-emerald-400 ml-1" size={18} /> {branchName(branch)} ما يحتاج شي من الكراج بهالفترة. تكدر تضيف مواد يدوياً من تحت.</div>
+            : <div className="overflow-x-auto"><table className="w-full text-sm text-right">
+                <thead className="bg-muted/60 text-muted-foreground"><tr>
+                    <th className={th}>المادة</th><th className={th}>مبيعات الفرع</th><th className={th}>رصيد الفرع</th><th className={th}>طلب سابق</th>
+                    <th className={th}>الاحتياج +{marginNum}%</th><th className={th}>رصيد الكراج</th><th className={th}>المتاح</th>
+                    <th className={th}>يتحوّل هسه</th><th className={th}>ينتظر الشراء</th><th className={th}>الوحدة</th></tr></thead>
+                <tbody>
+                    {shown.map(l => { const v = qOf(l); return <tr key={l.target_inventory_id} className={`border-t border-border/60 ${v > 0 ? "" : "opacity-60"}`}>
                         <td className="p-2.5 font-bold">{l.name}{l.shared && <span className="mr-2 text-[11px] font-normal text-amber-400">مقسوم على الأفرع</span>}</td>
-                        <td className="p-2.5" dir="ltr">{fmt(l.need)}</td><td className="p-2.5" dir="ltr">{fmt(l.garage_stock)}</td><td className="p-2.5" dir="ltr">{fmt(l.available)}</td>
-                        <td className="p-2"><input inputMode="decimal" dir="ltr" value={qty[l.target_inventory_id] ?? String(l.send_now)} onChange={e => setQty(prev => ({ ...prev, [l.target_inventory_id]: e.target.value }))}
-                            className="input-field w-24 py-1 text-sm font-bold" aria-label={`يتحوّل هسه: ${l.name}`} /></td>
-                        <td className="p-2.5" dir="ltr">{fmt(Math.max(l.need - q, 0))}</td><td className="p-2.5 text-muted-foreground">{l.unit}</td></tr>; })}</tbody>
-                </table>
-                <div className="p-3 border-t border-border flex justify-end">
-                    <button type="button" onClick={create} disabled={busy} className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold disabled:opacity-50">إنشاء طلب {branchName(branch)} من الكراج</button>
+                        <td className={td} dir="ltr">{fmt(l.branch_sold)}</td><td className={td} dir="ltr">{fmt(l.branch_stock)}</td>
+                        <td className={td} dir="ltr">{l.ordered ? fmt(l.ordered) : "—"}</td><td className={`${td} font-bold`} dir="ltr">{fmt(l.need)}</td>
+                        <td className={td} dir="ltr">{fmt(l.garage_stock)}</td><td className={td} dir="ltr">{fmt(l.available)}</td>
+                        <td className="p-2">{qtyInput(l.target_inventory_id, qty[l.target_inventory_id] ?? String(l.send_now), l.name)}</td>
+                        <td className={`${td} ${l.need - v > 0 ? "text-amber-400" : ""}`} dir="ltr">{fmt(Math.max(l.need - v, 0))}</td><td className="p-2.5 text-muted-foreground">{l.unit}</td></tr>; })}
+                    {extra.map(m => <tr key={m.target_inventory_id} className="border-t border-border/60 bg-sky-500/5">
+                        <td className="p-2.5 font-bold">{m.name}<span className="mr-2 text-[11px] font-normal text-sky-400">يدوي</span></td>
+                        <td className={td}>—</td><td className={td} dir="ltr">{fmt(m.branch_stock)}</td><td className={td}>—</td><td className={td}>—</td>
+                        <td className={td} dir="ltr">{fmt(m.garage_stock)}</td><td className={td}>—</td>
+                        <td className="p-2">{qtyInput(m.target_inventory_id, qty[m.target_inventory_id] ?? "0", m.name)}</td>
+                        <td className="p-2.5"><button type="button" onClick={() => setManual(prev => ({ ...prev, [branch]: (prev[branch] || []).filter(x => x.target_inventory_id !== m.target_inventory_id) }))}
+                            className="text-xs text-rose-400 hover:underline">شيل</button></td><td className="p-2.5 text-muted-foreground">{m.unit}</td></tr>)}
+                </tbody></table></div>}
+            <div className="p-3 border-t border-border space-y-2">
+                <div className="relative md:w-96">
+                    <Plus size={14} className="absolute top-1/2 -translate-y-1/2 right-2.5 text-muted-foreground" />
+                    <input value={q} onChange={e => setQ(e.target.value)} placeholder="أضف مادة يدوياً: اكتب اسمها" className="input-field w-full py-1.5 pr-8 text-sm" aria-label="أضف مادة يدوياً" />
+                    {found && <div className="absolute z-20 mt-1 w-full max-h-72 overflow-y-auto rounded-xl border border-border bg-background shadow-xl">
+                        {found.length === 0 ? <div className="p-3 text-xs text-muted-foreground">ماكو مادة بهالاسم عند {branchName(branch)} والكراج سوه.</div>
+                        : found.map(p => <button type="button" key={p.target_inventory_id} onClick={() => addManual(p)} className="w-full text-right px-3 py-2 text-sm hover:bg-muted border-b border-border/40 last:border-0">
+                            <div className="font-bold">{p.name}</div>
+                            <div className="text-xs text-muted-foreground">رصيد الفرع {fmt(p.branch_stock)} • رصيد الكراج {fmt(p.garage_stock)} {p.unit}</div></button>)}
+                    </div>}
                 </div>
-            </div>)}
+                <div className="flex flex-wrap items-center gap-3">
+                    <span className="text-sm text-muted-foreground">{picked.length} مادة بالطلب</span>
+                    <button type="button" onClick={create} disabled={busy || !picked.length} className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold disabled:opacity-50 ms-auto">إنشاء طلب {branchName(branch)} من الكراج</button>
+                </div>
+            </div>
+        </div>}
 
         <h3 className="font-bold pt-2">الطلبات</h3>
         {orders && (orders.length === 0 ? <div className="glass-card rounded-2xl p-6 text-center text-muted-foreground text-sm">ماكو طلبات بعد.</div>
@@ -410,7 +526,7 @@ function BranchOrders({ branches, buyerId, branchName }: { branches: Branch[]; b
                 <div className="overflow-x-auto"><table className="w-full text-xs text-right">
                     <thead className="text-muted-foreground"><tr><th className="p-1.5">المادة</th><th className="p-1.5">الاحتياج</th><th className="p-1.5">العدد</th><th className="p-1.5">يستلم الفرع</th></tr></thead>
                     <tbody>{o.lines.map(l => <tr key={l.id} className="border-t border-border/40">
-                        <td className="p-1.5">{l.name}</td><td className="p-1.5" dir="ltr">{fmt(l.need)} {l.unit}</td>
+                        <td className="p-1.5">{l.name}</td><td className="p-1.5" dir="ltr">{l.need ? `${fmt(l.need)} ${l.unit}` : "يدوي"}</td>
                         <td className="p-1.5">{o.status === "draft" || o.status === "sent"
                             ? <input inputMode="decimal" dir="ltr" defaultValue={String(l.qty)} onBlur={e => { if (Number(e.target.value) !== Number(l.qty)) setLineQty(l.id, e.target.value); }} className="input-field w-20 py-0.5 text-xs" aria-label={`العدد: ${l.name}`} />
                             : <span dir="ltr">{fmt(l.qty)}</span>} {l.unit}</td>
