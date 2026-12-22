@@ -8,7 +8,7 @@
 // Data: inventory_order_review / inventory_set_supplier / inventory_set_order_excluded (20261268).
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Ban, Check, FileSpreadsheet, FileText, Loader2, MessageCircle, Plus, Printer, RefreshCw, Search, Truck, X } from "lucide-react";
+import { ArrowLeftRight, Ban, Check, FileSpreadsheet, FileText, Loader2, MessageCircle, Plus, Printer, RefreshCw, Search, Truck, X } from "lucide-react";
 import { matchesWords, searchWords } from "@/lib/textMatch";
 import { supabase } from "@/lib/supabase";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
@@ -342,6 +342,8 @@ function BranchOrders({ branches, buyerId, branchName }: { branches: Branch[]; b
     const [filter, setFilter] = useState("");
     const [company, setCompany] = useState<string>(ALL);
     const [removed, setRemoved] = useState<Record<string, Record<string, true>>>({});
+    const [moving, setMoving] = useState<{ id: string; to: string } | null>(null);
+    const lists = useNameLists([]);
     const [q, setQ] = useState("");
     const [found, setFound] = useState<Item[] | null>(null);
     const [busy, setBusy] = useState(false);
@@ -405,6 +407,19 @@ function BranchOrders({ branches, buyerId, branchName }: { branches: Branch[]; b
     };
     // Out of this order only (it comes back with the next calculation).
     const drop = (r: Row) => setRemoved(prev => ({ ...prev, [branch]: { ...(prev[branch] || {}), [r.id]: true } }));
+    // «نقل لشركة ثانية»: the item's company (inventory.supplier, this branch's item), so it goes to that company's card
+    // here and in every order and report after. An ordinary edit of the item (audit_log keeps it).
+    const moveTo = async (r: Row, to: string) => {
+        const name = to.trim();
+        if (!name || name === "شركة 1") { showError("اختار الشركة", "اختار شركة صحيحة من القائمة."); return; }
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inventory_set_supplier is not in the generated types
+        const { error } = await (supabase as any).rpc("inventory_set_supplier", { p_ids: [r.id], p_supplier: name });
+        if (error) { showError("ما انحفظت", error.message); return; }
+        setNeeds(prev => (prev || []).map(x => x.target_inventory_id === r.id ? { ...x, supplier: name } : x));
+        setManual(prev => ({ ...prev, [branch]: (prev[branch] || []).map(m => m.target_inventory_id === r.id ? { ...m, supplier: name } : m) }));
+        setMoving(null);
+        showSuccess("انتقلت", `«${r.name}» ← ${name}`);
+    };
     // Not an item to order (a service written as a product, something never bought): out of every order for good.
     const exclude = async (r: Row) => {
         if (!(await showConfirm("استثناء من الطلبات", `«${r.name}» ما تطلع بأي طلبية بعد لهذا الفرع. تكدر ترجعها من بطاقة المادة.`, "استثنِ"))) return;
@@ -516,13 +531,19 @@ function BranchOrders({ branches, buyerId, branchName }: { branches: Branch[]; b
                         <th className={th}>المادة</th><th className={th}>مبيعات الفرع</th><th className={th}>رصيد الفرع</th>{hasOrdered && <th className={th}>طلب سابق</th>}
                         <th className={th}>الاحتياج +{marginNum}%</th><th className={th}>الطلب</th>{!spare && <th className={th}>رصيد الكراج</th>}<th className={th}>الوحدة</th><th className="p-2.5"></th></tr></thead>
                     <tbody>{g.rows.map(r => { const v = qOf(r); return <tr key={r.id} className={`border-t border-border/60 ${r.manual ? "bg-sky-500/5" : ""} ${v > 0 ? "" : "opacity-60"}`}>
-                        <td className="p-2.5 font-bold">{r.name}{r.manual && <span className="mr-2 text-[11px] font-normal text-sky-400">يدوي</span>}</td>
+                        <td className="p-2.5 font-bold">{r.name}{r.manual && <span className="mr-2 text-[11px] font-normal text-sky-400">يدوي</span>}
+                            {moving?.id === r.id && <div className="mt-2 flex flex-wrap items-end gap-2 font-normal">
+                                <div className="w-64"><NameSelect label="نقل لشركة" what="شركة" value={moving.to} names={lists.suppliers.filter(x => x.name !== "شركة 1")} onChange={v => setMoving({ id: r.id, to: v })} /></div>
+                                <button type="button" onClick={() => moveTo(r, moving.to)} disabled={!moving.to} className="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold disabled:opacity-50">نقل</button>
+                                <button type="button" onClick={() => setMoving(null)} className="px-3 py-1.5 rounded-lg border border-border text-xs">إلغاء</button>
+                            </div>}</td>
                         <td className={td} dir="ltr">{r.sold == null ? "—" : fmt(r.sold)}</td><td className={td} dir="ltr">{fmt(r.stock)}</td>
                         {hasOrdered && <td className={td} dir="ltr">{r.ordered ? fmt(r.ordered) : "—"}</td>}<td className={`${td} font-bold`} dir="ltr">{r.manual ? "—" : fmt(r.need)}</td>
                         <td className="p-2">{qtyInput(r.id, qty[r.id] ?? String(r.manual ? 1 : r.need), r.name)}</td>
                         {!spare && <td className={td} dir="ltr">{r.garage_stock != null ? fmt(r.garage_stock) : r.manual ? "—" : <span className="text-xs text-muted-foreground">{r.garage_has ? "تعبئة ثانية" : "ما عنده"}</span>}</td>}
                         <td className="p-2.5 text-muted-foreground">{r.unit}</td>
                         <td className="p-2 whitespace-nowrap">
+                            <button type="button" onClick={() => setMoving({ id: r.id, to: "" })} title="نقل لشركة ثانية" aria-label={`نقل ${r.name} لشركة ثانية`} className="p-1.5 rounded-lg hover:bg-sky-500/10 text-sky-400"><ArrowLeftRight size={15} /></button>
                             <button type="button" onClick={() => drop(r)} title="احذفها من هالطلبية" aria-label={`احذف ${r.name} من الطلبية`} className="p-1.5 rounded-lg hover:bg-rose-500/10 text-rose-400"><X size={15} /></button>
                             {!r.manual && <button type="button" onClick={() => exclude(r)} title="ما تطلع بأي طلبية بعد" className="mr-1 text-[11px] text-muted-foreground hover:text-rose-400 hover:underline">استثنِ دائماً</button>}
                         </td></tr>; })}</tbody>
