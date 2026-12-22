@@ -8,7 +8,7 @@
 // Data: inventory_order_review / inventory_set_supplier / inventory_set_order_excluded (20261268).
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Ban, Check, Loader2, Plus, Printer, RefreshCw, Search, Truck } from "lucide-react";
+import { Ban, Check, Loader2, Plus, Printer, RefreshCw, Search, Truck, X } from "lucide-react";
 import { matchesWords, searchWords } from "@/lib/textMatch";
 import { supabase } from "@/lib/supabase";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
@@ -25,7 +25,7 @@ type PoReview = { name: string; branch_id: string; unit: string; need: number; r
 type Po = { buyer: string; branches: string[]; margin: number; period_from: string; period_to: string; rows: PoRow[]; review: PoReview[]; notes: Record<string, string> };
 const REVIEW_LABEL: Record<PoReview["reason"], string> = {
     no_buyer: "الكراج ما عنده مادة بنفس الاسم", unit: "وحدة الفرع ما موجودة بمادة الكراج", twins: "مادتين بنفس الاسم بنفس الفرع" };
-type NeedLine = { branch_id: string; target_inventory_id: string; name: string; unit: string; sold: number; stock: number; ordered: number; need: number;
+type NeedLine = { branch_id: string; target_inventory_id: string; name: string; unit: string; supplier: string | null; sold: number; stock: number; ordered: number; need: number;
     garage_stock: number | null; garage_has: boolean };
 type BOrder = { id: string; order_no: number; branch_id: string; supplier_branch_id: string | null; status: "draft" | "sent" | "prepared" | "received" | "cancelled";
     period_days: number | null; note: string | null; created_at: string; created_by: string | null; prepared_at: string | null; prepared_by: string | null;
@@ -296,7 +296,9 @@ function ReviewCard({ row, branchName, suppliers, onDone }: {
 }
 
 const BDAYS = [7, 14, 30, 60, 90] as const;
-type Item = { target_inventory_id: string; name: string; unit: string; stock: number };
+type Item = { target_inventory_id: string; name: string; unit: string; stock: number; supplier: string | null };
+type Row = Omit<NeedLine, "branch_id" | "sold" | "supplier"> & { id: string; supplier: string; sold: number | null; manual: boolean };
+const ALL = "__all";
 type SalesCheck = { period_from: string; period_to: string; branches: { branch_id: string; murabba_until: string | null; counted: number; murabba: number; system: number;
     by_name: number; skipped: number; skipped_total: number; skipped_lines: { name: string; why: "no_item" | "many" | "unit"; n: number; total: number }[] }[] };
 const WHY: Record<SalesCheck["branches"][number]["skipped_lines"][number]["why"], string> = {
@@ -350,6 +352,8 @@ function BranchOrders({ branches, buyerId, branchName }: { branches: Branch[]; b
     const [qty, setQty] = useState<Record<string, string>>({});
     const [manual, setManual] = useState<Record<string, Item[]>>({});
     const [filter, setFilter] = useState("");
+    const [company, setCompany] = useState<string>(ALL);
+    const [removed, setRemoved] = useState<Record<string, Record<string, true>>>({});
     const [q, setQ] = useState("");
     const [found, setFound] = useState<Item[] | null>(null);
     const [busy, setBusy] = useState(false);
@@ -382,40 +386,58 @@ function BranchOrders({ branches, buyerId, branchName }: { branches: Branch[]; b
     }, [q, branch]);
 
     const words = useMemo(() => searchWords(filter), [filter]);
-    const auto = useMemo(() => (needs || []).filter(l => l.branch_id === branch), [needs, branch]);
-    const extra = useMemo(() => (manual[branch] || []).filter(m => !auto.some(a => a.target_inventory_id === m.target_inventory_id)), [manual, branch, auto]);
-    const shown = useMemo(() => auto.filter(l => matchesWords(words, l.name)), [auto, words]);
-    const qOf = (l: NeedLine) => { const e = qty[l.target_inventory_id]; return e === undefined ? l.need : num(e); };
-    const mOf = (m: Item) => num(qty[m.target_inventory_id] ?? "0");
+    const NONE = "بلا شركة";
+    // One list for the table: the lines the sales call for, then the ones added by hand; minus those taken out of this order.
+    const rows = useMemo<Row[]>(() => {
+        const out: Row[] = (needs || []).filter(l => l.branch_id === branch).map(l => ({ ...l, id: l.target_inventory_id, supplier: l.supplier || NONE, manual: false }));
+        (manual[branch] || []).forEach(m => { if (!out.some(r => r.id === m.target_inventory_id)) out.push({ id: m.target_inventory_id, target_inventory_id: m.target_inventory_id,
+            name: m.name, unit: m.unit, supplier: m.supplier || NONE, stock: m.stock, sold: null, ordered: 0, need: 0, garage_stock: null, garage_has: false, manual: true }); });
+        return out;
+    }, [needs, manual, branch]);
+    const gone = removed[branch] || {};
+    const live = rows.filter(r => !gone[r.id]);
+    const qOf = (r: Row) => { const e = qty[r.id]; return e === undefined ? (r.manual ? 1 : r.need) : num(e); };
+    const companies = useMemo(() => {
+        const m = new Map<string, number>();
+        live.forEach(r => m.set(r.supplier, (m.get(r.supplier) || 0) + 1));
+        return [...m.entries()].sort((a, b) => (a[0] === NONE ? 1 : b[0] === NONE ? -1 : b[1] - a[1]));
+    }, [live]);
+    const cur = company === ALL || companies.some(([c]) => c === company) ? company : ALL;
+    const groups = useMemo(() => companies.filter(([c]) => cur === ALL || c === cur)
+        .map(([c]) => ({ company: c, rows: live.filter(r => r.supplier === c && matchesWords(words, r.name)) })).filter(g => g.rows.length), [companies, cur, live, words]);
     const countBy = useMemo(() => { const c: Record<string, number> = {}; (needs || []).forEach(l => { c[l.branch_id] = (c[l.branch_id] || 0) + 1; }); return c; }, [needs]);
-    const picked = [...auto.filter(l => qOf(l) > 0).map(l => ({ target_inventory_id: l.target_inventory_id, qty: qOf(l), need: l.need })),
-        ...extra.filter(m => mOf(m) > 0).map(m => ({ target_inventory_id: m.target_inventory_id, qty: mOf(m), need: 0 }))];
+    const linesOf = (rs: Row[]) => rs.filter(r => qOf(r) > 0).map(r => ({ target_inventory_id: r.id, qty: qOf(r), need: r.need }));
 
     const addManual = (it: Item) => {
-        if (auto.some(a => a.target_inventory_id === it.target_inventory_id) || extra.some(m => m.target_inventory_id === it.target_inventory_id)) {
-            showError("موجودة بالجدول", `«${it.name}» موجودة، عدّل عددها بالجدول.`); return; }
-        setManual(prev => ({ ...prev, [branch]: [...(prev[branch] || []), it] }));
+        if (rows.some(r => r.id === it.target_inventory_id && !gone[r.id])) { showError("موجودة بالطلبية", `«${it.name}» موجودة، عدّل عددها بالجدول.`); return; }
+        if (gone[it.target_inventory_id]) setRemoved(prev => { const b = { ...(prev[branch] || {}) }; delete b[it.target_inventory_id]; return { ...prev, [branch]: b }; });
+        else setManual(prev => ({ ...prev, [branch]: [...(prev[branch] || []), it] }));
         setQty(prev => ({ ...prev, [it.target_inventory_id]: "1" }));
         setQ(""); setFound(null);
     };
+    // Out of this order only (it comes back with the next calculation).
+    const drop = (r: Row) => setRemoved(prev => ({ ...prev, [branch]: { ...(prev[branch] || {}), [r.id]: true } }));
     // Not an item to order (a service written as a product, something never bought): out of every order for good.
-    const exclude = async (l: NeedLine) => {
-        if (!(await showConfirm("استثناء من الطلبات", `«${l.name}» ما تطلع بأي طلبية بعد لهذا الفرع. تكدر ترجعها من بطاقة المادة.`, "استثنِ"))) return;
+    const exclude = async (r: Row) => {
+        if (!(await showConfirm("استثناء من الطلبات", `«${r.name}» ما تطلع بأي طلبية بعد لهذا الفرع. تكدر ترجعها من بطاقة المادة.`, "استثنِ"))) return;
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inventory_set_order_excluded is not in the generated types
-        const { error } = await (supabase as any).rpc("inventory_set_order_excluded", { p_ids: [l.target_inventory_id], p_excluded: true });
+        const { error } = await (supabase as any).rpc("inventory_set_order_excluded", { p_ids: [r.id], p_excluded: true });
         if (error) { showError("ما انحفظ", error.message); return; }
-        setNeeds(prev => (prev || []).filter(x => x.target_inventory_id !== l.target_inventory_id));
-        showSuccess("انستثنت", `«${l.name}» ما تطلع بالطلبات.`);
+        setNeeds(prev => (prev || []).filter(x => x.target_inventory_id !== r.id));
+        showSuccess("انستثنت", `«${r.name}» ما تطلع بالطلبات.`);
     };
-    const create = async () => {
-        if (!picked.length) { showError("الطلب فارغ", "اكتب عدد لمادة وحدة على الأقل."); return; }
+    // One order per company card, or one for all companies; the company goes in the order's note.
+    const create = async (rs: Row[], label: string | null) => {
+        const picked = linesOf(rs);
+        if (!picked.length) { showError("الطلبية فارغة", "اكتب عدد لمادة وحدة على الأقل."); return; }
         setBusy(true);
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- branch_order_create is not in the generated types
-        const { error } = await (supabase as any).rpc("branch_order_create", { p_branch: branch, p_days: days, p_note: null, p_lines: picked });
+        const { error } = await (supabase as any).rpc("branch_order_create", { p_branch: branch, p_days: days, p_note: label, p_lines: picked });
         setBusy(false);
-        if (error) { showError("ما انسوى الطلب", error.message); return; }
-        showSuccess("انسوت الطلبية", `${branchName(branch)}: ${picked.length} مادة (مسودة)`);
-        setManual(prev => ({ ...prev, [branch]: [] }));
+        if (error) { showError("ما انسوت الطلبية", error.message); return; }
+        showSuccess("انسوت الطلبية", `${branchName(branch)}${label ? ` • ${label}` : ""}: ${picked.length} مادة (مسودة)`);
+        const ids = new Set(rs.map(r => r.id));
+        setManual(prev => ({ ...prev, [branch]: (prev[branch] || []).filter(m => !ids.has(m.target_inventory_id)) }));
         load();
     };
     const move = async (o: BOrder, status: BOrder["status"]) => {
@@ -444,7 +466,7 @@ function BranchOrders({ branches, buyerId, branchName }: { branches: Branch[]; b
             body{font-family:Tahoma,Arial,sans-serif;margin:28px;color:#000} h1{font-size:18px;margin:0 0 6px} .m{display:flex;justify-content:space-between;font-size:13px;margin:6px 0 16px}
             table{width:100%;border-collapse:collapse;font-size:13px} th,td{border:1px solid #444;padding:6px 8px;text-align:center} th{background:#eee} td.n{text-align:right}
             .sig{margin-top:40px;display:flex;justify-content:space-between;font-size:13px}</style></head><body>
-            <h1>طلبية بضاعة رقم ${o.order_no}</h1>
+            <h1>طلبية بضاعة رقم ${o.order_no}${o.note ? ` — ${esc(o.note)}` : ""}</h1>
             <div class="m"><span>الفرع: ${esc(branchName(o.branch_id))}</span><span>تُجهَّز من: ${esc(o.supplier_branch_id ? branchName(o.supplier_branch_id) : "الشركات")}</span><span>التاريخ: ${new Date(o.prepared_at || o.created_at).toLocaleDateString("en-GB")}</span></div>
             <div class="m"><span>الحالة: ${STATUS[o.status].label}</span>${o.prepared_by ? `<span>جهّزه: ${esc(o.prepared_by)}</span>` : ""}</div>
             <table><thead><tr><th>ت</th><th>المادة</th><th>العدد</th><th>الوحدة</th></tr></thead><tbody>${rowsHtml}</tbody></table>
@@ -468,58 +490,65 @@ function BranchOrders({ branches, buyerId, branchName }: { branches: Branch[]; b
 
         <SalesSource days={days} branches={branches.map(b => b.id)} branchName={branchName} />
 
-        {needs && <div className="glass-card rounded-2xl overflow-hidden">
-            <div className="p-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border text-sm">
+        {needs && <div className="glass-card rounded-2xl p-3 space-y-3">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
                 <b>طلبية {branchName(branch)}</b>
-                <span className="text-muted-foreground">{auto.length} مادة مبيعاتها أكثر من رصيدها • تُجهَّز من {spare ? "الشركات" : branchName(buyerId)}</span>
+                <span className="text-muted-foreground">{live.length} مادة • تُجهَّز من {spare ? "الشركات" : branchName(buyerId)}</span>
+                {Object.keys(gone).length > 0 && <button type="button" onClick={() => setRemoved(prev => ({ ...prev, [branch]: {} }))} className="text-xs text-sky-400 hover:underline">
+                    {Object.keys(gone).length} محذوفة من الطلبية • رجّعها</button>}
                 <div className="relative ms-auto w-full md:w-64"><Search size={14} className="absolute top-1/2 -translate-y-1/2 right-2.5 text-muted-foreground" />
-                    <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="فلترة الجدول بالاسم" className="input-field w-full py-1.5 pr-8 text-sm" /></div>
+                    <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="فلترة بالاسم" className="input-field w-full py-1.5 pr-8 text-sm" /></div>
             </div>
-            {auto.length === 0 && extra.length === 0 ? <div className="p-8 text-center text-muted-foreground"><Check className="inline text-emerald-400 ml-1" size={18} /> ماكو مادة مبيعاتها أكثر من رصيدها بهالفترة. تكدر تضيف مواد يدوياً من تحت.</div>
-            : <div className="overflow-x-auto"><table className="w-full text-sm text-right">
-                <thead className="bg-muted/60 text-muted-foreground"><tr>
-                    <th className={th}>المادة</th><th className={th}>مبيعات الفرع</th><th className={th}>رصيد الفرع</th><th className={th}>طلب سابق</th>
-                    <th className={th}>الاحتياج +{marginNum}%</th><th className={th}>الطلب</th>{!spare && <th className={th}>رصيد الكراج</th>}<th className={th}>الوحدة</th></tr></thead>
-                <tbody>
-                    {shown.map(l => { const v = qOf(l); return <tr key={l.target_inventory_id} className={`border-t border-border/60 ${v > 0 ? "" : "opacity-60"}`}>
-                        <td className="p-2.5 font-bold">{l.name}
-                            <button type="button" onClick={() => exclude(l)} title="ما تطلع بأي طلبية بعد" className="mr-2 text-[11px] font-normal text-muted-foreground hover:text-rose-400 hover:underline">استثنِ</button></td>
-                        <td className={td} dir="ltr">{fmt(l.sold)}</td><td className={td} dir="ltr">{fmt(l.stock)}</td>
-                        <td className={td} dir="ltr">{l.ordered ? fmt(l.ordered) : "—"}</td><td className={`${td} font-bold`} dir="ltr">{fmt(l.need)}</td>
-                        <td className="p-2">{qtyInput(l.target_inventory_id, qty[l.target_inventory_id] ?? String(l.need), l.name)}</td>
-                        {!spare && <td className={td} dir="ltr">{l.garage_stock != null ? fmt(l.garage_stock) : <span className="text-xs text-muted-foreground">{l.garage_has ? "تعبئة ثانية" : "ما عنده"}</span>}</td>}
-                        <td className="p-2.5 text-muted-foreground">{l.unit}</td></tr>; })}
-                    {extra.map(m => <tr key={m.target_inventory_id} className="border-t border-border/60 bg-sky-500/5">
-                        <td className="p-2.5 font-bold">{m.name}<span className="mr-2 text-[11px] font-normal text-sky-400">يدوي</span>
-                            <button type="button" onClick={() => setManual(prev => ({ ...prev, [branch]: (prev[branch] || []).filter(x => x.target_inventory_id !== m.target_inventory_id) }))}
-                                className="mr-2 text-[11px] font-normal text-rose-400 hover:underline">شيل</button></td>
-                        <td className={td}>—</td><td className={td} dir="ltr">{fmt(m.stock)}</td><td className={td}>—</td><td className={td}>—</td>
-                        <td className="p-2">{qtyInput(m.target_inventory_id, qty[m.target_inventory_id] ?? "0", m.name)}</td>
-                        {!spare && <td className={td}>—</td>}<td className="p-2.5 text-muted-foreground">{m.unit}</td></tr>)}
-                </tbody></table></div>}
-            <div className="p-3 border-t border-border space-y-2">
-                <div className="relative md:w-96">
-                    <Plus size={14} className="absolute top-1/2 -translate-y-1/2 right-2.5 text-muted-foreground" />
-                    <input value={q} onChange={e => setQ(e.target.value)} placeholder="أضف مادة يدوياً: اكتب اسمها" className="input-field w-full py-1.5 pr-8 text-sm" aria-label="أضف مادة يدوياً" />
-                    {found && <div className="absolute z-20 mt-1 w-full max-h-72 overflow-y-auto rounded-xl border border-border bg-background shadow-xl">
-                        {found.length === 0 ? <div className="p-3 text-xs text-muted-foreground">ماكو مادة بهالاسم بمخزن {branchName(branch)}.</div>
-                        : found.map(it => <button type="button" key={it.target_inventory_id} onClick={() => addManual(it)} className="w-full text-right px-3 py-2 text-sm hover:bg-muted border-b border-border/40 last:border-0">
-                            <div className="font-bold">{it.name}</div>
-                            <div className="text-xs text-muted-foreground">الرصيد {fmt(it.stock)} {it.unit}</div></button>)}
-                    </div>}
-                </div>
-                <div className="flex flex-wrap items-center gap-3">
-                    <span className="text-sm text-muted-foreground">{picked.length} مادة بالطلبية</span>
-                    <button type="button" onClick={create} disabled={busy || !picked.length} className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold disabled:opacity-50 ms-auto">إنشاء طلبية {branchName(branch)}</button>
-                </div>
+            {companies.length > 0 && <Pills size="sm" scroll label="الشركة" value={cur} onChange={setCompany}
+                options={[{ v: ALL, label: "كل الشركات", count: live.length }, ...companies.map(([c, n]) => ({ v: c, label: c, count: n }))]} />}
+            <div className="relative md:w-96">
+                <Plus size={14} className="absolute top-1/2 -translate-y-1/2 right-2.5 text-muted-foreground" />
+                <input value={q} onChange={e => setQ(e.target.value)} placeholder="أضف مادة يدوياً: اكتب اسمها" className="input-field w-full py-1.5 pr-8 text-sm" aria-label="أضف مادة يدوياً" />
+                {found && <div className="absolute z-20 mt-1 w-full max-h-72 overflow-y-auto rounded-xl border border-border bg-background shadow-xl">
+                    {found.length === 0 ? <div className="p-3 text-xs text-muted-foreground">ماكو مادة بهالاسم بمخزن {branchName(branch)}.</div>
+                    : found.map(it => <button type="button" key={it.target_inventory_id} onClick={() => addManual(it)} className="w-full text-right px-3 py-2 text-sm hover:bg-muted border-b border-border/40 last:border-0">
+                        <div className="font-bold">{it.name}</div>
+                        <div className="text-xs text-muted-foreground">{it.supplier || NONE} • الرصيد {fmt(it.stock)} {it.unit}</div></button>)}
+                </div>}
             </div>
         </div>}
+
+        {needs && (groups.length === 0 ? <div className="glass-card rounded-2xl p-8 text-center text-muted-foreground"><Check className="inline text-emerald-400 ml-1" size={18} /> ماكو مادة مبيعاتها أكثر من رصيدها بهالفترة. تكدر تضيف مواد يدوياً من فوك.</div>
+        : <>
+            {cur === ALL && groups.length > 1 && <div className="glass-card rounded-2xl p-3 flex flex-wrap items-center gap-3">
+                <span className="text-sm"><b>كل الشركات</b> <span className="text-muted-foreground">• {groups.length} شركة • {linesOf(groups.flatMap(g => g.rows)).length} مادة بالطلبية</span></span>
+                <button type="button" onClick={() => create(groups.flatMap(g => g.rows), null)} disabled={busy} className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold disabled:opacity-50 ms-auto">إنشاء طلبية كل الشركات</button>
+            </div>}
+            {groups.map(g => <div key={g.company} className="glass-card rounded-2xl overflow-hidden">
+                <div className="p-3 flex flex-wrap items-center gap-3 border-b border-border">
+                    <b>{g.company}</b><span className="text-xs text-muted-foreground">{g.rows.length} مادة</span>
+                    <button type="button" onClick={() => create(g.rows, g.company === NONE ? null : g.company)} disabled={busy}
+                        className="px-3 py-1.5 rounded-lg border border-rose-500/60 text-rose-400 hover:bg-rose-500/10 text-xs font-bold disabled:opacity-50 ms-auto">إنشاء طلبية {g.company}</button>
+                </div>
+                <div className="overflow-x-auto"><table className="w-full text-sm text-right">
+                    <thead className="bg-muted/60 text-muted-foreground"><tr>
+                        <th className={th}>المادة</th><th className={th}>مبيعات الفرع</th><th className={th}>رصيد الفرع</th><th className={th}>طلب سابق</th>
+                        <th className={th}>الاحتياج +{marginNum}%</th><th className={th}>الطلب</th>{!spare && <th className={th}>رصيد الكراج</th>}<th className={th}>الوحدة</th><th className="p-2.5"></th></tr></thead>
+                    <tbody>{g.rows.map(r => { const v = qOf(r); return <tr key={r.id} className={`border-t border-border/60 ${r.manual ? "bg-sky-500/5" : ""} ${v > 0 ? "" : "opacity-60"}`}>
+                        <td className="p-2.5 font-bold">{r.name}{r.manual && <span className="mr-2 text-[11px] font-normal text-sky-400">يدوي</span>}</td>
+                        <td className={td} dir="ltr">{r.sold == null ? "—" : fmt(r.sold)}</td><td className={td} dir="ltr">{fmt(r.stock)}</td>
+                        <td className={td} dir="ltr">{r.ordered ? fmt(r.ordered) : "—"}</td><td className={`${td} font-bold`} dir="ltr">{r.manual ? "—" : fmt(r.need)}</td>
+                        <td className="p-2">{qtyInput(r.id, qty[r.id] ?? String(r.manual ? 1 : r.need), r.name)}</td>
+                        {!spare && <td className={td} dir="ltr">{r.garage_stock != null ? fmt(r.garage_stock) : r.manual ? "—" : <span className="text-xs text-muted-foreground">{r.garage_has ? "تعبئة ثانية" : "ما عنده"}</span>}</td>}
+                        <td className="p-2.5 text-muted-foreground">{r.unit}</td>
+                        <td className="p-2 whitespace-nowrap">
+                            <button type="button" onClick={() => drop(r)} title="احذفها من هالطلبية" aria-label={`احذف ${r.name} من الطلبية`} className="p-1.5 rounded-lg hover:bg-rose-500/10 text-rose-400"><X size={15} /></button>
+                            {!r.manual && <button type="button" onClick={() => exclude(r)} title="ما تطلع بأي طلبية بعد" className="mr-1 text-[11px] text-muted-foreground hover:text-rose-400 hover:underline">استثنِ دائماً</button>}
+                        </td></tr>; })}</tbody>
+                </table></div>
+            </div>)}
+        </>)}
 
         <h3 className="font-bold pt-2">الطلبات</h3>
         {orders && (orders.length === 0 ? <div className="glass-card rounded-2xl p-6 text-center text-muted-foreground text-sm">ماكو طلبات بعد.</div>
             : orders.map(o => <div key={o.id} className="glass-card rounded-2xl p-3 space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
-                    <b>طلب {o.order_no}</b><span className="text-sm">{branchName(o.branch_id)}</span>
+                    <b>طلبية {o.order_no}</b><span className="text-sm">{branchName(o.branch_id)}</span>{o.note && <span className="text-xs px-2 py-0.5 rounded-md bg-muted">{o.note}</span>}
                     <span className={`text-xs px-2 py-0.5 rounded-md ${STATUS[o.status].cls}`}>{STATUS[o.status].label}</span>
                     <span className="text-xs text-muted-foreground">{new Date(o.created_at).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" })}{o.created_by ? ` • ${o.created_by}` : ""}</span>
                     <div className="flex flex-wrap gap-1.5 ms-auto">
