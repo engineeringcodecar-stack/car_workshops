@@ -556,7 +556,8 @@ function ReviewLinks({ review, buyerId, branchName, onChanged }: { review: PoRev
         (supabase as any).rpc("inventory_link_suggestions", { p_ids: idsKey.split(",") }).then(({ data, error }: { data: Record<string, Suggest[]> | null; error: { message: string } | null }) => {
             if (!live) return;
             if (error) { showError("تعذّر جلب الاقتراحات", error.message); return; }
-            setSugs(prev => ({ ...prev, ...(data || {}) }));
+            // An item with no candidate comes back missing: it is shown as «ما لگيت» rather than loading.
+            setSugs(prev => ({ ...prev, ...Object.fromEntries(idsKey.split(",").map(id => [id, []])), ...(data || {}) }));
         });
         return () => { live = false; };
     }, [idsKey]);
