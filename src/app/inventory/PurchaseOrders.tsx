@@ -8,12 +8,12 @@
 // Data: inventory_order_review / inventory_set_supplier / inventory_set_order_excluded (20261268).
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Ban, Check, Loader2, Plus, Printer, RefreshCw, Search, Truck, X } from "lucide-react";
+import { Ban, Check, FileSpreadsheet, FileText, Loader2, MessageCircle, Plus, Printer, RefreshCw, Search, Truck, X } from "lucide-react";
 import { matchesWords, searchWords } from "@/lib/textMatch";
 import { supabase } from "@/lib/supabase";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
 import { branchLabel } from "@/lib/branchLabel";
-import { Pills } from "./summary/shared";
+import { exportXlsx, Pills } from "./summary/shared";
 import { NameSelect, useNameLists } from "./NamePicker";
 import { Combobox } from "@/components/shared/Combobox";
 
@@ -27,13 +27,6 @@ const REVIEW_LABEL: Record<PoReview["reason"], string> = {
     no_buyer: "الكراج ما عنده مادة بنفس الاسم", unit: "وحدة الفرع ما موجودة بمادة الكراج", twins: "مادتين بنفس الاسم بنفس الفرع" };
 type NeedLine = { branch_id: string; target_inventory_id: string; name: string; unit: string; supplier: string | null; sold: number; stock: number; ordered: number; need: number;
     garage_stock: number | null; garage_has: boolean };
-type BOrder = { id: string; order_no: number; branch_id: string; supplier_branch_id: string | null; status: "draft" | "sent" | "prepared" | "received" | "cancelled";
-    period_days: number | null; note: string | null; created_at: string; created_by: string | null; prepared_at: string | null; prepared_by: string | null;
-    lines: { id: string; name: string; unit: string; need: number; qty: number; branch_qty: number; branch_unit: string }[] };
-const STATUS: Record<BOrder["status"], { label: string; cls: string }> = {
-    draft: { label: "مسودة", cls: "bg-muted text-muted-foreground" }, sent: { label: "أُرسل", cls: "bg-sky-500/15 text-sky-400" },
-    prepared: { label: "تجهّز", cls: "bg-amber-500/15 text-amber-400" }, received: { label: "استلمه الفرع", cls: "bg-emerald-500/15 text-emerald-400" },
-    cancelled: { label: "ملغى", cls: "bg-rose-500/10 text-rose-400" } };
 type ReviewRow = { key: string; reason: "no_supplier" | "conflict"; name: string; group: string | null; sales: number; lines: number; last_sold_at: string | null; items: ReviewItem[] };
 
 // The review is split by the kind of item so each kind is fixed together (the spec's «التقسيم حسب السبب»).
@@ -144,7 +137,7 @@ export function PurchaseOrders({ branches }: { branches: Branch[] }) {
                     options={[{ v: "all", label: "الكل", count: counts.all }, ...KINDS.filter(k => counts[k.key]).map(k => ({ v: k.key, label: k.label, count: counts[k.key] })),
                         ...(counts.other ? [{ v: "other", label: "غيرها", count: counts.other }] : [])]} />}
             </> : view === "branches" ? <p className="text-xs text-muted-foreground">
-                طلبية كل فرع من مبيعاته بس: الاحتياج = (مبيعات الفرع − رصيده) × (1 + الهامش) − اللي طلبه بنفس الفترة، ويتقرّب للأعلى. ما تعتمد على الكراج، ورصيد الكراج يطلع للعلم. فرع قطع الغيار يجهّز طلبيته من الشركات. الطلبية ما تغيّر المخزن. تكدر تضيف أي مادة يدوياً.
+                طلبية كل فرع من مبيعاته بس: الاحتياج = (مبيعات الفرع − رصيده) × (1 + الهامش)، ويتقرّب للأعلى. ما تعتمد على الكراج، ورصيد الكراج يطلع للعلم. كل شركة إلها كارت، وكل كارت (أو كل الشركات سوه) يطلع PDF أو Excel أو يندز واتساب. احذف أي مادة من الطلبية بـ ✕، أو أضف مادة يدوياً.
             </p>
             : view === "companies" ? <p className="text-xs text-muted-foreground">
                 الطلبية = (احتياج كل فرع + مبيعات الكراج) × (1 + الهامش) − رصيد الكراج، وتتقرّب للأعلى. احتياج الفرع = مبيعاته − رصيده (السالب صفر). كله بتعبئة الكراج الافتراضية. العدد يتعدّل قبل الطباعة.</p>
@@ -348,7 +341,6 @@ function BranchOrders({ branches, buyerId, branchName }: { branches: Branch[]; b
     const marginNum = Math.max(0, Number(margin) || 0);
     const [branch, setBranch] = useState(branches[0]?.id || "");
     const [needs, setNeeds] = useState<NeedLine[] | null>(null);
-    const [orders, setOrders] = useState<BOrder[] | null>(null);
     const [qty, setQty] = useState<Record<string, string>>({});
     const [manual, setManual] = useState<Record<string, Item[]>>({});
     const [filter, setFilter] = useState("");
@@ -361,12 +353,11 @@ function BranchOrders({ branches, buyerId, branchName }: { branches: Branch[]; b
 
     const load = useCallback(async () => {
         setBusy(true);
-        /* eslint-disable @typescript-eslint/no-explicit-any -- the branch-order functions are not in the generated types */
-        const [n, o] = await Promise.all([(supabase as any).rpc("inventory_branch_needs", { p_days: days, p_branches: null, p_margin: marginNum }), (supabase as any).rpc("branch_orders_list", { p_days: 60 })]);
-        /* eslint-enable @typescript-eslint/no-explicit-any */
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inventory_branch_needs is not in the generated types
+        const { data, error } = await (supabase as any).rpc("inventory_branch_needs", { p_days: days, p_branches: null, p_margin: marginNum });
         setBusy(false);
-        if (n.error || o.error) { showError("تعذّر التحميل", (n.error || o.error).message); return; }
-        setNeeds(((n.data as { lines: NeedLine[] }) || { lines: [] }).lines || []); setOrders((o.data as BOrder[]) || []); setQty({});
+        if (error) { showError("تعذّر التحميل", error.message); return; }
+        setNeeds(((data as { lines: NeedLine[] }) || { lines: [] }).lines || []); setQty({});
     }, [days, marginNum]);
     useEffect(() => { const t = setTimeout(load, 0); return () => clearTimeout(t); }, [load]);
 
@@ -396,6 +387,7 @@ function BranchOrders({ branches, buyerId, branchName }: { branches: Branch[]; b
     }, [needs, manual, branch]);
     const gone = removed[branch] || {};
     const live = rows.filter(r => !gone[r.id]);
+    const hasOrdered = live.some(r => r.ordered > 0);
     const qOf = (r: Row) => { const e = qty[r.id]; return e === undefined ? (r.manual ? 1 : r.need) : num(e); };
     const companies = useMemo(() => {
         const m = new Map<string, number>();
@@ -426,53 +418,52 @@ function BranchOrders({ branches, buyerId, branchName }: { branches: Branch[]; b
         setNeeds(prev => (prev || []).filter(x => x.target_inventory_id !== r.id));
         showSuccess("انستثنت", `«${r.name}» ما تطلع بالطلبات.`);
     };
-    // One order per company card, or one for all companies; the company goes in the order's note.
-    const create = async (rs: Row[], label: string | null) => {
-        const picked = linesOf(rs);
-        if (!picked.length) { showError("الطلبية فارغة", "اكتب عدد لمادة وحدة على الأقل."); return; }
-        setBusy(true);
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- branch_order_create is not in the generated types
-        const { error } = await (supabase as any).rpc("branch_order_create", { p_branch: branch, p_days: days, p_note: label, p_lines: picked });
-        setBusy(false);
-        if (error) { showError("ما انسوت الطلبية", error.message); return; }
-        showSuccess("انسوت الطلبية", `${branchName(branch)}${label ? ` • ${label}` : ""}: ${picked.length} مادة (مسودة)`);
-        const ids = new Set(rs.map(r => r.id));
-        setManual(prev => ({ ...prev, [branch]: (prev[branch] || []).filter(m => !ids.has(m.target_inventory_id)) }));
-        load();
-    };
-    const move = async (o: BOrder, status: BOrder["status"]) => {
-        if (status === "cancelled" && !(await showConfirm("إلغاء الطلب", `طلب رقم ${o.order_no} يتلغى.`, "إلغاء الطلب"))) return;
-        setBusy(true);
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- branch_order_set_status is not in the generated types
-        const { error } = await (supabase as any).rpc("branch_order_set_status", { p_id: o.id, p_status: status });
-        setBusy(false);
-        if (error) { showError("ما تغيّر الطلب", error.message); return; }
-        load();
-    };
-    const setLineQty = async (lineId: string, v: string) => {
-        const n = Number(v.replace(/,/g, ""));
-        if (!Number.isFinite(n) || n < 0) { showError("العدد غلط", "اكتب صفر أو أكثر."); return; }
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- branch_order_set_qty is not in the generated types
-        const { error } = await (supabase as any).rpc("branch_order_set_qty", { p_line: lineId, p_qty: n });
-        if (error) { showError("ما انحفظ العدد", error.message); return; }
-        load();
-    };
-    const print = (o: BOrder) => {
+    // The order leaves as a file or a message (owner, 2026-12-22): nothing is saved and nothing goes to the garage.
+    // A company card sends its own items; «كل الشركات» sends every card, company by company. Only lines with a quantity.
+    const sections = (gs: { company: string; rows: Row[] }[]) => gs.map(g => ({ company: g.company, lines: g.rows.filter(r => qOf(r) > 0).map(r => ({ name: r.name, qty: qOf(r), unit: r.unit })) }))
+        .filter(g => g.lines.length);
+    const title = (label: string | null) => `طلبية ${branchName(branch)}${label ? ` — ${label}` : ""}`;
+    const today = () => new Date().toLocaleDateString("en-GB");
+    const toPdf = (gs: { company: string; rows: Row[] }[], label: string | null) => {
+        const secs = sections(gs);
+        if (!secs.length) { showError("الطلبية فارغة", "اكتب عدد لمادة وحدة على الأقل."); return; }
         const esc = (t: string) => t.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
-        const rowsHtml = o.lines.filter(l => l.qty > 0).map((l, i) => `<tr><td>${i + 1}</td><td class="n">${esc(l.name)}</td><td>${fmt(l.qty)}</td><td>${esc(l.unit)}</td></tr>`).join("");
+        const body = secs.map(sec => `${secs.length > 1 || !label ? `<h2>${esc(sec.company)}</h2>` : ""}<table><thead><tr><th>ت</th><th>المادة</th><th>العدد</th><th>الوحدة</th></tr></thead><tbody>${
+            sec.lines.map((l, i) => `<tr><td>${i + 1}</td><td class="n">${esc(l.name)}</td><td>${fmt(l.qty)}</td><td>${esc(l.unit)}</td></tr>`).join("")}</tbody>
+            <tfoot><tr><th colspan="2">${sec.lines.length} مادة</th><th colspan="2"></th></tr></tfoot></table>`).join("");
         const w = window.open("", "_blank");
-        if (!w) { showError("ما انفتحت الطباعة", "اسمح للنوافذ المنبثقة بالمتصفح."); return; }
-        w.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>طلبية ${o.order_no}</title><style>
-            body{font-family:Tahoma,Arial,sans-serif;margin:28px;color:#000} h1{font-size:18px;margin:0 0 6px} .m{display:flex;justify-content:space-between;font-size:13px;margin:6px 0 16px}
+        if (!w) { showError("ما انفتحت الصفحة", "اسمح للنوافذ المنبثقة بالمتصفح."); return; }
+        w.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${esc(title(label))} ${today()}</title><style>
+            body{font-family:Tahoma,Arial,sans-serif;margin:28px;color:#000} h1{font-size:18px;margin:0 0 4px} h2{font-size:15px;margin:18px 0 6px}
+            .m{display:flex;justify-content:space-between;font-size:13px;margin:6px 0 12px}
             table{width:100%;border-collapse:collapse;font-size:13px} th,td{border:1px solid #444;padding:6px 8px;text-align:center} th{background:#eee} td.n{text-align:right}
-            .sig{margin-top:40px;display:flex;justify-content:space-between;font-size:13px}</style></head><body>
-            <h1>طلبية بضاعة رقم ${o.order_no}${o.note ? ` — ${esc(o.note)}` : ""}</h1>
-            <div class="m"><span>الفرع: ${esc(branchName(o.branch_id))}</span><span>تُجهَّز من: ${esc(o.supplier_branch_id ? branchName(o.supplier_branch_id) : "الشركات")}</span><span>التاريخ: ${new Date(o.prepared_at || o.created_at).toLocaleDateString("en-GB")}</span></div>
-            <div class="m"><span>الحالة: ${STATUS[o.status].label}</span>${o.prepared_by ? `<span>جهّزه: ${esc(o.prepared_by)}</span>` : ""}</div>
-            <table><thead><tr><th>ت</th><th>المادة</th><th>العدد</th><th>الوحدة</th></tr></thead><tbody>${rowsHtml}</tbody></table>
-            <div class="sig"><span>المجهِّز: ................</span><span>المستلم (${esc(branchName(o.branch_id))}): ................</span></div>
+            .sig{margin-top:40px;display:flex;justify-content:space-between;font-size:13px} h2{page-break-after:avoid}</style></head><body>
+            <h1>${esc(title(label))}</h1><div class="m"><span>تُجهَّز من: ${esc(spare ? "الشركات" : branchName(buyerId))}</span><span>التاريخ: ${today()}</span></div>
+            ${body}<div class="sig"><span>المسؤول: ................</span><span>التوقيع: ................</span></div>
             <script>window.onload=()=>{window.print();}</script></body></html>`);
         w.document.close();
+    };
+    const toExcel = (gs: { company: string; rows: Row[] }[], label: string | null) => {
+        const secs = sections(gs);
+        if (!secs.length) { showError("الطلبية فارغة", "اكتب عدد لمادة وحدة على الأقل."); return; }
+        exportXlsx(secs.map(sec => ({ name: sec.company, rows: sec.lines.map((l, i) => ({ "ت": i + 1, "المادة": l.name, "العدد": l.qty, "الوحدة": l.unit })) })),
+            title(label).replace(/\s+/g, "_"));
+    };
+    const toWhatsapp = (gs: { company: string; rows: Row[] }[], label: string | null) => {
+        const secs = sections(gs);
+        if (!secs.length) { showError("الطلبية فارغة", "اكتب عدد لمادة وحدة على الأقل."); return; }
+        const text = [`*${title(label)}*`, `التاريخ: ${today()}`, ...secs.flatMap(sec => [
+            ...(secs.length > 1 || !label ? ["", `*${sec.company}*`] : [""]),
+            ...sec.lines.map((l, i) => `${i + 1}. ${l.name} — ${fmt(l.qty)} ${l.unit}`)])].join("\n");
+        window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener");
+    };
+    const exportBtns = (gs: { company: string; rows: Row[] }[], label: string | null, big = false) => {
+        const cls = `${big ? "px-3 py-2 text-sm" : "px-2.5 py-1.5 text-xs"} rounded-lg font-bold flex items-center gap-1.5 border`;
+        return <div className="flex flex-wrap gap-1.5 ms-auto">
+            <button type="button" onClick={() => toPdf(gs, label)} className={`${cls} border-rose-500/50 text-rose-400 hover:bg-rose-500/10`}><FileText size={14} /> PDF</button>
+            <button type="button" onClick={() => toExcel(gs, label)} className={`${cls} border-emerald-500/50 text-emerald-400 hover:bg-emerald-500/10`}><FileSpreadsheet size={14} /> Excel</button>
+            <button type="button" onClick={() => toWhatsapp(gs, label)} className={`${cls} border-green-500/50 text-green-400 hover:bg-green-500/10`}><MessageCircle size={14} /> واتساب</button>
+        </div>;
     };
     const qtyInput = (id: string, value: string, label: string) => <input inputMode="decimal" dir="ltr" value={value} onChange={e => setQty(prev => ({ ...prev, [id]: e.target.value }))}
         className="input-field w-20 py-1 text-sm font-bold" aria-label={`الطلب: ${label}`} />;
@@ -516,23 +507,22 @@ function BranchOrders({ branches, buyerId, branchName }: { branches: Branch[]; b
         {needs && (groups.length === 0 ? <div className="glass-card rounded-2xl p-8 text-center text-muted-foreground"><Check className="inline text-emerald-400 ml-1" size={18} /> ماكو مادة مبيعاتها أكثر من رصيدها بهالفترة. تكدر تضيف مواد يدوياً من فوك.</div>
         : <>
             {cur === ALL && groups.length > 1 && <div className="glass-card rounded-2xl p-3 flex flex-wrap items-center gap-3">
-                <span className="text-sm"><b>كل الشركات</b> <span className="text-muted-foreground">• {groups.length} شركة • {linesOf(groups.flatMap(g => g.rows)).length} مادة بالطلبية</span></span>
-                <button type="button" onClick={() => create(groups.flatMap(g => g.rows), null)} disabled={busy} className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold disabled:opacity-50 ms-auto">إنشاء طلبية كل الشركات</button>
+                <span className="text-sm"><b>طلبية كل الشركات</b> <span className="text-muted-foreground">• {groups.length} شركة • {linesOf(groups.flatMap(g => g.rows)).length} مادة</span></span>
+                {exportBtns(groups, null, true)}
             </div>}
             {groups.map(g => <div key={g.company} className="glass-card rounded-2xl overflow-hidden">
                 <div className="p-3 flex flex-wrap items-center gap-3 border-b border-border">
                     <b>{g.company}</b><span className="text-xs text-muted-foreground">{g.rows.length} مادة</span>
-                    <button type="button" onClick={() => create(g.rows, g.company === NONE ? null : g.company)} disabled={busy}
-                        className="px-3 py-1.5 rounded-lg border border-rose-500/60 text-rose-400 hover:bg-rose-500/10 text-xs font-bold disabled:opacity-50 ms-auto">إنشاء طلبية {g.company}</button>
+                    {exportBtns([g], g.company)}
                 </div>
                 <div className="overflow-x-auto"><table className="w-full text-sm text-right">
                     <thead className="bg-muted/60 text-muted-foreground"><tr>
-                        <th className={th}>المادة</th><th className={th}>مبيعات الفرع</th><th className={th}>رصيد الفرع</th><th className={th}>طلب سابق</th>
+                        <th className={th}>المادة</th><th className={th}>مبيعات الفرع</th><th className={th}>رصيد الفرع</th>{hasOrdered && <th className={th}>طلب سابق</th>}
                         <th className={th}>الاحتياج +{marginNum}%</th><th className={th}>الطلب</th>{!spare && <th className={th}>رصيد الكراج</th>}<th className={th}>الوحدة</th><th className="p-2.5"></th></tr></thead>
                     <tbody>{g.rows.map(r => { const v = qOf(r); return <tr key={r.id} className={`border-t border-border/60 ${r.manual ? "bg-sky-500/5" : ""} ${v > 0 ? "" : "opacity-60"}`}>
                         <td className="p-2.5 font-bold">{r.name}{r.manual && <span className="mr-2 text-[11px] font-normal text-sky-400">يدوي</span>}</td>
                         <td className={td} dir="ltr">{r.sold == null ? "—" : fmt(r.sold)}</td><td className={td} dir="ltr">{fmt(r.stock)}</td>
-                        <td className={td} dir="ltr">{r.ordered ? fmt(r.ordered) : "—"}</td><td className={`${td} font-bold`} dir="ltr">{r.manual ? "—" : fmt(r.need)}</td>
+                        {hasOrdered && <td className={td} dir="ltr">{r.ordered ? fmt(r.ordered) : "—"}</td>}<td className={`${td} font-bold`} dir="ltr">{r.manual ? "—" : fmt(r.need)}</td>
                         <td className="p-2">{qtyInput(r.id, qty[r.id] ?? String(r.manual ? 1 : r.need), r.name)}</td>
                         {!spare && <td className={td} dir="ltr">{r.garage_stock != null ? fmt(r.garage_stock) : r.manual ? "—" : <span className="text-xs text-muted-foreground">{r.garage_has ? "تعبئة ثانية" : "ما عنده"}</span>}</td>}
                         <td className="p-2.5 text-muted-foreground">{r.unit}</td>
@@ -544,30 +534,5 @@ function BranchOrders({ branches, buyerId, branchName }: { branches: Branch[]; b
             </div>)}
         </>)}
 
-        <h3 className="font-bold pt-2">الطلبات</h3>
-        {orders && (orders.length === 0 ? <div className="glass-card rounded-2xl p-6 text-center text-muted-foreground text-sm">ماكو طلبات بعد.</div>
-            : orders.map(o => <div key={o.id} className="glass-card rounded-2xl p-3 space-y-2">
-                <div className="flex flex-wrap items-center gap-2">
-                    <b>طلبية {o.order_no}</b><span className="text-sm">{branchName(o.branch_id)}</span>{o.note && <span className="text-xs px-2 py-0.5 rounded-md bg-muted">{o.note}</span>}
-                    <span className={`text-xs px-2 py-0.5 rounded-md ${STATUS[o.status].cls}`}>{STATUS[o.status].label}</span>
-                    <span className="text-xs text-muted-foreground">{new Date(o.created_at).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" })}{o.created_by ? ` • ${o.created_by}` : ""}</span>
-                    <div className="flex flex-wrap gap-1.5 ms-auto">
-                        {o.status === "draft" && <button type="button" onClick={() => move(o, "sent")} disabled={busy} className="px-3 py-1.5 rounded-lg bg-sky-600 text-white text-xs font-bold">{o.supplier_branch_id ? "إرسال للكراج" : "إرسال"}</button>}
-                        {o.status === "sent" && <button type="button" onClick={() => move(o, "prepared")} disabled={busy} className="px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-bold">تم التجهيز</button>}
-                        {o.status === "prepared" && <button type="button" onClick={() => move(o, "received")} disabled={busy} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold">استلمه الفرع</button>}
-                        {(o.status === "draft" || o.status === "sent") && <button type="button" onClick={() => move(o, "cancelled")} disabled={busy} className="px-3 py-1.5 rounded-lg border border-border text-xs font-bold">إلغاء</button>}
-                        {o.status !== "cancelled" && <button type="button" onClick={() => print(o)} className="px-3 py-1.5 rounded-lg border border-border text-xs font-bold flex items-center gap-1"><Printer size={13} /> طباعة</button>}
-                    </div>
-                </div>
-                <div className="overflow-x-auto"><table className="w-full text-xs text-right">
-                    <thead className="text-muted-foreground"><tr><th className="p-1.5">المادة</th><th className="p-1.5">الاحتياج</th><th className="p-1.5">العدد</th></tr></thead>
-                    <tbody>{o.lines.map(l => <tr key={l.id} className="border-t border-border/40">
-                        <td className="p-1.5">{l.name}</td><td className="p-1.5" dir="ltr">{l.need ? `${fmt(l.need)} ${l.unit}` : "يدوي"}</td>
-                        <td className="p-1.5">{o.status === "draft" || o.status === "sent"
-                            ? <input inputMode="decimal" dir="ltr" defaultValue={String(l.qty)} onBlur={e => { if (Number(e.target.value) !== Number(l.qty)) setLineQty(l.id, e.target.value); }} className="input-field w-20 py-0.5 text-xs" aria-label={`العدد: ${l.name}`} />
-                            : <span dir="ltr">{fmt(l.qty)}</span>} {l.unit}</td>
-                        </tr>)}</tbody>
-                </table></div>
-            </div>))}
     </div>;
 }
