@@ -8,7 +8,7 @@
 // Data: inventory_order_review / inventory_set_supplier / inventory_set_order_excluded (20261268).
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeftRight, Ban, Check, FileSpreadsheet, FileText, Loader2, MessageCircle, Plus, Printer, RefreshCw, Search, Truck, X } from "lucide-react";
+import { ArrowLeftRight, Ban, Check, ChevronDown, FileSpreadsheet, FileText, Info, Loader2, MessageCircle, Plus, Printer, RefreshCw, Search, X } from "lucide-react";
 import { matchesWords, searchWords } from "@/lib/textMatch";
 import { supabase } from "@/lib/supabase";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
@@ -60,6 +60,7 @@ export function PurchaseOrders({ branches }: { branches: Branch[] }) {
     const [company, setCompany] = useState("");
     const [edits, setEdits] = useState<Record<string, string>>({});
     const [loading, setLoading] = useState(false);
+    const [info, setInfo] = useState(false);
 
     const loadReview = useCallback(async () => {
         setLoading(true);
@@ -102,46 +103,50 @@ export function PurchaseOrders({ branches }: { branches: Branch[] }) {
     const lines = useMemo(() => (po?.rows || []).filter(r => (r.supplier || "") === current), [po, current]);
     const qtyOf = (r: PoRow) => { const e = edits[r.inventory_id]; if (e === undefined) return r.order; const n = Number(e.replace(/,/g, "")); return Number.isFinite(n) ? n : 0; };
 
-    const tabBtn = (v: typeof view, label: string, n?: number) => <button type="button" aria-pressed={view === v} onClick={() => { setView(v); setKind("all"); }}
-        className={`px-3 py-1.5 rounded-lg text-sm font-bold border ${view === v ? "bg-rose-600 text-white border-rose-600" : "border-border"}`}>{label}{n !== undefined && <span className="opacity-80"> ({n})</span>}</button>;
+    // Two main views and one «مراجعة» group (its three lists as a second row); the explanations sit behind (i).
+    const isReview = view === "review" || view === "no_supplier" || view === "conflict";
+    const reviewCount = po ? po.review.length : undefined;
+    const mainTab = (v: typeof view, label: string, active: boolean, n?: number) => <button type="button" aria-pressed={active} onClick={() => { setView(v); setKind("all"); }}
+        className={`px-4 py-2 rounded-xl text-sm font-bold transition-colors ${active ? "bg-rose-600 text-white shadow-sm" : "text-muted-foreground hover:text-foreground hover:bg-muted"}`}>
+        {label}{n !== undefined && <span className={`mr-1.5 text-[11px] px-1.5 py-0.5 rounded-md ${active ? "bg-white/20" : "bg-muted"}`}>{n}</span>}</button>;
+    const subTab = (v: typeof view, label: string, n?: number) => <button type="button" aria-pressed={view === v} onClick={() => { setView(v); setKind("all"); }}
+        className={`px-3 py-1 rounded-lg text-xs font-bold border ${view === v ? "border-rose-500 text-rose-400 bg-rose-500/10" : "border-border text-muted-foreground hover:text-foreground"}`}>
+        {label}{n !== undefined && <span className="opacity-80"> {n}</span>}</button>;
+    const INFO: Record<string, string> = {
+        companies: "الطلبية = (احتياج كل فرع + مبيعات الكراج) × (1 + الهامش) − رصيد الكراج، وتتقرّب للأعلى. احتياج الفرع = مبيعاته − رصيده. كله بتعبئة الكراج الافتراضية، والعدد يتعدّل قبل الطباعة.",
+        branches: "طلبية كل فرع من مبيعاته بس: (مبيعات الفرع − رصيده) × (1 + الهامش)، وتتقرّب للأعلى. ما تعتمد على الكراج (رصيده للعلم). كل شركة إلها كارت يطلع PDF أو Excel أو واتساب. ⇄ نقل لشركة ثانية، ✕ حذف من الطلبية، ⊘ استثناء دائم.",
+        review: "مواد يحتاجها فرع وما انحسبت بطلبية الكراج لأن الكراج ما عنده نفس الاسم. اربطها بمادة الكراج المقابلة وتنحفظ الربطة، أو «الفرع يشتريها» وتبقى بطلبية الفرع.",
+        no_supplier: "مواد انباعت وما إلها شركة (أو «شركة 1»). اختار شركتها وتنحفظ على المادة، أو استثنِها إذا ما تنشترى.",
+        conflict: "نفس المادة مسجلة على شركات مختلفة بالأفرع. اختار الشركة الصحيحة وتنحفظ بكل الأفرع.",
+    };
 
-    return <div className="space-y-4">
-        <div className="glass-card rounded-2xl p-4 space-y-3">
-            <div className="flex flex-wrap items-center gap-3">
-                <h2 className="font-bold text-lg flex items-center gap-2 me-auto"><Truck size={18} className="text-rose-500" /> طلب البضاعة</h2>
-                {view !== "branches" && <>
-                    <Pills size="sm" label="مبيعات آخر" value={days} onChange={(d: number) => setDays(d)} options={DAYS.map(d => ({ v: d, label: `${d} يوم` }))} />
-                    <button type="button" onClick={() => (view === "companies" || view === "review" ? loadPo() : loadReview())} className="p-2 rounded-xl bg-muted border border-border" title="تحديث" aria-label="تحديث"><RefreshCw size={16} /></button>
-                </>}
+    return <div className="space-y-3">
+        <div className="glass-card rounded-2xl p-2 space-y-2">
+            <div className="flex flex-wrap items-center gap-1">
+                {mainTab("companies", "من الشركات", view === "companies", po ? po.rows.length : undefined)}
+                {mainTab("branches", "طلبيات الأفرع", view === "branches")}
+                {mainTab("review", "مراجعة", isReview, reviewCount)}
+                <div className="flex items-center gap-2 ms-auto pe-1">
+                    {view !== "branches" && <Pills size="sm" value={days} onChange={(d: number) => setDays(d)} options={DAYS.map(d => ({ v: d, label: `${d} يوم` }))} />}
+                    <button type="button" onClick={() => setInfo(v => !v)} aria-pressed={info} title="شلون تنحسب" aria-label="شلون تنحسب"
+                        className={`p-2 rounded-xl border ${info ? "border-sky-500 text-sky-400" : "border-border text-muted-foreground"}`}><Info size={15} /></button>
+                    {view !== "branches" && <button type="button" onClick={() => (view === "companies" || view === "review" ? loadPo() : loadReview())} className="p-2 rounded-xl border border-border text-muted-foreground hover:text-foreground" title="تحديث" aria-label="تحديث"><RefreshCw size={15} /></button>}
+                </div>
             </div>
-            <div className="flex flex-wrap gap-2 border-t border-border pt-3">
-                {tabBtn("companies", "من الشركات", po ? po.rows.length : undefined)}
-                {tabBtn("branches", "طلبيات الأفرع")}
-                {tabBtn("review", "تحتاج مراجعة", po ? po.review.length : undefined)}
-                {tabBtn("no_supplier", "بلا مورد")}
-                {tabBtn("conflict", "شركة تختلف بين الأفرع")}
-            </div>
-            {(view === "companies" || view === "review") && <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
-                <span className="text-muted-foreground">المشتري: <b className="text-foreground">{branchName(buyerId)}</b></span>
-                <span className="flex flex-wrap items-center gap-2"><span className="text-muted-foreground">الأفرع:</span>
-                    {others.map(b => <label key={b.id} className="flex items-center gap-1 cursor-pointer">
-                        <input type="checkbox" checked={chosen.includes(b.id)} onChange={e => setPicked(e.target.checked ? [...chosen, b.id] : chosen.filter(x => x !== b.id))} /> {branchLabel(b.name)}</label>)}</span>
-                <label className="flex items-center gap-2"><span className="text-muted-foreground">هامش الأمان %</span>
-                    <input inputMode="decimal" dir="ltr" value={margin} onChange={e => setMargin(e.target.value)} className="input-field w-20 py-1 text-sm" /></label>
+            {isReview && <div className="flex flex-wrap items-center gap-1.5 px-1 pb-1">
+                {subTab("review", "ربط بالكراج", reviewCount)}{subTab("no_supplier", "بلا شركة")}{subTab("conflict", "شركة تختلف بين الأفرع")}
             </div>}
-            {view === "no_supplier" || view === "conflict" ? <>
-                <p className="text-xs text-muted-foreground">{view === "no_supplier"
-                    ? "مواد انباعت وما إلها شركة (أو «شركة 1»). اختار شركتها وتنحفظ على المادة بالمخزن، أو استثنِها إذا ما تنشترى."
-                    : "نفس المادة مسجلة على شركات مختلفة بالأفرع. اختار الشركة الصحيحة وتنحفظ على المادة بكل الأفرع."}</p>
-                {inView.length > 0 && <Pills size="sm" scroll label="النوع" value={kind} onChange={setKind}
-                    options={[{ v: "all", label: "الكل", count: counts.all }, ...KINDS.filter(k => counts[k.key]).map(k => ({ v: k.key, label: k.label, count: counts[k.key] })),
-                        ...(counts.other ? [{ v: "other", label: "غيرها", count: counts.other }] : [])]} />}
-            </> : view === "branches" ? <p className="text-xs text-muted-foreground">
-                طلبية كل فرع من مبيعاته بس: الاحتياج = (مبيعات الفرع − رصيده) × (1 + الهامش)، ويتقرّب للأعلى. ما تعتمد على الكراج، ورصيد الكراج يطلع للعلم. كل شركة إلها كارت، وكل كارت (أو كل الشركات سوه) يطلع PDF أو Excel أو يندز واتساب. احذف أي مادة من الطلبية بـ ✕، أو أضف مادة يدوياً.
-            </p>
-            : view === "companies" ? <p className="text-xs text-muted-foreground">
-                الطلبية = (احتياج كل فرع + مبيعات الكراج) × (1 + الهامش) − رصيد الكراج، وتتقرّب للأعلى. احتياج الفرع = مبيعاته − رصيده (السالب صفر). كله بتعبئة الكراج الافتراضية. العدد يتعدّل قبل الطباعة.</p>
-            : <p className="text-xs text-muted-foreground">مواد يحتاجها فرع وما انحسبت بطلبية الكراج لأن الكراج ما عنده نفس الاسم. اربطها بمادة الكراج المقابلة (الاقتراحات حسب تشابه الكلمات)، وتنحفظ الربطة وتنحسب كل مرة. إذا الكراج ما يجيبها، اختار «الفرع يشتريها»، وتبقى بطلبية الفرع نفسه.</p>}
+            {info && <p className="text-xs leading-6 text-muted-foreground bg-muted/40 rounded-xl px-3 py-2 mx-1">{INFO[view]}</p>}
+            {view === "companies" && <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs px-2 pb-1 text-muted-foreground">
+                <span className="flex flex-wrap items-center gap-2">احتياج الأفرع:
+                    {others.map(b => <label key={b.id} className={`flex items-center gap-1 cursor-pointer px-2 py-1 rounded-lg border ${chosen.includes(b.id) ? "border-rose-500/50 text-foreground" : "border-border"}`}>
+                        <input type="checkbox" className="accent-rose-600" checked={chosen.includes(b.id)} onChange={e => setPicked(e.target.checked ? [...chosen, b.id] : chosen.filter(x => x !== b.id))} /> {branchLabel(b.name)}</label>)}</span>
+                <label className="flex items-center gap-1.5">الهامش %
+                    <input inputMode="decimal" dir="ltr" value={margin} onChange={e => setMargin(e.target.value)} className="input-field w-14 py-0.5 text-xs" /></label>
+            </div>}
+            {(view === "no_supplier" || view === "conflict") && inView.length > 0 && <div className="px-1 pb-1"><Pills size="sm" scroll label="النوع" value={kind} onChange={setKind}
+                options={[{ v: "all", label: "الكل", count: counts.all }, ...KINDS.filter(k => counts[k.key]).map(k => ({ v: k.key, label: k.label, count: counts[k.key] })),
+                    ...(counts.other ? [{ v: "other", label: "غيرها", count: counts.other }] : [])]} /></div>}
         </div>
 
         {view === "companies" && <SalesSource days={days} branches={[...chosen, buyerId]} branchName={branchName} />}
@@ -165,6 +170,7 @@ function CompanyOrder({ company, companies, onCompany, lines, po, branchName, qt
     const [noteFor, setNoteFor] = useState(company);
     if (noteFor !== company) { setNoteFor(company); setNote(po.notes[company] || ""); }
     const [savingNote, setSavingNote] = useState(false);
+    const [noteOpen, setNoteOpen] = useState(false);
     const cols = po.branches.filter(b => lines.some(l => l.needs[b]));
     const kept = lines.filter(l => qtyOf(l) > 0);
     const saveNote = async () => {
@@ -196,31 +202,34 @@ function CompanyOrder({ company, companies, onCompany, lines, po, branchName, qt
         w.document.close();
     };
 
-    return <div className="space-y-3">
-        <div className="glass-card rounded-2xl p-3 flex flex-col md:flex-row md:items-end gap-3">
-            <div className="md:w-80"><Combobox label="الشركة" value={company} onChange={onCompany}
+    const th = "p-2.5 whitespace-nowrap font-medium";
+    return <div className="glass-card rounded-2xl overflow-hidden">
+        <div className="p-3 flex flex-wrap items-end gap-3 border-b border-border">
+            <div className="w-full md:w-72"><Combobox label="الشركة" value={company} onChange={onCompany}
                 options={companies.map(([c, n]) => ({ value: c, label: c || "بلا شركة", count: n }))} /></div>
-            <div className="text-sm text-muted-foreground md:ms-auto">{kept.length} مادة بالطلبية</div>
-            <button type="button" onClick={print} disabled={!kept.length} className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold disabled:opacity-50 flex items-center gap-1.5"><Printer size={15} /> طباعة الطلبية</button>
+            <span className="text-sm text-muted-foreground pb-2">{kept.length} مادة</span>
+            <button type="button" onClick={() => setNoteOpen(v => !v)} className={`text-xs pb-2 hover:underline ${po.notes[company] ? "text-sky-400" : "text-muted-foreground"}`}>
+                {po.notes[company] ? `ملاحظة: ${po.notes[company].slice(0, 40)}${po.notes[company].length > 40 ? "…" : ""}` : "+ ملاحظة الشركة"}</button>
+            <button type="button" onClick={print} disabled={!kept.length} className="ms-auto px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold disabled:opacity-50 flex items-center gap-1.5"><Printer size={15} /> طباعة</button>
         </div>
-        <div className="glass-card rounded-2xl overflow-x-auto">
+        {noteOpen && <div className="p-3 border-b border-border bg-muted/30 space-y-2">
+            <textarea value={note} onChange={e => setNote(e.target.value)} rows={2} className="input-field w-full text-sm" placeholder="طريقة التعامل والتسديد، تطلع تحت الطلبية بالطباعة. مثلاً: نقدي عند الاستلام" />
+            <button type="button" onClick={async () => { await saveNote(); setNoteOpen(false); }} disabled={savingNote || note === (po.notes[company] || "")} className="px-3 py-1.5 rounded-lg border border-border text-xs font-bold disabled:opacity-50">{savingNote ? <Loader2 size={14} className="inline animate-spin" /> : "حفظ الملاحظة"}</button>
+        </div>}
+        <div className="overflow-x-auto">
             <table className="w-full text-sm text-right">
-                <thead className="bg-muted/60 text-muted-foreground"><tr>
-                    <th className="p-2.5">المادة</th>{cols.map(b => <th key={b} className="p-2.5 whitespace-nowrap">احتياج {branchName(b)}</th>)}
-                    <th className="p-2.5 whitespace-nowrap">مبيعات الكراج</th><th className="p-2.5">المجموع</th><th className="p-2.5 whitespace-nowrap">+{po.margin}%</th>
-                    <th className="p-2.5 whitespace-nowrap">رصيد الكراج</th><th className="p-2.5">الطلبية</th><th className="p-2.5">الوحدة</th></tr></thead>
-                <tbody>{lines.map(l => <tr key={l.inventory_id} className={`border-t border-border/60 ${qtyOf(l) > 0 ? "" : "opacity-50"}`}>
-                    <td className="p-2.5 font-bold">{l.name}</td>{cols.map(b => <td key={b} className="p-2.5" dir="ltr">{l.needs[b] ? fmt(l.needs[b]) : "—"}</td>)}
-                    <td className="p-2.5" dir="ltr">{fmt(l.buyer_sales)}</td><td className="p-2.5" dir="ltr">{fmt(l.total)}</td><td className="p-2.5" dir="ltr">{fmt(l.with_margin)}</td>
-                    <td className="p-2.5" dir="ltr">{fmt(l.buyer_stock)}</td>
-                    <td className="p-2"><input inputMode="decimal" dir="ltr" value={String(qtyOf(l))} onChange={e => onEdit(l.inventory_id, e.target.value)} className="input-field w-24 py-1 text-sm font-bold" aria-label={`الطلبية: ${l.name}`} /></td>
-                    <td className="p-2.5 text-muted-foreground">{l.unit}</td></tr>)}</tbody>
+                <thead className="text-xs text-muted-foreground border-b border-border"><tr>
+                    <th className={th}>المادة</th><th className={th}>احتياج الأفرع</th><th className={th}>مبيعات الكراج</th>
+                    <th className={th}>رصيد الكراج</th><th className={th}>الطلبية</th></tr></thead>
+                <tbody>{lines.map(l => <tr key={l.inventory_id} className={`border-b border-border/40 hover:bg-muted/30 ${qtyOf(l) > 0 ? "" : "opacity-50"}`}>
+                    <td className="p-2.5 font-bold">{l.name}</td>
+                    <td className="p-2.5 text-xs text-muted-foreground">{cols.filter(b => l.needs[b]).map(b => `${branchName(b)} ${fmt(l.needs[b])}`).join(" • ") || "—"}</td>
+                    <td className="p-2.5 tabular-nums" dir="ltr">{fmt(l.buyer_sales)}</td>
+                    <td className="p-2.5 tabular-nums" dir="ltr">{fmt(l.buyer_stock)}</td>
+                    <td className="p-2 whitespace-nowrap" title={`المجموع ${fmt(l.total)} + ${po.margin}% = ${fmt(l.with_margin)} − رصيد الكراج`}>
+                        <input inputMode="decimal" dir="ltr" value={String(qtyOf(l))} onChange={e => onEdit(l.inventory_id, e.target.value)} className="input-field w-20 py-1 text-sm font-bold" aria-label={`الطلبية: ${l.name}`} />
+                        <span className="mr-2 text-xs text-muted-foreground">{l.unit}</span></td></tr>)}</tbody>
             </table>
-        </div>
-        <div className="glass-card rounded-2xl p-3 space-y-2">
-            <label className="text-sm font-bold block">ملاحظة الشركة <span className="font-normal text-xs text-muted-foreground">(طريقة التعامل والتسديد، تطلع تحت الطلبية بالطباعة)</span></label>
-            <textarea value={note} onChange={e => setNote(e.target.value)} rows={2} className="input-field w-full text-sm" placeholder="مثلاً: نقدي عند الاستلام، التسديد لـ..." />
-            <button type="button" onClick={saveNote} disabled={savingNote || note === (po.notes[company] || "")} className="px-3 py-1.5 rounded-lg border border-border text-sm font-bold disabled:opacity-50">{savingNote ? <Loader2 size={14} className="inline animate-spin" /> : "حفظ الملاحظة"}</button>
         </div>
     </div>;
 }
@@ -309,20 +318,30 @@ export function SalesSource({ days, branches, branchName }: { days: number; bran
         });
         return () => { live = false; };
     }, [days]);
+    const [expanded, setExpanded] = useState(false);
     if (!data) return null;
     const rows = data.branches.filter(b => branches.includes(b.branch_id));
     const cur = rows.find(b => b.branch_id === open);
-    return <div className="glass-card rounded-2xl p-3 space-y-2 text-xs">
-        <div className="font-bold text-sm">مصدر المبيعات <span className="font-normal text-muted-foreground">({dmy(data.period_from)} – {dmy(data.period_to)}): المربع لحد آخر تقرير مرفوع لكل فرع، والنظام للأيام اللي بعده.</span></div>
-        <div className="flex flex-wrap gap-2">{rows.map(b => <button type="button" key={b.branch_id} onClick={() => setOpen(open === b.branch_id ? null : b.branch_id)}
-            className={`text-right rounded-lg border px-2.5 py-1.5 ${open === b.branch_id ? "border-rose-500" : "border-border"}`}>
-            <b>{branchName(b.branch_id)}</b> • المربع لحد {dmy(b.murabba_until)} • {b.counted} سطر محسوب
-            {b.skipped > 0 ? <span className="text-amber-400"> • {b.skipped} ما انحسب ({fmt(b.skipped_total)} د.ع)</span> : <span className="text-emerald-400"> • كله محسوب</span>}</button>)}</div>
-        {cur && cur.skipped > 0 && <div className="overflow-x-auto max-h-64 overflow-y-auto border-t border-border pt-2">
-            <p className="text-muted-foreground mb-1">أسطر من النظام (أوامر العمل) ما ارتبطت بمادة، فما دخلت بالحساب. تنحل إذا انربطت المادة بأمر العمل، أو من ينرفع تقرير مبيعات المربع لهالأيام.</p>
-            <table className="w-full text-right"><thead className="text-muted-foreground"><tr><th className="p-1">الاسم</th><th className="p-1">السبب</th><th className="p-1">مرات</th><th className="p-1">المبلغ</th></tr></thead>
-                <tbody>{cur.skipped_lines.map((l, i) => <tr key={i} className="border-t border-border/40"><td className="p-1">{l.name}</td><td className="p-1 text-amber-400">{WHY[l.why]}</td>
-                    <td className="p-1" dir="ltr">{l.n}</td><td className="p-1" dir="ltr">{fmt(l.total)}</td></tr>)}</tbody></table></div>}
+    const skipped = rows.reduce((a, b) => a + b.skipped, 0);
+    const until = [...new Set(rows.map(b => dmy(b.murabba_until)))].join(" / ");
+    return <div className="glass-card rounded-2xl text-xs">
+        <button type="button" onClick={() => setExpanded(v => !v)} aria-expanded={expanded} className="w-full flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-right">
+            <span className="font-bold text-sm">المبيعات</span>
+            <span className="text-muted-foreground">{dmy(data.period_from)} – {dmy(data.period_to)} • المربع لحد {until} والنظام بعده</span>
+            {skipped > 0 ? <span className="text-amber-400">{skipped} سطر ما انحسب</span> : <span className="text-emerald-400">كله محسوب</span>}
+            <ChevronDown size={14} className={`ms-auto text-muted-foreground transition-transform ${expanded ? "rotate-180" : ""}`} />
+        </button>
+        {expanded && <div className="px-3 pb-3 space-y-2 border-t border-border pt-2">
+            <div className="flex flex-wrap gap-2">{rows.map(b => <button type="button" key={b.branch_id} onClick={() => setOpen(open === b.branch_id ? null : b.branch_id)}
+                className={`text-right rounded-lg border px-2.5 py-1.5 ${open === b.branch_id ? "border-rose-500" : "border-border"}`}>
+                <b>{branchName(b.branch_id)}</b> • المربع لحد {dmy(b.murabba_until)} • {b.counted} سطر
+                {b.skipped > 0 ? <span className="text-amber-400"> • {b.skipped} ما انحسب ({fmt(b.skipped_total)} د.ع)</span> : <span className="text-emerald-400"> • كله محسوب</span>}</button>)}</div>
+            {cur && cur.skipped > 0 && <div className="overflow-x-auto max-h-64 overflow-y-auto">
+                <p className="text-muted-foreground mb-1">أسطر من أوامر العمل ما ارتبطت بمادة، فما دخلت بالحساب. تنحل إذا انربطت المادة بأمر العمل، أو من ينرفع تقرير مبيعات المربع لهالأيام.</p>
+                <table className="w-full text-right"><thead className="text-muted-foreground"><tr><th className="p-1">الاسم</th><th className="p-1">السبب</th><th className="p-1">مرات</th><th className="p-1">المبلغ</th></tr></thead>
+                    <tbody>{cur.skipped_lines.map((l, k) => <tr key={k} className="border-t border-border/40"><td className="p-1">{l.name}</td><td className="p-1 text-amber-400">{WHY[l.why]}</td>
+                        <td className="p-1" dir="ltr">{l.n}</td><td className="p-1" dir="ltr">{fmt(l.total)}</td></tr>)}</tbody></table></div>}
+        </div>}
     </div>;
 }
 
@@ -346,6 +365,7 @@ function BranchOrders({ branches, buyerId, branchName }: { branches: Branch[]; b
     const lists = useNameLists([]);
     const [q, setQ] = useState("");
     const [found, setFound] = useState<Item[] | null>(null);
+    const [adding, setAdding] = useState(false);
     const [busy, setBusy] = useState(false);
     const spare = (branches.find(b => b.id === branch)?.name || "").includes("قطع الغيار");
 
@@ -478,79 +498,82 @@ function BranchOrders({ branches, buyerId, branchName }: { branches: Branch[]; b
     };
     const qtyInput = (id: string, value: string, label: string) => <input inputMode="decimal" dir="ltr" value={value} onChange={e => setQty(prev => ({ ...prev, [id]: e.target.value }))}
         className="input-field w-20 py-1 text-sm font-bold" aria-label={`الطلب: ${label}`} />;
-    const th = "p-2.5 whitespace-nowrap";
+    const th = "p-2.5 whitespace-nowrap font-medium";
     const td = "p-2.5 tabular-nums";
+    const goneN = Object.keys(gone).length;
+    const iconBtn = "p-1.5 rounded-lg text-muted-foreground transition-colors";
 
     return <div className="space-y-3">
-        <div className="glass-card rounded-2xl p-3 flex flex-wrap items-center gap-3">
-            <Pills size="sm" label="الفرع" value={branch} onChange={setBranch} options={branches.map(b => ({ v: b.id, label: branchLabel(b.name), count: countBy[b.id] || 0 }))} />
-            <Pills size="sm" label="مبيعات آخر" value={days} onChange={(d: number) => setDays(d)} options={BDAYS.map(d => ({ v: d, label: `${d} يوم` }))} />
-            <label className="flex items-center gap-2 text-sm"><span className="text-muted-foreground">الهامش %</span>
-                <input inputMode="decimal" dir="ltr" value={margin} onChange={e => setMargin(e.target.value)} className="input-field w-16 py-1 text-sm" /></label>
-            <button type="button" onClick={load} className="p-2 rounded-xl bg-muted border border-border ms-auto" title="تحديث" aria-label="تحديث">{busy ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />}</button>
-        </div>
-
-        <SalesSource days={days} branches={branches.map(b => b.id)} branchName={branchName} />
-
-        {needs && <div className="glass-card rounded-2xl p-3 space-y-3">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-                <b>طلبية {branchName(branch)}</b>
-                <span className="text-muted-foreground">{live.length} مادة • تُجهَّز من {spare ? "الشركات" : branchName(buyerId)}</span>
-                {Object.keys(gone).length > 0 && <button type="button" onClick={() => setRemoved(prev => ({ ...prev, [branch]: {} }))} className="text-xs text-sky-400 hover:underline">
-                    {Object.keys(gone).length} محذوفة من الطلبية • رجّعها</button>}
-                <div className="relative ms-auto w-full md:w-64"><Search size={14} className="absolute top-1/2 -translate-y-1/2 right-2.5 text-muted-foreground" />
-                    <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="فلترة بالاسم" className="input-field w-full py-1.5 pr-8 text-sm" /></div>
+        <div className="glass-card rounded-2xl p-3 space-y-3">
+            <div className="flex flex-wrap items-center gap-3">
+                <Pills size="sm" value={branch} onChange={setBranch} options={branches.map(b => ({ v: b.id, label: branchLabel(b.name), count: countBy[b.id] || 0 }))} />
+                <div className="flex flex-wrap items-center gap-3 ms-auto">
+                    <Pills size="sm" value={days} onChange={(d: number) => setDays(d)} options={BDAYS.map(d => ({ v: d, label: `${d} يوم` }))} />
+                    <label className="flex items-center gap-1.5 text-xs text-muted-foreground">الهامش %
+                        <input inputMode="decimal" dir="ltr" value={margin} onChange={e => setMargin(e.target.value)} className="input-field w-14 py-0.5 text-xs" /></label>
+                    <button type="button" onClick={load} className="p-2 rounded-xl border border-border text-muted-foreground hover:text-foreground" title="تحديث" aria-label="تحديث">{busy ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}</button>
+                </div>
             </div>
-            {companies.length > 0 && <Pills size="sm" scroll label="الشركة" value={cur} onChange={setCompany}
-                options={[{ v: ALL, label: "كل الشركات", count: live.length }, ...companies.map(([c, n]) => ({ v: c, label: c, count: n }))]} />}
-            <div className="relative md:w-96">
-                <Plus size={14} className="absolute top-1/2 -translate-y-1/2 right-2.5 text-muted-foreground" />
-                <input value={q} onChange={e => setQ(e.target.value)} placeholder="أضف مادة يدوياً: اكتب اسمها" className="input-field w-full py-1.5 pr-8 text-sm" aria-label="أضف مادة يدوياً" />
+            {needs && <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+                <span className="text-sm"><b>{branchName(branch)}</b> <span className="text-muted-foreground text-xs">• {live.length} مادة • من {spare ? "الشركات" : branchName(buyerId)}</span></span>
+                {goneN > 0 && <button type="button" onClick={() => setRemoved(prev => ({ ...prev, [branch]: {} }))} className="text-xs text-sky-400 hover:underline">{goneN} محذوفة • رجّعها</button>}
+                <div className="flex items-center gap-2 ms-auto w-full md:w-auto">
+                    <div className="relative flex-1 md:w-56"><Search size={14} className="absolute top-1/2 -translate-y-1/2 right-2.5 text-muted-foreground" />
+                        <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="فلترة بالاسم" className="input-field w-full py-1.5 pr-8 text-sm" /></div>
+                    <button type="button" onClick={() => { setAdding(v => !v); setQ(""); setFound(null); }} aria-pressed={adding}
+                        className={`px-3 py-1.5 rounded-xl border text-sm font-bold flex items-center gap-1 whitespace-nowrap ${adding ? "border-sky-500 text-sky-400" : "border-border"}`}><Plus size={14} /> مادة</button>
+                </div>
+            </div>}
+            {needs && adding && <div className="relative md:w-[28rem]">
+                <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder={`اكتب اسم مادة من مخزن ${branchName(branch)}`} className="input-field w-full py-1.5 text-sm" aria-label="أضف مادة يدوياً" />
                 {found && <div className="absolute z-20 mt-1 w-full max-h-72 overflow-y-auto rounded-xl border border-border bg-background shadow-xl">
                     {found.length === 0 ? <div className="p-3 text-xs text-muted-foreground">ماكو مادة بهالاسم بمخزن {branchName(branch)}.</div>
                     : found.map(it => <button type="button" key={it.target_inventory_id} onClick={() => addManual(it)} className="w-full text-right px-3 py-2 text-sm hover:bg-muted border-b border-border/40 last:border-0">
                         <div className="font-bold">{it.name}</div>
                         <div className="text-xs text-muted-foreground">{it.supplier || NONE} • الرصيد {fmt(it.stock)} {it.unit}</div></button>)}
                 </div>}
-            </div>
-        </div>}
+            </div>}
+            {needs && companies.length > 0 && <Pills size="sm" scroll value={cur} onChange={setCompany}
+                options={[{ v: ALL, label: "كل الشركات", count: live.length }, ...companies.map(([c, n]) => ({ v: c, label: c, count: n }))]} />}
+        </div>
 
-        {needs && (groups.length === 0 ? <div className="glass-card rounded-2xl p-8 text-center text-muted-foreground"><Check className="inline text-emerald-400 ml-1" size={18} /> ماكو مادة مبيعاتها أكثر من رصيدها بهالفترة. تكدر تضيف مواد يدوياً من فوك.</div>
+        <SalesSource days={days} branches={branches.map(b => b.id)} branchName={branchName} />
+
+        {needs && (groups.length === 0 ? <div className="glass-card rounded-2xl p-8 text-center text-muted-foreground"><Check className="inline text-emerald-400 ml-1" size={18} /> ماكو مادة مبيعاتها أكثر من رصيدها بهالفترة. تكدر تضيف مادة بزر «+ مادة».</div>
         : <>
-            {cur === ALL && groups.length > 1 && <div className="glass-card rounded-2xl p-3 flex flex-wrap items-center gap-3">
-                <span className="text-sm"><b>طلبية كل الشركات</b> <span className="text-muted-foreground">• {groups.length} شركة • {linesOf(groups.flatMap(g => g.rows)).length} مادة</span></span>
+            {cur === ALL && groups.length > 1 && <div className="glass-card rounded-2xl px-3 py-2.5 flex flex-wrap items-center gap-3 border border-rose-500/20">
+                <span className="text-sm"><b>كل الشركات</b> <span className="text-muted-foreground text-xs">• {groups.length} شركة • {linesOf(groups.flatMap(g => g.rows)).length} مادة بالطلبية</span></span>
                 {exportBtns(groups, null, true)}
             </div>}
             {groups.map(g => <div key={g.company} className="glass-card rounded-2xl overflow-hidden">
-                <div className="p-3 flex flex-wrap items-center gap-3 border-b border-border">
+                <div className="px-3 py-2.5 flex flex-wrap items-center gap-3 border-b border-border">
                     <b>{g.company}</b><span className="text-xs text-muted-foreground">{g.rows.length} مادة</span>
                     {exportBtns([g], g.company)}
                 </div>
                 <div className="overflow-x-auto"><table className="w-full text-sm text-right">
-                    <thead className="bg-muted/60 text-muted-foreground"><tr>
-                        <th className={th}>المادة</th><th className={th}>مبيعات الفرع</th><th className={th}>رصيد الفرع</th>{hasOrdered && <th className={th}>طلب سابق</th>}
-                        <th className={th}>الاحتياج +{marginNum}%</th><th className={th}>الطلب</th>{!spare && <th className={th}>رصيد الكراج</th>}<th className={th}>الوحدة</th><th className="p-2.5"></th></tr></thead>
-                    <tbody>{g.rows.map(r => { const v = qOf(r); return <tr key={r.id} className={`border-t border-border/60 ${r.manual ? "bg-sky-500/5" : ""} ${v > 0 ? "" : "opacity-60"}`}>
+                    <thead className="text-xs text-muted-foreground border-b border-border"><tr>
+                        <th className={th}>المادة</th><th className={th}>مبيعات الفرع</th><th className={th}>رصيده</th>{hasOrdered && <th className={th}>طلب سابق</th>}
+                        <th className={th}>الاحتياج</th><th className={th}>الطلب</th>{!spare && <th className={th}>رصيد الكراج</th>}<th className="p-2.5 w-px"></th></tr></thead>
+                    <tbody>{g.rows.map(r => { const v = qOf(r); return <tr key={r.id} className={`group border-b border-border/40 hover:bg-muted/30 ${r.manual ? "bg-sky-500/5" : ""} ${v > 0 ? "" : "opacity-50"}`}>
                         <td className="p-2.5 font-bold">{r.name}{r.manual && <span className="mr-2 text-[11px] font-normal text-sky-400">يدوي</span>}
                             {moving?.id === r.id && <div className="mt-2 flex flex-wrap items-end gap-2 font-normal">
-                                <div className="w-64"><NameSelect label="نقل لشركة" what="شركة" value={moving.to} names={lists.suppliers.filter(x => x.name !== "شركة 1")} onChange={v => setMoving({ id: r.id, to: v })} /></div>
+                                <div className="w-64"><NameSelect label="نقل لشركة" what="شركة" value={moving.to} names={lists.suppliers.filter(x => x.name !== "شركة 1")} onChange={x => setMoving({ id: r.id, to: x })} /></div>
                                 <button type="button" onClick={() => moveTo(r, moving.to)} disabled={!moving.to} className="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold disabled:opacity-50">نقل</button>
                                 <button type="button" onClick={() => setMoving(null)} className="px-3 py-1.5 rounded-lg border border-border text-xs">إلغاء</button>
                             </div>}</td>
                         <td className={td} dir="ltr">{r.sold == null ? "—" : fmt(r.sold)}</td><td className={td} dir="ltr">{fmt(r.stock)}</td>
-                        {hasOrdered && <td className={td} dir="ltr">{r.ordered ? fmt(r.ordered) : "—"}</td>}<td className={`${td} font-bold`} dir="ltr">{r.manual ? "—" : fmt(r.need)}</td>
-                        <td className="p-2">{qtyInput(r.id, qty[r.id] ?? String(r.manual ? 1 : r.need), r.name)}</td>
+                        {hasOrdered && <td className={td} dir="ltr">{r.ordered ? fmt(r.ordered) : "—"}</td>}
+                        <td className={`${td} text-muted-foreground`} dir="ltr">{r.manual ? "—" : fmt(r.need)}</td>
+                        <td className="p-2 whitespace-nowrap">{qtyInput(r.id, qty[r.id] ?? String(r.manual ? 1 : r.need), r.name)}<span className="mr-2 text-xs text-muted-foreground">{r.unit}</span></td>
                         {!spare && <td className={td} dir="ltr">{r.garage_stock != null ? fmt(r.garage_stock) : r.manual ? "—" : <span className="text-xs text-muted-foreground">{r.garage_has ? "تعبئة ثانية" : "ما عنده"}</span>}</td>}
-                        <td className="p-2.5 text-muted-foreground">{r.unit}</td>
-                        <td className="p-2 whitespace-nowrap">
-                            <button type="button" onClick={() => setMoving({ id: r.id, to: "" })} title="نقل لشركة ثانية" aria-label={`نقل ${r.name} لشركة ثانية`} className="p-1.5 rounded-lg hover:bg-sky-500/10 text-sky-400"><ArrowLeftRight size={15} /></button>
-                            <button type="button" onClick={() => drop(r)} title="احذفها من هالطلبية" aria-label={`احذف ${r.name} من الطلبية`} className="p-1.5 rounded-lg hover:bg-rose-500/10 text-rose-400"><X size={15} /></button>
-                            {!r.manual && <button type="button" onClick={() => exclude(r)} title="ما تطلع بأي طلبية بعد" className="mr-1 text-[11px] text-muted-foreground hover:text-rose-400 hover:underline">استثنِ دائماً</button>}
+                        <td className="p-1.5 whitespace-nowrap">
+                            <button type="button" onClick={() => setMoving({ id: r.id, to: "" })} title="نقل لشركة ثانية" aria-label={`نقل ${r.name} لشركة ثانية`} className={`${iconBtn} hover:text-sky-400 hover:bg-sky-500/10`}><ArrowLeftRight size={15} /></button>
+                            <button type="button" onClick={() => drop(r)} title="احذفها من هالطلبية" aria-label={`احذف ${r.name} من الطلبية`} className={`${iconBtn} hover:text-rose-400 hover:bg-rose-500/10`}><X size={15} /></button>
+                            {!r.manual && <button type="button" onClick={() => exclude(r)} title="استثنِ دائماً: ما تطلع بأي طلبية بعد" aria-label={`استثنِ ${r.name} دائماً`} className={`${iconBtn} hover:text-amber-400 hover:bg-amber-500/10`}><Ban size={15} /></button>}
                         </td></tr>; })}</tbody>
                 </table></div>
             </div>)}
         </>)}
-
     </div>;
 }
 
