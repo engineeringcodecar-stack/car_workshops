@@ -227,8 +227,8 @@ function CompanyOrder({ company, companies, onCompany, lines, po, branchName, qt
                     <td className="p-2.5 tabular-nums" dir="ltr">{fmt(l.buyer_sales)}</td>
                     <td className="p-2.5 tabular-nums" dir="ltr">{fmt(l.buyer_stock)}</td>
                     <td className="p-2 whitespace-nowrap" title={`المجموع ${fmt(l.total)} + ${po.margin}% = ${fmt(l.with_margin)} − رصيد الكراج`}>
-                        <input inputMode="decimal" dir="ltr" value={String(qtyOf(l))} onChange={e => onEdit(l.inventory_id, e.target.value)} className="input-field w-20 py-1 text-sm font-bold" aria-label={`الطلبية: ${l.name}`} />
-                        <span className="mr-2 text-xs text-muted-foreground">{l.unit}</span></td></tr>)}</tbody>
+                        <div className="flex items-center gap-2"><input inputMode="decimal" dir="ltr" value={String(qtyOf(l))} onChange={e => onEdit(l.inventory_id, e.target.value)} className="input-field !w-20 py-1 text-sm font-bold" aria-label={`الطلبية: ${l.name}`} />
+                        <span className="text-xs text-muted-foreground">{l.unit}</span></div></td></tr>)}</tbody>
             </table>
         </div>
     </div>;
@@ -497,7 +497,7 @@ function BranchOrders({ branches, buyerId, branchName }: { branches: Branch[]; b
         </div>;
     };
     const qtyInput = (id: string, value: string, label: string) => <input inputMode="decimal" dir="ltr" value={value} onChange={e => setQty(prev => ({ ...prev, [id]: e.target.value }))}
-        className="input-field w-20 py-1 text-sm font-bold" aria-label={`الطلب: ${label}`} />;
+        className="input-field !w-20 py-1 text-sm font-bold" aria-label={`الطلب: ${label}`} />;
     const th = "p-2.5 whitespace-nowrap font-medium";
     const td = "p-2.5 tabular-nums";
     const goneN = Object.keys(gone).length;
@@ -564,7 +564,7 @@ function BranchOrders({ branches, buyerId, branchName }: { branches: Branch[]; b
                         <td className={td} dir="ltr">{r.sold == null ? "—" : fmt(r.sold)}</td><td className={td} dir="ltr">{fmt(r.stock)}</td>
                         {hasOrdered && <td className={td} dir="ltr">{r.ordered ? fmt(r.ordered) : "—"}</td>}
                         <td className={`${td} text-muted-foreground`} dir="ltr">{r.manual ? "—" : fmt(r.need)}</td>
-                        <td className="p-2 whitespace-nowrap">{qtyInput(r.id, qty[r.id] ?? String(r.manual ? 1 : r.need), r.name)}<span className="mr-2 text-xs text-muted-foreground">{r.unit}</span></td>
+                        <td className="p-2"><div className="flex items-center gap-2">{qtyInput(r.id, qty[r.id] ?? String(r.manual ? 1 : r.need), r.name)}<span className="text-xs text-muted-foreground whitespace-nowrap">{r.unit}</span></div></td>
                         {!spare && <td className={td} dir="ltr">{r.garage_stock != null ? fmt(r.garage_stock) : r.manual ? "—" : <span className="text-xs text-muted-foreground">{r.garage_has ? "تعبئة ثانية" : "ما عنده"}</span>}</td>}
                         <td className="p-1.5 whitespace-nowrap">
                             <button type="button" onClick={() => setMoving({ id: r.id, to: "" })} title="نقل لشركة ثانية" aria-label={`نقل ${r.name} لشركة ثانية`} className={`${iconBtn} hover:text-sky-400 hover:bg-sky-500/10`}><ArrowLeftRight size={15} /></button>
