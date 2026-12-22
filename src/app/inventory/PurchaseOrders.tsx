@@ -398,6 +398,15 @@ function BranchOrders({ branches, buyerId, branchName }: { branches: Branch[]; b
         setQty(prev => ({ ...prev, [it.target_inventory_id]: "1" }));
         setQ(""); setFound(null);
     };
+    // Not an item to order (a service written as a product, something never bought): out of every order for good.
+    const exclude = async (l: NeedLine) => {
+        if (!(await showConfirm("استثناء من الطلبات", `«${l.name}» ما تطلع بأي طلبية بعد لهذا الفرع. تكدر ترجعها من بطاقة المادة.`, "استثنِ"))) return;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inventory_set_order_excluded is not in the generated types
+        const { error } = await (supabase as any).rpc("inventory_set_order_excluded", { p_ids: [l.target_inventory_id], p_excluded: true });
+        if (error) { showError("ما انحفظ", error.message); return; }
+        setNeeds(prev => (prev || []).filter(x => x.target_inventory_id !== l.target_inventory_id));
+        showSuccess("انستثنت", `«${l.name}» ما تطلع بالطلبات.`);
+    };
     const create = async () => {
         if (!picked.length) { showError("الطلب فارغ", "اكتب عدد لمادة وحدة على الأقل."); return; }
         setBusy(true);
@@ -473,7 +482,8 @@ function BranchOrders({ branches, buyerId, branchName }: { branches: Branch[]; b
                     <th className={th}>الاحتياج +{marginNum}%</th><th className={th}>الطلب</th>{!spare && <th className={th}>رصيد الكراج</th>}<th className={th}>الوحدة</th></tr></thead>
                 <tbody>
                     {shown.map(l => { const v = qOf(l); return <tr key={l.target_inventory_id} className={`border-t border-border/60 ${v > 0 ? "" : "opacity-60"}`}>
-                        <td className="p-2.5 font-bold">{l.name}</td>
+                        <td className="p-2.5 font-bold">{l.name}
+                            <button type="button" onClick={() => exclude(l)} title="ما تطلع بأي طلبية بعد" className="mr-2 text-[11px] font-normal text-muted-foreground hover:text-rose-400 hover:underline">استثنِ</button></td>
                         <td className={td} dir="ltr">{fmt(l.sold)}</td><td className={td} dir="ltr">{fmt(l.stock)}</td>
                         <td className={td} dir="ltr">{l.ordered ? fmt(l.ordered) : "—"}</td><td className={`${td} font-bold`} dir="ltr">{fmt(l.need)}</td>
                         <td className="p-2">{qtyInput(l.target_inventory_id, qty[l.target_inventory_id] ?? String(l.need), l.name)}</td>
