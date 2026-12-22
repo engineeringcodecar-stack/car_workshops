@@ -476,7 +476,8 @@ function BranchOrders({ branches, buyerId, branchName }: { branches: Branch[]; b
                     <th className={th}>يتحوّل هسه</th><th className={th}>ينتظر الشراء</th><th className={th}>الوحدة</th></tr></thead>
                 <tbody>
                     {shown.map(l => { const v = qOf(l); return <tr key={l.target_inventory_id} className={`border-t border-border/60 ${v > 0 ? "" : "opacity-60"}`}>
-                        <td className="p-2.5 font-bold">{l.name}{l.shared && <span className="mr-2 text-[11px] font-normal text-amber-400">مقسوم على الأفرع</span>}</td>
+                        <td className="p-2.5 font-bold">{l.name}{l.available <= 0 ? <span className="mr-2 text-[11px] font-normal text-rose-400">الكراج ما عنده</span>
+                            : l.shared && <span className="mr-2 text-[11px] font-normal text-amber-400">مقسوم على الأفرع</span>}</td>
                         <td className={td} dir="ltr">{fmt(l.branch_sold)}</td><td className={td} dir="ltr">{fmt(l.branch_stock)}</td>
                         <td className={td} dir="ltr">{l.ordered ? fmt(l.ordered) : "—"}</td><td className={`${td} font-bold`} dir="ltr">{fmt(l.need)}</td>
                         <td className={td} dir="ltr">{fmt(l.garage_stock)}</td><td className={td} dir="ltr">{fmt(l.available)}</td>
