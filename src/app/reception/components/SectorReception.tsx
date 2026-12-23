@@ -9,7 +9,7 @@ import { useState, useEffect, useRef } from "react";
 import StockMaterials, { ExtraLinePicker, ServiceLineRow, isMaterialLine, isServiceLine, isStockLine, extraLineOf } from "./StockMaterials";
 import { MAIN_SERVICES, SECTOR_FORM_SERVICES as SECTOR_BRANCH_SERVICES, SERVICE_ESTIMATED_MINUTES, makeService, sumMultiProduct, priceFields, applyServiceDetail, type ServiceEntry } from "@/lib/workOrderServices";
 import ServiceDetailEditor from "@/components/services/ServiceDetailEditor";
-import { useBranchStock, stockHits, linkStock, hasStockLink, withPackField, StockHitList, PackSelect, OutOfStockTag, typedLinesOf, typedMaterialProblem } from "./serviceStock";
+import { useBranchStock, stockHits, linkStock, priceLocked, withPackField, StockHitList, PackSelect, OutOfStockTag, typedLinesOf, typedMaterialProblem } from "./serviceStock";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { useAuth } from "@/lib/AuthProvider";
@@ -1694,7 +1694,7 @@ export default function SectorReception({
                                                                                 <input
                                                                                     type="text" inputMode="numeric"
                                                                                     placeholder="سعر الوحدة"
-                                                                                readOnly={hasStockLink(entry, k)}
+                                                                                readOnly={priceLocked(entry, k)}
                                                                                     className="input-field text-xs py-1.5 w-full text-left"
                                                                                     dir="ltr"
                                                                                     value={withCommas(entry.details[priceKey] || "")}
@@ -1775,7 +1775,7 @@ export default function SectorReception({
                                                                     <input
                                                                         type={df.key === 'unitPrice' || df.key === 'qty' ? "number" : "text"}
                                                                         placeholder={df.label}
-                                                                    readOnly={df.key === "unitPrice" && hasStockLink(entry)}
+                                                                    readOnly={df.key === "unitPrice" && priceLocked(entry)}
                                                                         className="input-field text-xs py-1.5 w-full"
                                                                         value={entry.details[df.key] || ""}
                                                                         onChange={e => {

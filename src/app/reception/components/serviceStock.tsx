@@ -7,12 +7,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { fetchAllPaged } from "@/lib/paged";
-import { formatInventoryStock, getBaseUnit, isServiceItem, isServiceKind, packagingOptions, withItemKind, type InventoryPackaging } from "@/lib/inventory";
+import { formatInventoryStock, getBaseUnit, hasNoStock, isServiceKind, packagingOptions, withItemKind, type InventoryPackaging } from "@/lib/inventory";
 import { matchesWords, searchWords } from "@/lib/textMatch";
 import { exactName } from "@/lib/murabbaImport";
 
 export type StockItem = InventoryPackaging & { id: string; name: string; item_code: string | null; murabba_id: string | null; category?: string | null; item_kind?: string | null };
-export type StockLink = { inventory_id: string; name: string; packageUnit: string };
+export type StockLink = { inventory_id: string; name: string; packageUnit: string; service?: boolean };
 type Entry = { details: Record<string, string>; price: string; stock?: Record<string, StockLink> };
 
 /** Every stock item of a branch with its packaging, paged past the 1,000-row cap. */
@@ -45,12 +45,13 @@ export function useBranchStock(branchId: string) {
 const inStock = (i: StockItem) => isServiceKind(i) || Number(i.quantity || 0) > 0;
 
 /** Branch items matching what was typed (name or code), in-stock ones first. Out-of-stock ones are
- *  listed too, marked «نافد», and can be picked: the balance then reads negative (20261215). */
+ *  listed too, marked «نافد», and can be picked: the balance then reads negative (20261215).
+ *  Labour and services come after the materials, with their own room in the list (Abbas 2026-12-24). */
 export function stockHits(items: StockItem[], text: string, limit = 6): StockItem[] {
     const words = searchWords(text); // every word anywhere, any order, one Arabic spelling
-    // Labour and services are not materials (byId still holds them, so an old link keeps its name).
-    const hit = items.filter(i => !isServiceItem(i) && matchesWords(words, i.name, i.murabba_id, i.item_code));
-    return [...hit.filter(inStock), ...hit.filter(i => !inStock(i))].slice(0, limit);
+    const all = items.filter(i => matchesWords(words, i.name, i.murabba_id, i.item_code));
+    const hit = all.filter(i => !hasNoStock(i));
+    return [...[...hit.filter(inStock), ...hit.filter(i => !inStock(i))].slice(0, limit), ...(text.trim() ? all.filter(hasNoStock).slice(0, limit) : [])];
 }
 
 /** Under a material typed by hand (not linked to the stock): a new one is refused on save. */
@@ -125,7 +126,7 @@ export function linkStock<T extends Entry>(entry: T, field: string, item: StockI
     const pack = unit || getBaseUnit(item);
     const price = packagingOptions(item).find(o => o.unit === pack)?.price;
     const details = { ...entry.details, [field]: item.name, [packKey(field)]: pack, [unitPriceKey(field)]: price != null ? String(price) : "" };
-    return { ...entry, details, price: recompute(field, details, entry.price), stock: { ...(entry.stock || {}), [field]: { inventory_id: item.id, name: item.name, packageUnit: pack } } };
+    return { ...entry, details, price: recompute(field, details, entry.price), stock: { ...(entry.stock || {}), [field]: { inventory_id: item.id, name: item.name, packageUnit: pack, ...(isServiceKind(item) ? { service: true } : {}) } } };
 }
 
 /** Drop the link when the material's name was changed by hand (or the row removed). */
@@ -139,8 +140,9 @@ export function unlinkIfRenamed<T extends Entry>(entry: T, field: string): T {
     return { ...entry, details, stock };
 }
 
-export const hasStockLink = (entry: Entry, field?: string) =>
-    field ? !!entry.stock?.[field] : !!entry.stock && Object.keys(entry.stock).length > 0;
+/** The unit price of a linked material is the stock's; a service's («مادة خدمية») is set on the order. */
+export const priceLocked = (entry: Entry, field?: string) =>
+    field ? !!entry.stock?.[field] && !entry.stock[field].service : Object.values(entry.stock || {}).some(l => !l.service);
 
 /** Field list with a «التعبئة» pseudo-field right after a linked material name. */
 export const PACK_FIELD = "__pack";

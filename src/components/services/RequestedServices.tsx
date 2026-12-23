@@ -42,7 +42,7 @@ const str = (v: unknown) => String(v ?? "").trim();
 const num = (v: unknown) => { const n = Number(String(v ?? "").replace(/,/g, "")); return isFinite(n) ? n : 0; };
 
 /** A material of a line: its name, the stock item it is linked to (if any), packaging and count. */
-export type Material = { name: string; linked: boolean; inventoryId?: string; pack: string; qty: string };
+export type Material = { name: string; linked: boolean; service?: boolean; inventoryId?: string; pack: string; qty: string };
 
 /** The materials of one reception service (selected_services[0].services[key]), from its fields:
  *  one per product row (prod_N) for المضافات/المساحات/الإطارات, otherwise the brand/type field. */
@@ -53,7 +53,7 @@ export function materialsOf(value: any): Material[] {
     if (prods.length > 0) {
         return prods.map(k => {
             const suf = k.slice(5);
-            return { name: str(d[k]), linked: !!stock[k], inventoryId: stock[k]?.inventory_id, pack: str(d[`pack_${suf}`]) || str(stock[k]?.packageUnit), qty: str(d[`qty_${suf}`]) || "1" };
+            return { name: str(d[k]), linked: !!stock[k], service: !!stock[k]?.service, inventoryId: stock[k]?.inventory_id, pack: str(d[`pack_${suf}`]) || str(stock[k]?.packageUnit), qty: str(d[`qty_${suf}`]) || "1" };
         });
     }
     const field = str(d.brand) ? "brand" : str(d.type) ? "type" : "";
@@ -61,7 +61,7 @@ export function materialsOf(value: any): Material[] {
         .filter(Boolean).join(" · ");
     const qty = str(d.qty) || str(d.liters);
     const pack = str(d.pack) || (field ? str(stock[field]?.packageUnit) : "") || (str(d.liters) && !str(d.qty) ? "لتر" : "");
-    return name || qty ? [{ name, linked: !!(field && stock[field]), inventoryId: field ? stock[field]?.inventory_id : undefined, pack, qty }] : [];
+    return name || qty ? [{ name, linked: !!(field && stock[field]), service: !!(field && stock[field]?.service), inventoryId: field ? stock[field]?.inventory_id : undefined, pack, qty }] : [];
 }
 
 /** The order's lines, from the fields of selected_services. */

@@ -10,7 +10,7 @@ import { showSuccess, showError, showConfirm } from "@/lib/alerts";
 import { digitsOnly, decimalsOnly, withCommasDecimal } from "@/lib/format";
 import { useContracts } from "@/lib/contracts";
 import type { Json } from "@/lib/types";
-import { formatInventoryStock, isServiceItem, isServiceKind, priceForPackage, stockUnitsPerPackage, withItemKind } from "@/lib/inventory";
+import { formatInventoryStock, hasNoStock, isServiceKind, priceForPackage, stockUnitsPerPackage, withItemKind } from "@/lib/inventory";
 import { fetchAllPaged } from "@/lib/paged";
 import ContractBanner from "@/components/ContractBanner";
 import { ShoppingCart, ArrowRight, Plus, Minus, Trash2, Printer, Loader2, CheckCircle2, Search, Receipt, AlertTriangle } from "lucide-react";
@@ -204,8 +204,10 @@ export default function SaleForm({
     const stockMatches = (text: string) => {
         // Every word anywhere in the name or code, in any order («لكوي رصاصي»), one Arabic spelling.
         const words = searchWords(text);
-        const hit = inventoryProducts.filter(item => !isServiceItem(item) && matchesWords(words, item.name, item.item_code, (item as { murabba_id?: string | null }).murabba_id));
-        return [...hit.filter(item => Number(item.quantity) > 0), ...hit.filter(item => !(Number(item.quantity) > 0))].slice(0, 8);
+        const hit = inventoryProducts.filter(item => matchesWords(words, item.name, item.item_code, (item as { murabba_id?: string | null }).murabba_id));
+        // Labour and services have no balance: listed after the materials in stock, before the ones that ran out.
+        const rank = (item: InventoryProduct) => hasNoStock(item) ? 1 : Number(item.quantity) > 0 ? 0 : 2;
+        return [0, 1, 2].flatMap(r => hit.filter(item => rank(item) === r)).slice(0, 10);
     };
     const hits = stockMatches(search);
 

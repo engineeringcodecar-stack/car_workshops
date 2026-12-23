@@ -6,7 +6,7 @@
 // reception forms and by «إضافة خدمة» on the work-order page, so all three save the same shape.
 import { useState } from "react";
 import { withCommas, digitsOnly, decimalsOnly } from "@/lib/format";
-import { stockHits, linkStock, hasStockLink, withPackField, StockHitList, PackSelect, OutOfStockTag, type StockItem } from "@/app/reception/components/serviceStock";
+import { stockHits, linkStock, priceLocked, withPackField, StockHitList, PackSelect, OutOfStockTag, type StockItem } from "@/app/reception/components/serviceStock";
 import { priceFields, sumMultiProduct, type ServiceEntry, type DetailField } from "@/lib/workOrderServices";
 
 type BranchStock = { items: StockItem[]; byId: Map<string, StockItem> };
@@ -85,7 +85,7 @@ export default function ServiceDetailEditor<T extends ServiceEntry>({ svc, entry
                                     value={entry.details[k.replace("prod_", "qty_")] || ""} onChange={e => onDetail(k.replace("prod_", "qty_"), decimalsOnly(e.target.value))} />
                             </div>
                             <div className={`flex items-center gap-1 ${width("w-24")}`}>
-                                <input type="text" inputMode="numeric" placeholder="سعر الوحدة" readOnly={hasStockLink(entry, k)} className="input-field text-xs py-1.5 w-full text-left" dir="ltr"
+                                <input type="text" inputMode="numeric" placeholder="سعر الوحدة" readOnly={priceLocked(entry, k)} className="input-field text-xs py-1.5 w-full text-left" dir="ltr"
                                     value={withCommas(entry.details[priceKey] || "")} onChange={e => onDetail(priceKey, digitsOnly(e.target.value))} />
                             </div>
                             {i > 0 && (
@@ -138,7 +138,7 @@ export default function ServiceDetailEditor<T extends ServiceEntry>({ svc, entry
                         <input
                             type={df.key === "unitPrice" || df.key === "qty" ? "number" : "text"}
                             placeholder={df.label}
-                            readOnly={df.key === "unitPrice" && hasStockLink(entry)}
+                            readOnly={df.key === "unitPrice" && priceLocked(entry)}
                             className="input-field text-xs py-1.5 w-full"
                             value={entry.details[df.key] || ""}
                             onChange={e => onDetail(df.key, e.target.value)}

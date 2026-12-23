@@ -39,7 +39,7 @@ export function prepList(selected: unknown): PrepList {
                 if (NO_MATERIAL_KEYS.has(key)) { withoutMaterials.push({ service, added }); return; }
                 const named = materialsOf(value).filter(m => m.name);
                 if (named.length === 0) materials.push({ service, added, material: null });
-                else named.forEach(m => materials.push({ service, added, material: m }));
+                else named.forEach(m => m.service ? withoutMaterials.push({ service: m.name, added }) : materials.push({ service, added, material: m }));
             });
             Object.entries(FREE_NAMES).forEach(([key, label]) => { if (svc.freeServices?.[key]) withoutMaterials.push({ service: label, added: false }); });
             ((svc.customServices || []) as any[]).forEach(cs => {
