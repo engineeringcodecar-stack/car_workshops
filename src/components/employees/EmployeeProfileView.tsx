@@ -372,7 +372,7 @@ export default function EmployeeProfileView({ id, embedded = false }: { id: stri
     // in the address, so a reload or the back button returns to the same place.
     const secQ = urlQuery.get("sec");
     const sec: SecKey | null = secQ && SECTIONS.some(x => x.key === secQ) ? secQ as SecKey : null;
-    const openSec = (k: SecKey | null) => { setUrlQuery({ sec: k }); window.scrollTo({ top: 0, behavior: "smooth" }); };
+    const openSec = (k: SecKey | null) => { setUrlQuery({ sec: k }); setTimeout(() => document.getElementById("profile-sections")?.scrollIntoView({ behavior: "smooth", block: "start" }), 0); };
     const openComplaints = complaintsInPeriod.filter(c => c.status !== "تم الحل").length + problemsInPeriod.filter(f => !f.resolved_at).length;
     const reachedTargets = targetsInPeriod.filter(t => progressOf(t).percent >= 100).length;
     const praiseN = feedbackInPeriod.filter(f => f.kind === "praise").length, priceN = feedbackInPeriod.filter(f => f.kind === "price").length;
@@ -427,6 +427,7 @@ export default function EmployeeProfileView({ id, embedded = false }: { id: stri
         </section>
         <p className="text-xs text-muted-foreground -mt-3">الأرقام للفترة: {periodLabel}</p>
 
+        <div id="profile-sections" className="scroll-mt-24" />
         {!sec ? <section className="grid grid-cols-2 lg:grid-cols-3 gap-3">
             {SECTIONS.map(x => { const Icon = x.icon, info = secInfo[x.key]; return <button key={x.key} type="button" onClick={() => openSec(x.key)}
                 className="group text-start glass-card rounded-2xl p-4 border border-border hover:border-rose-500/50 hover:shadow-md transition flex flex-col gap-3 min-h-[8.5rem] min-w-0">
