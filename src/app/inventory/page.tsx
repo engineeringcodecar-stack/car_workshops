@@ -121,6 +121,8 @@ export default function InventoryPage() {
     // Abbas: the stock shows for every account (its own branch; Owner/Admin every branch). Technicians keep their own pages.
     const isAuthorized = isAdmin || (!!employeeRole && employeeRole !== "Technician" && (Array.isArray(allowedPages) ? allowedPages.includes("inventory") : true));
     const allBranches = can("inventory.all_branches");
+    // «الملخص المخزني» and «طلب البضاعة»: Owner/Admin, or an account given the tab (الإعدادات → الصلاحيات → المخزن).
+    const canSummary = can("inventory.summary"), canOrders = can("inventory.orders");
     const canAdd = can("inventory.add"), canDelete = can("inventory.delete");
     const canImport = can("inventory.import") && can("inventory.price_sell") && can("inventory.price_purchase");
     const [adding, setAdding] = useState(false);
@@ -135,7 +137,7 @@ export default function InventoryPage() {
     const [onlyLow, setOnlyLow] = useState(false);
     const [kind, setKind] = useState<"materials" | "services" | "all">("materials");
     const [shown, setShown] = useState(PAGE_ROWS);
-    // «الملخص المخزني» (summary): Owner and Admin only. «استيراد وتحديث» (?tab=import) keeps its own step in the address.
+    // «الملخص المخزني» (summary) and «طلب البضاعة» (orders): by permission. «استيراد وتحديث» (?tab=import) keeps its own step in the address.
     // The tab is kept in the address (?tab=import / ?tab=summary), so a reload or the back button returns to it.
     const query = useUrlQuery();
     const tabParam = query.get("tab");
@@ -307,13 +309,13 @@ export default function InventoryPage() {
                     <button onClick={() => setActiveTab("list")} aria-pressed={activeTab === "list"} className={tabCls(activeTab === "list")}><List size={16} />المواد</button>
                     {canAdd && <button onClick={() => setAdding(true)} className="px-4 py-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-emerald-400 font-bold flex items-center gap-1.5"><Plus size={16} /> إضافة مادة</button>}
                     {canImport && <button onClick={() => setActiveTab("import")} aria-pressed={activeTab === "import"} className={tabCls(activeTab === "import")}><FileUp size={16} />استيراد وتحديث</button>}
-                    {isAdmin && <button onClick={() => setActiveTab("summary")} aria-pressed={activeTab === "summary"} className={tabCls(activeTab === "summary")}><ChartPie size={16} />الملخص المخزني</button>}
-                    {isAdmin && <button onClick={() => setActiveTab("orders")} aria-pressed={activeTab === "orders"} className={tabCls(activeTab === "orders")}><Truck size={16} />طلب البضاعة</button>}
+                    {canSummary && <button onClick={() => setActiveTab("summary")} aria-pressed={activeTab === "summary"} className={tabCls(activeTab === "summary")}><ChartPie size={16} />الملخص المخزني</button>}
+                    {canOrders && <button onClick={() => setActiveTab("orders")} aria-pressed={activeTab === "orders"} className={tabCls(activeTab === "orders")}><Truck size={16} />طلب البضاعة</button>}
                 </div>
             </div>
 
-            {activeTab === "summary" && isAdmin ? <InventorySummary branches={branches} />
-            : activeTab === "orders" && isAdmin ? <PurchaseOrders branches={branches} />
+            {activeTab === "summary" && canSummary ? <InventorySummary branches={branches} />
+            : activeTab === "orders" && canOrders ? <PurchaseOrders branches={branches} />
             : (activeTab === "list" || !canImport) && pickingColumns ? <ColumnsScreen columns={INVENTORY_COLUMNS.filter(c => !c.price || canSee(c.price))} visible={visibleColumns}
                 onChange={setVisibleColumns} onDefault={() => setVisibleColumns(defaultVisibleColumnKeys(priceFields))} />
             : activeTab === "list" || !canImport ? <>

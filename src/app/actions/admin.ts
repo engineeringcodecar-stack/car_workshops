@@ -87,6 +87,15 @@ function parseDiscountCap(value: unknown): { ok: true; value: number | null } | 
     return { ok: true, value: n };
 }
 
+/** employees.branch_ids (20261281): the branches an account may switch between, its own branch first.
+ *  Only from an Owner/Admin; one branch (or none) is stored as [] = its branch only. */
+function branchIdsFor(home: string | null, extra: unknown): string[] {
+    if (!home) return [];
+    const re = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const ids = [...new Set([home, ...(Array.isArray(extra) ? extra.filter((x): x is string => typeof x === "string" && re.test(x)) : [])])];
+    return ids.length > 1 ? ids : [];
+}
+
 // Admin Server Action to securely instantiate employees with usernames and permissions
 export async function createEmployeeAccount(formData: {
     name: string;
@@ -106,6 +115,7 @@ export async function createEmployeeAccount(formData: {
     permissions?: string[];
     max_discount_percent?: string | number | null;
     allowed_pages?: string[];
+    branch_ids?: string[];
 }) {
     // SECURITY: server actions are public POST endpoints — verify the caller may
     // manage users before touching the service-role client (which bypasses RLS).
@@ -172,6 +182,7 @@ export async function createEmployeeAccount(formData: {
                 // From a branch manager: the job's default template.
                 ...permissionColumns(isAdmin ? formData.permissions : ROLE_TEMPLATES[formData.role]?.permissions ?? []),
                 ...(isAdmin && cap.value !== null ? { max_discount_percent: cap.value } : {}),
+                ...(isAdmin ? { branch_ids: branchIdsFor(cleanBranchId(formData.branch_id), formData.branch_ids) } : {}),
                 allowed_pages: pagesFrom(formData.allowed_pages, isAdmin, [])
             });
 
@@ -211,6 +222,7 @@ export async function updateEmployeeAccount(
     permissions?: string[];
         max_discount_percent?: string | number | null;
         allowed_pages?: string[];
+        branch_ids?: string[];
     }
 ) {
     const guard = await requireUserManager();
@@ -300,7 +312,8 @@ export async function updateEmployeeAccount(
                 permission_customers: formData.permission_customers ?? true,
                 permission_reports: formData.permission_reports ?? true,
                 permission_employees: formData.permission_employees ?? false,
-                ...(isAdmin ? { ...permissionColumns(formData.permissions), max_discount_percent: cap.value } : {}),
+                ...(isAdmin ? { ...permissionColumns(formData.permissions), max_discount_percent: cap.value,
+                    branch_ids: branchIdsFor(cleanBranchId(formData.branch_id), formData.branch_ids) } : {}),
                 allowed_pages: pagesFrom(formData.allowed_pages, isAdmin, target?.allowed_pages)
             })
             .eq('auth_id', authId);

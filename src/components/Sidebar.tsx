@@ -1,6 +1,7 @@
 "use client";
 
 import { branchLabel } from "@/lib/branchLabel";
+import { showError } from "@/lib/alerts";
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
 import Link from "next/link";
@@ -64,7 +65,9 @@ export function Sidebar() {
         permissionEmployees,
         allowedPages,
         permissions,
-        employeeId
+        employeeId,
+        employeeBranchIds,
+        switchMyBranch
     } = useAuth();
     const { t } = useLanguage();
     const [isCollapsed, setIsCollapsed] = useState(false);
@@ -108,6 +111,18 @@ export function Sidebar() {
         });
     }, [employeeRole]);
     const isAdminRole = employeeRole === 'Owner' || employeeRole === 'Admin';
+    // The branch picker: Owner/Admin every branch (and «كل الفروع»); an account given several branches
+    // (الإعدادات → الحسابات → الفروع) only those, and switching moves the account there (switch_my_branch).
+    const myBranches = new Set([...(employeeBranchIds || []), ...(employeeBranchId ? [employeeBranchId] : [])]);
+    const pickable = isAdminRole ? branches : branches.filter(b => myBranches.has(b.id));
+    const canPickBranch = isAdminRole ? branches.length > 0 : pickable.length > 1;
+    const pickBranch = async (id: string) => {
+        if (isAdminRole) { setEmployeeBranchId(id); return; }
+        if (!id || id === employeeBranchId) return;
+        const err = await switchMyBranch(id);
+        if (err) { showError("ما تغيّر الفرع", err); return; }
+        window.location.reload();
+    };
     // طلبات قطع الغيار: only while the active branch is the spare-parts branch (with no branch
     // picked, an admin sees it when such a branch exists).
     // Inside the spare-parts branch the menu is the branch's own short list (Abbas's design):
@@ -343,14 +358,14 @@ export function Sidebar() {
                     </div>
                     <div className="flex flex-col">
                         <span className="font-display font-bold text-xs text-foreground leading-none">هندسة السيارات</span>
-                        {(employeeRole === 'Owner' || employeeRole === 'Admin') && branches.length > 0 ? (
+                        {canPickBranch ? (
                             <select 
                                 className="text-xs bg-transparent text-rose-400 font-bold outline-none cursor-pointer w-max mt-0.5"
                                 value={employeeBranchId || ""}
-                                onChange={(e) => setEmployeeBranchId(e.target.value)}
+                                onChange={(e) => pickBranch(e.target.value)}
                             >
-                                <option value="" className="bg-popover text-foreground">كل الفروع</option>
-                                {branches.map(b => (
+                                {isAdminRole && <option value="" className="bg-popover text-foreground">كل الفروع</option>}
+                                {pickable.map(b => (
                                     <option key={b.id} value={b.id} className="bg-popover text-foreground">{branchLabel(b.name)}</option>
                                 ))}
                             </select>
@@ -386,16 +401,16 @@ export function Sidebar() {
                 }`}
             >
                 <nav className="flex-1 p-3 mt-2 overflow-y-auto overflow-x-hidden">
-                    {(employeeRole === 'Owner' || employeeRole === 'Admin') && branches.length > 0 && (
+                    {canPickBranch && (
                         <div className="mb-4 px-3 py-2 bg-rose-500/5 rounded-xl border border-rose-500/10">
                             <label className="text-xs font-bold text-rose-400 block mb-1">الفرع النشط:</label>
                             <select
                                 className="w-full bg-transparent text-sm font-bold text-foreground outline-none cursor-pointer"
                                 value={employeeBranchId || ""}
-                                onChange={(e) => setEmployeeBranchId(e.target.value)}
+                                onChange={(e) => pickBranch(e.target.value)}
                             >
-                                <option value="" className="bg-popover text-foreground">كل الفروع</option>
-                                {branches.map(b => (
+                                {isAdminRole && <option value="" className="bg-popover text-foreground">كل الفروع</option>}
+                                {pickable.map(b => (
                                     <option key={b.id} value={b.id} className="bg-popover text-foreground">{branchLabel(b.name)}</option>
                                 ))}
                             </select>
@@ -457,14 +472,14 @@ export function Sidebar() {
                         {!isCollapsed && (
                             <div className="flex flex-col min-w-0">
                                 <span className="font-display font-bold text-sm text-foreground leading-none truncate">هندسة السيارات</span>
-                                {(employeeRole === 'Owner' || employeeRole === 'Admin') && branches.length > 0 ? (
+                                {canPickBranch ? (
                                     <select 
                                         className="text-xs bg-transparent text-rose-400 font-bold outline-none cursor-pointer w-full mt-1 truncate"
                                         value={employeeBranchId || ""}
-                                        onChange={(e) => setEmployeeBranchId(e.target.value)}
+                                        onChange={(e) => pickBranch(e.target.value)}
                                     >
-                                        <option value="" className="bg-popover text-foreground">كل الفروع</option>
-                                        {branches.map(b => (
+                                        {isAdminRole && <option value="" className="bg-popover text-foreground">كل الفروع</option>}
+                                        {pickable.map(b => (
                                             <option key={b.id} value={b.id} className="bg-popover text-foreground">{branchLabel(b.name)}</option>
                                         ))}
                                     </select>

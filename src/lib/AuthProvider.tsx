@@ -32,6 +32,10 @@ interface AuthContextType {
     loading: boolean;
     signOut: () => Promise<void>;
     setEmployeeBranchId: (id: string | null) => void;
+    /** The branches a non-admin account may switch between (employees.branch_ids, 20261281); [] = its one branch. */
+    employeeBranchIds: string[];
+    /** Moves a multi-branch account to one of its branches (switch_my_branch); the page then reloads. */
+    switchMyBranch: (id: string) => Promise<string | null>;
 }
 
 /** A branch id is only usable if it is a real uuid — see the localStorage read below. */
@@ -78,6 +82,8 @@ const AuthContext = createContext<AuthContextType>({
     loading: true,
     signOut: async () => {},
     setEmployeeBranchId: () => {},
+    employeeBranchIds: [],
+    switchMyBranch: async () => null,
 });
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -97,6 +103,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const [inventoryPriceFields, setInventoryPriceFields] = useState<string[]>([]);
     const [permissions, setPermissions] = useState<string[]>([]);
     const [permissionsReady, setPermissionsReady] = useState(false);
+    const [employeeBranchIds, setEmployeeBranchIds] = useState<string[]>([]);
     const [allowedPages, setAllowedPages] = useState<string[] | null>(null);
     const [loading, setLoading] = useState(true);
     const [timedOut, setTimedOut] = useState(false);
@@ -219,6 +226,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                     setPermissionsReady(true);
                 })
                 .catch(() => { setPermissionInventoryPrices(false); setInventoryPriceFields([]); setPermissions([]); setPermissionsReady(true); });
+            // The branches this account may switch between; read on its own so an older database never blocks the sign-in.
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- branch_ids is newer than the generated types
+            Promise.resolve((supabase as any).from("employees").select("branch_ids").eq("id", data[0].id).maybeSingle())
+                .then(({ data: b }: { data: { branch_ids?: string[] | null } | null }) => setEmployeeBranchIds(Array.isArray(b?.branch_ids) ? b!.branch_ids!.filter(x => UUID_RE.test(x)) : []))
+                .catch(() => setEmployeeBranchIds([]));
             const rawPages = (data[0] as any).allowed_pages;
             setAllowedPages(Array.isArray(rawPages) ? rawPages.filter((k: any) => typeof k === "string") : null);
 
@@ -347,6 +359,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                     setInventoryPriceFields([]);
                     setPermissions([]);
                     setPermissionsReady(false);
+                    setEmployeeBranchIds([]);
                     setAllowedPages(null);
                     branchKeyRef.current = null;
                     setLoading(false);
@@ -418,6 +431,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             if (safeId) localStorage.setItem(key, safeId);
             else localStorage.removeItem(key);
         } catch {}
+    }, []);
+
+    const switchMyBranch = useCallback(async (id: string) => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- switch_my_branch is newer than the generated types
+        const { error } = await (supabase as any).rpc("switch_my_branch", { p_branch: id });
+        if (error) return error.message as string;
+        setEmployeeBranchId(id);
+        return null;
     }, []);
 
     const handleEmergencyReset = async () => {
@@ -503,7 +524,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             permissionDashboard, permissionReception, permissionWorkOrders,
             permissionCustomers, permissionReports, permissionEmployees,
             allowedPages,
-            loading, signOut, setEmployeeBranchId: changeBranch
+            loading, signOut, setEmployeeBranchId: changeBranch, employeeBranchIds, switchMyBranch
         }}>
             {children}
         </AuthContext.Provider>

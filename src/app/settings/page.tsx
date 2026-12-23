@@ -65,6 +65,7 @@ export default function SettingsPage() {
         password: "",
         role: "Receptionist" as UserRole,
         branch_id: "",
+        branch_ids: [] as string[],
         permission_dashboard: true,
         permission_reception: true,
         permission_work_orders: true,
@@ -234,6 +235,7 @@ export default function SettingsPage() {
                 password: "",
                 role: "Receptionist",
                 branch_id: "",
+        branch_ids: [] as string[],
                 permission_dashboard: true,
                 permission_reception: true,
                 permission_work_orders: true,
@@ -279,6 +281,7 @@ export default function SettingsPage() {
             password: "", // empty so it won't update unless typed
             role: emp.role as UserRole,
             branch_id: emp.branch_id || "",
+            branch_ids: Array.isArray(emp.branch_ids) ? emp.branch_ids : [],
             permission_dashboard: emp.permission_dashboard ?? true,
             permission_reception: emp.permission_reception ?? true,
             permission_work_orders: emp.permission_work_orders ?? true,
@@ -319,6 +322,7 @@ export default function SettingsPage() {
                 password: "",
                 role: "Receptionist",
                 branch_id: "",
+        branch_ids: [] as string[],
                 permission_dashboard: true,
                 permission_reception: true,
                 permission_work_orders: true,
@@ -794,6 +798,17 @@ export default function SettingsPage() {
                                         ))}
                                     </select>
                                 </div>
+                                {isAdmin && formData.branch_id && formData.role !== 'Owner' && formData.role !== 'Admin' && <div className="col-span-2 space-y-2">
+                                    <span className="text-sm font-medium text-muted-foreground block">يفتح فروع ثانية ويه فرعه <span className="text-xs">(اختياري، يبدّل بينها من القائمة)</span></span>
+                                    <div className="flex flex-wrap gap-2">
+                                        {branches.filter(b => b.id !== formData.branch_id).map(b => {
+                                            const on = formData.branch_ids.includes(b.id);
+                                            return <button type="button" key={b.id} aria-pressed={on}
+                                                onClick={() => setFormData({ ...formData, branch_ids: on ? formData.branch_ids.filter((x: string) => x !== b.id) : [...formData.branch_ids, b.id] })}
+                                                className={`px-3 py-1.5 rounded-lg border text-sm ${on ? "border-cyan-500 bg-cyan-500/10 text-cyan-400 font-bold" : "border-border text-muted-foreground hover:text-foreground"}`}>{b.name}</button>;
+                                        })}
+                                    </div>
+                                </div>}
                                 <div className="col-span-2 space-y-2">
                                     <label htmlFor="emp-phone" className="text-sm font-medium text-muted-foreground">رقم الجوال للتنبيهات</label>
                                     <input id="emp-phone" name="phone" type="tel" className="w-full bg-background border border-border rounded-xl p-3 text-foreground focus:border-cyan-500 font-mono text-left" dir="ltr" placeholder="07XXXXXXXXX" value={formData.phone} onChange={e => setFormData({...formData, phone: e.target.value})} />
@@ -841,6 +856,7 @@ export default function SettingsPage() {
                                     password: "",
                                     role: "Receptionist",
                                     branch_id: "",
+        branch_ids: [] as string[],
                                     permission_dashboard: true,
                                     permission_reception: true,
                                     permission_work_orders: true,
@@ -906,6 +922,17 @@ export default function SettingsPage() {
                                         ))}
                                     </select>
                                 </div>
+                                {isAdmin && formData.branch_id && formData.role !== 'Owner' && formData.role !== 'Admin' && <div className="col-span-2 space-y-2">
+                                    <span className="text-sm font-medium text-muted-foreground block">يفتح فروع ثانية ويه فرعه <span className="text-xs">(اختياري، يبدّل بينها من القائمة)</span></span>
+                                    <div className="flex flex-wrap gap-2">
+                                        {branches.filter(b => b.id !== formData.branch_id).map(b => {
+                                            const on = formData.branch_ids.includes(b.id);
+                                            return <button type="button" key={b.id} aria-pressed={on}
+                                                onClick={() => setFormData({ ...formData, branch_ids: on ? formData.branch_ids.filter((x: string) => x !== b.id) : [...formData.branch_ids, b.id] })}
+                                                className={`px-3 py-1.5 rounded-lg border text-sm ${on ? "border-cyan-500 bg-cyan-500/10 text-cyan-400 font-bold" : "border-border text-muted-foreground hover:text-foreground"}`}>{b.name}</button>;
+                                        })}
+                                    </div>
+                                </div>}
                                 <div className="col-span-2 space-y-2">
                                     <label htmlFor="edit-emp-phone" className="text-sm font-medium text-muted-foreground">رقم الجوال</label>
                                     <input id="edit-emp-phone" name="phone" type="tel" className="w-full bg-background border border-border rounded-xl p-3 text-foreground focus:border-cyan-500 font-mono text-left" dir="ltr" placeholder="07XXXXXXXXX" value={formData.phone} onChange={e => setFormData({...formData, phone: e.target.value})} />
@@ -942,6 +969,7 @@ export default function SettingsPage() {
                                     password: "",
                                     role: "Receptionist",
                                     branch_id: "",
+        branch_ids: [] as string[],
                                     permission_dashboard: true,
                                     permission_reception: true,
                                     permission_work_orders: true,

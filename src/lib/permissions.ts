@@ -62,6 +62,8 @@ export const PERMISSION_TREE: PermissionSection[] = [
                 { key: "inventory.delete", label: "يحذف مادة" },
                 { key: "inventory.import", label: "يستورد ملف المخزن", hint: "يحتاج سعر البيع والشراء" },
                 { key: "inventory.all_branches", label: "كل الفروع", hint: "بدونها فرعه بس" },
+                { key: "inventory.summary", label: "الملخص المخزني", hint: "قيمة المخزن والمبيعات والراكد لكل الفروع" },
+                { key: "inventory.orders", label: "طلب البضاعة", hint: "طلبيات الشركات والأفرع وتصديرها، ونقل المادة لشركة ثانية" },
             ]),
             tab("suggestions"),
         ],
