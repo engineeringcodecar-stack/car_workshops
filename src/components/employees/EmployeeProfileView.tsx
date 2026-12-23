@@ -7,6 +7,7 @@ import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
 import { SERVICE_LABELS } from "@/app/technician-report/report";
+import { SERVICE_LABEL } from "@/lib/serviceCatalog";
 import { badgesOf, dutyOf, levelOf, pointsOf, rulesFor, type Badge, type LevelInput } from "@/lib/staffLevel";
 import { StatTile } from "@/components/shared/StatTile";
 
@@ -49,10 +50,14 @@ type WorkRow = {
     make: string | null; model: string | null; plate_number: string | null;
 };
 // Only what was actually done on the car: services marked «يحتاج تغيير», free services and custom lines.
-const serviceNames = (row: WorkRow) => [...(row.service_keys || []).map(key => SERVICE_LABELS[key] || key), ...(row.custom_services || [])];
+const serviceNames = (row: WorkRow) => [...(row.service_keys || []).map(key => SERVICE_LABELS[key] || SERVICE_LABEL[key] || key), ...(row.custom_services || [])];
 // Cancelled orders stay in the table (with their status) but never count in numbers or targets.
 const isLive = (row: WorkRow) => !["ملغى", "ملغي", "cancelled"].includes(row.status);
-const servicesOf = (row: WorkRow) => serviceNames(row).join("، ") || "—";
+const servicesOf = (row: WorkRow, names: Record<string, string> = {}) => row.order_type === "sale"
+    ? (row.products || []).map(p => `${(p.inventory_id && names[p.inventory_id]) || "مادة"} × ${Number(p.qty || 0)}`).join("، ") || "—"
+    : serviceNames(row).join("، ") || "—";
+// A sales goal (service_count) as employee_goals_of returns it: «achieved» counts like «أهدافي».
+type GoalCount = { id: string; scope: string | null; achieved: number };
 const one = <T,>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? v[0] ?? null : v ?? null);
 
 const emptyTarget = () => ({ title: "", metric_key: "cars_received", target_value: "10", unit: "سيارة", period_start: today(), period_end: today(), inventory_id: "", service_filter: "" });
@@ -71,6 +76,8 @@ export default function EmployeeProfileView({ id, embedded = false }: { id: stri
     // staff_points (20261284): daily tasks, full days, monthly goals and customers' opinions, as dated points.
     const [pointEvents, setPointEvents] = useState<PointEvent[]>([]);
     const [feedback, setFeedback] = useState<Feedback[]>([]);
+    const [goalCounts, setGoalCounts] = useState<Record<string, GoalCount>>({});
+    const [itemNames, setItemNames] = useState<Record<string, string>>({});
     const [received, setReceived] = useState<WorkRow[]>([]);
     const [assigned, setAssigned] = useState<WorkRow[]>([]);
     const [supervised, setSupervised] = useState<WorkRow[]>([]);
@@ -129,6 +136,22 @@ export default function EmployeeProfileView({ id, embedded = false }: { id: stri
             const pts = (pointsRes as { data: { events?: PointEvent[]; feedback?: Feedback[] } | null }).data;
             setPointEvents(Array.isArray(pts?.events) ? pts!.events! : []);
             setFeedback(Array.isArray(pts?.feedback) ? pts!.feedback! : []);
+            // Sales goals: the same counts as «أهدافي» (20261288), one call per month that has one.
+            const goalMonths = [...new Set(allTargets.filter(t => t.metric_key === "service_count").map(t => t.period_start))];
+            const goalLists = await Promise.all(goalMonths.map(m => Promise.resolve((supabase as any).rpc("employee_goals_of", { p_employee: id, p_month: m })).catch(() => ({ data: null }))));
+            const counts: Record<string, GoalCount> = {};
+            for (const r of goalLists) for (const g of (Array.isArray(r?.data) ? r.data : []) as GoalCount[]) counts[g.id] = { id: g.id, scope: g.scope, achieved: Number(g.achieved || 0) };
+            setGoalCounts(counts);
+            // Names of the items in direct sales, so a sale shows what was sold.
+            const itemIds = [...new Set(work.filter(r => r.order_type === "sale").flatMap(r => (r.products || []).map(p => p?.inventory_id).filter(Boolean) as string[]))];
+            if (itemIds.length) {
+                const names: Record<string, string> = {};
+                for (let i = 0; i < itemIds.length; i += 200) {
+                    const { data } = await (supabase as any).from("inventory").select("id,name").in("id", itemIds.slice(i, i + 200));
+                    for (const it of (data || []) as { id: string; name: string }[]) names[it.id] = it.name;
+                }
+                setItemNames(names);
+            }
             setReceived(work.filter(r => r.as_receptionist));
             setAssigned(work.filter(r => r.as_technician));
             setSupervised(work.filter(r => r.as_supervisor));
@@ -164,6 +187,7 @@ export default function EmployeeProfileView({ id, embedded = false }: { id: stri
     const tasksInPeriod = tasks.filter(t => !from || !to || inRange(t.due_date || localDay(t.created_at), from, to) || (t.status !== "مكتملة" && (t.due_date || "") < from));
     const complaintsInPeriod = complaints.filter(c => inRange(localDay(c.received_at), from, to));
     const feedbackInPeriod = feedback.filter(f => inRange(localDay(f.received_at), from, to));
+    const problemsInPeriod = feedbackInPeriod.filter(f => f.kind === "problem");
     const targetsInPeriod = targets.filter(t => !from || !to || (t.period_end >= from && t.period_start <= to));
     const ratingValues = assigned.filter(r => isLive(r) && inRange(localDay(r.created_at), from, to)).map(row => Number(row.rating || 0)).filter(value => value > 0);
     const averageRating = ratingValues.length ? (ratingValues.reduce((sum, value) => sum + value, 0) / ratingValues.length).toFixed(1) : "—";
@@ -185,7 +209,9 @@ export default function EmployeeProfileView({ id, embedded = false }: { id: stri
         tasksDone: tasks.filter(t => t.status === "مكتملة").map(t => ({ at: t.completed_at || t.created_at })),
         complaints: complaints.map(c => ({ at: c.received_at, resolved: c.status === "تم الحل" })),
         extra: pointEvents,
-    }), [duty, received, assigned, supervised, tasks, complaints, pointEvents]);
+        // Customers' problems from WhatsApp: their points are in `extra`; here only for «شهر بلا شكاوى».
+        problems: feedback.filter(f => f.kind === "problem").map(f => ({ at: f.received_at })),
+    }), [duty, received, assigned, supervised, tasks, complaints, pointEvents, feedback]);
     const levelView = useMemo(() => {
         const now = new Date();
         const monthStart = dayOf(new Date(now.getFullYear(), now.getMonth(), 1));
@@ -209,7 +235,11 @@ export default function EmployeeProfileView({ id, embedded = false }: { id: stri
     const progressOf = (target: TargetRow) => {
         const within = (iso?: string | null) => { const d = localDay(iso); return d >= target.period_start && d <= target.period_end; };
         const rows = activeReceived.filter(row => within(row.created_at));
-        const count = target.metric_key === "completed_orders"
+        const goal = target.metric_key === "service_count" ? goalCounts[target.id] : undefined;
+        const count = goal ? goal.achieved
+            : target.metric_key === "service_count"
+            ? rows.filter(row => (row.service_keys || []).includes(String(target.service_filter || ""))).length
+            : target.metric_key === "completed_orders"
             ? assigned.filter(row => row.status === "تم الانتهاء" && within(row.completed_at)).length
             : target.metric_key === "product_units"
                 ? received.filter(row => isLive(row) && row.order_type === "sale" && within(row.created_at)).reduce((sum, row) =>
@@ -361,7 +391,7 @@ export default function EmployeeProfileView({ id, embedded = false }: { id: stri
             <Stat title="أوامر فنية مكتملة" value={completedInPeriod.length} />
             <Stat title="تقييم الفني" value={averageRating} />
             <Stat title="مهام مفتوحة" value={tasks.filter(t => t.status !== "مكتملة").length} />
-            <Stat title="شكاوى الخدمة" value={complaintsInPeriod.length} />
+            <Stat title="شكاوى الخدمة" value={complaintsInPeriod.length + problemsInPeriod.length} />
         </section>
         <p className="text-xs text-muted-foreground -mt-3">الأرقام للفترة: {periodLabel}</p>
 
@@ -369,10 +399,10 @@ export default function EmployeeProfileView({ id, embedded = false }: { id: stri
             <div className="glass-card p-5 rounded-2xl">
                 <h2 className="font-bold text-lg flex items-center gap-2 mb-4"><Target className="text-violet-400" />الأهداف والتقدم</h2>
                 {targetsInPeriod.map(target => { const progress = progressOf(target); return <div key={target.id} className="border border-border rounded-xl p-4 mb-3">
-                    <div className="flex justify-between gap-3"><b>{target.title}</b><span className="text-sm whitespace-nowrap">{progress.count} / {Number(target.target_value)} {target.unit}</span></div>
+                    <div className="flex justify-between gap-3"><b>{target.title}{goalCounts[target.id]?.scope === "branch" && <span className="text-xs mr-2 px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300">هدف الفرع</span>}</b><span className="text-sm whitespace-nowrap">{progress.count} / {Number(target.target_value)} {target.unit}</span></div>
                     <div className="h-2 bg-muted rounded-full mt-3 overflow-hidden"><div className="h-full bg-violet-500" style={{ width: `${progress.percent}%` }} /></div>
                     <div className="flex justify-between items-center mt-2"><span className="text-xs text-muted-foreground">{target.period_start} إلى {target.period_end} • التقدم {progress.percent}%</span>
-                        {canManage && <RowActions onEdit={() => openTarget(target)} onDelete={() => softDelete("employee_targets", target.id, "الهدف", target.title)} />}</div>
+                        {canManage && target.metric_key !== "service_count" && <RowActions onEdit={() => openTarget(target)} onDelete={() => softDelete("employee_targets", target.id, "الهدف", target.title)} />}</div>
                 </div>; })}
                 {targetsInPeriod.length === 0 && <Empty>لا توجد أهداف في هذه الفترة.</Empty>}
             </div>
@@ -442,7 +472,7 @@ export default function EmployeeProfileView({ id, embedded = false }: { id: stri
                     <td className="p-3">{isOwn && employeeRole === "Technician" ? <b>#{row.report_number}</b> : <Link href={`/work-orders/${row.id}`} className="text-cyan-400 font-bold">#{row.report_number}</Link>}</td>
                     <td className="p-3">{row.order_type === "sale" ? "بيع" : row.staffRole}</td>
                     <td className="p-3">{row.client_id ? <Link href={`/customers/${row.client_id}`} className="text-cyan-400">{row.client_name || "ملف العميل"}</Link> : (row.client_name || "—")}<div className="text-xs text-muted-foreground">{[row.make, row.model, row.plate_number].filter(Boolean).join(" • ")}</div></td>
-                    <td className="p-3 max-w-72">{servicesOf(row)}</td>
+                    <td className="p-3 max-w-72">{servicesOf(row, itemNames)}</td>
                     <td className="p-3">{row.branch_name || "—"}</td>
                     <td className="p-3">{row.status}</td>
                     <td className="p-3 whitespace-nowrap">{localDay(row.created_at)}</td>

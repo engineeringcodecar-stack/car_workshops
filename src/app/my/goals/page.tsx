@@ -137,6 +137,6 @@ function ServiceGoal({ x, day }: { x: MyGoal; day?: DailyTask }) {
             {x.daily_target != null && <span className="text-muted-foreground">اليومي <bdi dir="ltr" className="tabular-nums">{dec1(x.daily_target)}</bdi></span>}
             <span className="font-bold text-amber-500">المكافأة: {bonusText(x.bonus, x.hidden)}</span>
         </div>
-        {day && !x.reached && need > dailyNeed(day) && <p className="text-xs text-amber-500">تحتاج <bdi dir="ltr" className="tabular-nums font-bold">{enNum(need)}</bdi> باليوم حتى تلحك</p>}
+        {day && !x.reached && need > dailyNeed(day) && <p className="text-xs text-amber-500">تحتاج <bdi dir="ltr" className="tabular-nums font-bold">{enNum(need)}</bdi> باليوم {actual >= expected ? "حتى تكمّل الهدف" : "حتى تلحك"}</p>}
     </div>;
 }

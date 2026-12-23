@@ -26,6 +26,8 @@ export type LevelInput = {
     /** Dated points from the database (staff_points, 20261284): daily tasks, a full day, a monthly goal,
      *  customers' praise and problems. `at` is the Baghdad day (YYYY-MM-DD). */
     extra?: { at: string; pts: number; kind: string }[];
+    /** Customers' problems (service_feedback): already counted in `extra`, used only by «شهر بلا شكاوى». */
+    problems?: { at: string }[];
 };
 
 /** Points per action. Shown on the page so everyone knows how to climb. */
@@ -116,7 +118,7 @@ export function badgesOf(input: LevelInput, dayOf: (iso: string) => string, mont
     const avg = rated.length ? rated.reduce((s, c) => s + Number(c.rating), 0) / rated.length : 0;
     const thisMonth = (iso: string) => dayOf(iso) >= monthStart;
     const workedThisMonth = input.received.some(r => thisMonth(r.created_at)) || input.completed.some(c => thisMonth(c.at)) || input.supervised.some(s => thisMonth(s.at));
-    const complaintsThisMonth = input.complaints.filter(c => thisMonth(c.at)).length;
+    const complaintsThisMonth = input.complaints.filter(c => thisMonth(c.at)).length + (input.problems || []).filter(p => thisMonth(p.at)).length;
     const supervisedThisMonth = input.supervised.filter(s => thisMonth(s.at));
     return [
         ...(duty.sells ? [
