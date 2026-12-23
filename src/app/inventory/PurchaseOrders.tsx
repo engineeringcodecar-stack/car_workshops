@@ -251,12 +251,12 @@ function ManualAdd({ buyerId, branchName, onPick }: { buyerId: string; branchNam
         }, 300);
         return () => { live = false; clearTimeout(t); };
     }, [q, open, buyerId]);
-    return <div className="relative flex items-center gap-2">
+    return <div className="flex flex-wrap items-start gap-2">
         <button type="button" onClick={() => { setOpen(v => !v); setQ(""); setFound(null); }} aria-pressed={open}
             className={`px-3 py-1.5 rounded-xl border text-sm font-bold flex items-center gap-1 whitespace-nowrap ${open ? "border-sky-500 text-sky-400" : "border-border"}`}><Plus size={14} /> مادة</button>
-        {open && <div className="relative w-72 md:w-96">
+        {open && <div className="w-full md:w-[28rem]">
             <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder={`اكتب اسم مادة من مخزن ${branchName(buyerId)}`} className="input-field w-full py-1.5 text-sm" aria-label="أضف مادة يدوياً" />
-            {found && <div className="absolute z-30 mt-1 w-full max-h-72 overflow-y-auto rounded-xl border border-border bg-background shadow-xl">
+            {found && <div className="mt-1 w-full max-h-72 overflow-y-auto rounded-xl border border-border bg-background">
                 {found.length === 0 ? <div className="p-3 text-xs text-muted-foreground">ماكو مادة بهالاسم.</div>
                 : found.map(it => <button type="button" key={it.target_inventory_id} onClick={() => { if (onPick(it)) { setQ(""); setFound(null); setOpen(false); } }}
                     className="w-full text-right px-3 py-2 text-sm hover:bg-muted border-b border-border/40 last:border-0">
@@ -335,7 +335,6 @@ function CompanyOrder({ company, onBack, lines, po, branchName, qtyOf, onEdit, o
             <span className="text-sm text-muted-foreground">{kept.length} مادة</span>
             <button type="button" onClick={() => setNoteOpen(v => !v)} className={`text-xs hover:underline ${po.notes[company] ? "text-sky-400" : "text-muted-foreground"}`}>
                 {po.notes[company] ? `ملاحظة: ${po.notes[company].slice(0, 40)}${po.notes[company].length > 40 ? "…" : ""}` : "+ ملاحظة الشركة"}</button>
-            {adder}
             <div className="flex flex-wrap gap-1.5 ms-auto">
                 <button type="button" onClick={print} disabled={!kept.length} className="px-3 py-2 text-sm rounded-lg font-bold flex items-center gap-1.5 border border-rose-500/50 text-rose-400 hover:bg-rose-500/10 disabled:opacity-50"><FileText size={14} /> PDF</button>
                 <button type="button" onClick={toExcel} disabled={!kept.length} className="px-3 py-2 text-sm rounded-lg font-bold flex items-center gap-1.5 border border-emerald-500/50 text-emerald-400 hover:bg-emerald-500/10 disabled:opacity-50"><FileSpreadsheet size={14} /> Excel</button>
@@ -370,6 +369,7 @@ function CompanyOrder({ company, onBack, lines, po, branchName, qtyOf, onEdit, o
                             className="p-1.5 rounded-lg text-muted-foreground hover:text-rose-400 hover:bg-rose-500/10"><X size={15} /></button>}</td></tr>)}</tbody>
             </table>
         </div>
+        <div className="p-3 border-t border-border">{adder}</div>
     </div>;
 }
 
