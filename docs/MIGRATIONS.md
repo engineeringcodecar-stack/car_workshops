@@ -1,0 +1,67 @@
+# سجل الـ migrations
+
+كل الملفات بـ `supabase/migrations/`. **كلها لحد 20261292 منطبقة على القاعدة الحية** (Carsiq، 24/12/2026).
+أي migration جديدة: أضف سطرها هنا بعد التطبيق (الرقم، الاسم، شنو تسوي، وأي أرشيف).
+
+## قبل كانون الأول 2026
+`20260620_security_lockdown` لـ `20261232`: الأساس (الأمان، أوامر العمل، العدّاد، نوع الطلب، الموظفين، المخزن الأول…). التفاصيل بتعليقات كل ملف.
+
+## كانون الأول 2026
+
+| الرقم | الاسم | شنو تسوي |
+|---|---|---|
+| 20261233 | purchase_currency | سعر الشراء بالدولار يبقى دولار (purchase_currency). |
+| 20261234 | work_order_workflow (+ fix1–3) | رحلة أمر العمل: المراحل، السجل، الإشعارات، المشرف وقت الاستلام، «خدمة إضافية». |
+| 20261235 | geo_attendance | «دوامي»: الحضور من الموبايل حسب موقع الفرع. |
+| 20261236 | attendance_auto_end | نهاية دوام مخططة لكل موظف. |
+| 20261237 | goals_bonus | «أهدافي»: أهداف شهرية لكل خدمة ومكافأة مخفية عن الموظف. |
+| 20261238 | goals_new_staff | أهداف للموظف الجديد واللي يلتحق بنص الشهر. |
+| 20261239 | tasks_delete | حذف من مسودة المهام الشهرية. |
+| 20261240 | goals_no_cancel | إلغاء قاعدة «الخصم فوق 5% يلغي المكافآت». |
+| 20261241 | client_credit | «الآجل» للزبون العادي. |
+| 20261242 | daily_tasks_announcements | «مهامي» اليومية، «أهدافي» الشهرية، «التبليغات». |
+| 20261243 | goals_branch_scope | مهمة على مستوى الفرع (scope='branch'). |
+| 20261244 | goal_workdays_all_days | كل الأيام أيام عمل (الجمعة هم). |
+| 20261245 | goals_branch_plan | توليد الأهداف على الفرع. |
+| 20261246 | goals_zero_archive | أرشفة مهمة شهرية. |
+| 20261247 | inventory_categories_brands | الملخص المخزني م1: الأقسام، البراندات، التصنيف، كلفة الوحدة. |
+| 20261248 | sales_history_ledger | سجل مبيعات المربع + دفتر مبيعات موحد، «كشف مبيعات» و«الأكثر مبيعاً». |
+| 20261249 | inventory_summary | تبويب «الملخص المخزني» والنزول للتفاصيل وsnapshot الراكد. |
+| 20261250 | sales_order_lines | جزء «ج» من دفتر المبيعات مخزون بجدول (sales_order_lines). |
+| 20261251 | inventory_insights | تبويبات فرعية للملخص (جزء منها انأرشف بـ20261260). |
+| 20261252–53, 59, 73 | service_items* | «مادة خدمية» (item_kind='service'): بلا رصيد ولا سعر شراء. |
+| 20261254 | item_master_security | قائمة المواد الموحدة للمالك والمدير بس. |
+| 20261255 | murabba_import | «استيراد وتحديث» يقرا أي ملف من المربع، apply_murabba_import. |
+| 20261256 | summary_item_kind | الملخص يميّز الخدمة بـ item_kind. |
+| 20261257 | inventory_oversight | «الرقابة» بالملخص (قراءة بس). |
+| 20261258 | inventory_transactions_numeric | الكميات numeric. |
+| 20261260 | archive_manager_inventory_functions | أرشفة دالتين من 20261251. |
+| 20261261 | inventory_last_sales_fast | تسريع الملخص. |
+| 20261263 | close_old_import | سد الاستيراد القديم بـ«الفرع + ت». |
+| 20261264 | sales_history_relink | تصحيح «الراكد». |
+| 20261265 | inventory_summary_by_group | الملخص حسب مجموعة/شركة المربع. |
+| 20261266 | inventory_barcode | عمود الباركود. |
+| 20261267 | summary_merge_branches_by_name | قوائم المبيعات على «كل الفروع» تجمع نفس الاسم (للعرض بس). |
+| 20261268 | order_review | «طلب البضاعة» خ1: «بلا مورد». |
+| 20261269 | purchase_orders | «من الشركات»: الكراج يشتري للكل. |
+| 20261270 | branch_orders | «بين الأفرع». |
+| 20261271 | order_sales | مبيعات الطلبيات (المربع + النظام)، الهامش، الإضافة اليدوية. |
+| 20261272 | branch_orders_independent | كل فرع طلبيته حسب مبيعاته. |
+| 20261274 | branch_orders_by_company | طلبيات الأفرع بكارت لكل شركة. |
+| 20261275–76 | order_sales_relink / speed | ربط سطور المبيعات الغلط وتسريعها. |
+| 20261277 | item_links | ربط مادة فرع بمادة الكراج (inventory_item_links). |
+| 20261278 | lock_exec_sql | `exec_sql` مقفول عن anon/authenticated. |
+| 20261279 | sales_name_map | `inventory_sales_name_map`: مطابقة أسماء المبيعات الما انحسبت (61 سطر). |
+| 20261280 | branch_needs_garage_match | رصيد الكراج بطلبيات الأفرع: ربط ← نفس الاسم ← قريب (≈) — للعرض بس. |
+| 20261281 | staff_inventory_tabs_and_branches | صلاحيات `inventory.summary` و`inventory.orders`؛ `employees.branch_ids` + `switch_my_branch`. |
+| 20261282 | daily_tasks_overview | «مهام اليوم للأفرع». |
+| 20261283 | pre_merge_hardening | `inventory_require_access` ما ينطلب مباشرة. |
+| 20261284 | staff_points_feedback | `service_feedback` + `staff_points`: مهمة +5، يوم كامل +10، هدف شهر +50، إيجابي +15، مشكلة −20 (−10 إذا انحلت). |
+| 20261285 | feedback_backfill_dec | آراء شيت كانون الأول (183). أرشيف: `archive.feedback_backfill_20261285`. |
+| 20261286 | account_summary_no_sales | «ملخص الشهر» بدون مبيعات للموظف. |
+| 20261287 | feedback_price_kind | نوع `price` لشكاوى الأسعار، بلا نقاط. |
+| 20261288 | employee_goals_of | أهداف المبيعات بملف الموظف بنفس أرقام «أهدافي» (أعداد بس). |
+| 20261289 | import_quantities_without_prices | «الكميات بس» تحتاج `inventory.import` وحدها (لفرع الموظف)؛ الأسعار و«الكل» تحتاج صلاحيات الأسعار هم. |
+| 20261290 | inventory_dedup_same_branch | شال 61 نسخة مكررة بنفس الفرع (مقارنة تقريبية، انصلحت بـ20261292). الارتباطات انتقلت للنسخة الباقية؛ أمرين مغلقين تغيّر بيهن رقم المادة بس (work_order_stock موقّف لهالخطوة). أرشيف: `archive.inventory_dedup_20261290` (+`_reports`، `_refs`). ملاحظة: `keeper_row` انحفظ بالغلط كنص المفتاح؛ المادة الباقية بـ `keeper_id`. |
+| 20261291 | inventory_unique_name_per_branch | trigger `inventory_unique_name` + unique index على (branch_id, اسم). |
+| 20261292 | inventory_exact_names | `inventory_name_key` = النص حرفياً (trim، فراغ واحد، lower)؛ رجعت 14 مادة دمجها 20261290 وأسماؤها تختلف (`restored_at`). |

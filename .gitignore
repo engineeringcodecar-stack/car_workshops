@@ -56,7 +56,6 @@ scratch_*
 *.xlsx
 *.xls
 
-# local editor / assistant config
+# local editor / assistant config (CLAUDE.md is the project's shared guide, tracked since 2026-12-24)
 .claude/
-CLAUDE.md
 AGENTS.md
