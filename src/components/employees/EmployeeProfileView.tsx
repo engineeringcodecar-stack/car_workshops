@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Award, CalendarRange, ClipboardList, History, Loader2, Lock, TrendingDown, TrendingUp, MessageSquareWarning, Pencil, RotateCcw, Target, Trash2, UserRound, Wrench } from "lucide-react";
+import { ArrowRight, Award, CalendarRange, ClipboardList, History, Loader2, Lock, TrendingDown, TrendingUp, MessageSquareWarning, Pencil, RotateCcw, Target, ThumbsUp, Trash2, UserRound, Wrench } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
@@ -13,6 +13,8 @@ import { StatTile } from "@/components/shared/StatTile";
 type TargetRow = { id: string; metric_key: string; title: string; target_value: number; unit: string; period_start: string; period_end: string; inventory_id?: string | null; service_filter?: string | null };
 type Task = { id: string; title: string; details: string | null; due_date: string | null; status: string; created_at: string; completed_at?: string | null; source?: string | null };
 type Complaint = { id: string; report_id: string | null; client_id?: string | null; summary: string; details: string | null; status: string; received_at: string };
+type Feedback = { id: string; report_id: string; report_number: number | null; kind: "praise" | "problem"; message: string | null; received_at: string; resolved_at: string | null };
+type PointEvent = { at: string; pts: number; kind: string };
 type StaffTable = "employee_targets" | "employee_tasks" | "service_complaints";
 type Preset = "today" | "week" | "month" | "all" | "custom";
 
@@ -66,6 +68,9 @@ export default function EmployeeProfileView({ id, embedded = false }: { id: stri
     const [targets, setTargets] = useState<TargetRow[]>([]);
     const [tasks, setTasks] = useState<Task[]>([]);
     const [complaints, setComplaints] = useState<Complaint[]>([]);
+    // staff_points (20261284): daily tasks, full days, monthly goals and customers' opinions, as dated points.
+    const [pointEvents, setPointEvents] = useState<PointEvent[]>([]);
+    const [feedback, setFeedback] = useState<Feedback[]>([]);
     const [received, setReceived] = useState<WorkRow[]>([]);
     const [assigned, setAssigned] = useState<WorkRow[]>([]);
     const [supervised, setSupervised] = useState<WorkRow[]>([]);
@@ -106,12 +111,14 @@ export default function EmployeeProfileView({ id, embedded = false }: { id: stri
             const managesHere = isAdmin || employeeRole === "Supervisor" || employeeRole === "BranchManager";
             let reportPicker = supabase.from("inspection_reports").select("id,report_number,created_at,vehicle_id,vehicles(client_id,make,model,plate_number,clients(name))").order("created_at", { ascending: false }).limit(300);
             if (empBranch) reportPicker = reportPicker.eq("branch_id", empBranch);
-            const [taskRows, complaintRows, workRowsRes, reportRows, stockRows] = await Promise.all([
+            const [taskRows, complaintRows, workRowsRes, reportRows, stockRows, pointsRes] = await Promise.all([
                 (supabase as any).from("employee_tasks").select("id,title,details,due_date,status,created_at,completed_at,source").eq("employee_id", id).is("deleted_at", null).order("created_at", { ascending: false }),
                 (supabase as any).from("service_complaints").select("id,report_id,client_id,summary,details,status,received_at").eq("employee_id", id).is("deleted_at", null).order("received_at", { ascending: false }),
                 (supabase as any).rpc("employee_work_orders", { p_employee: id }),
                 managesHere ? reportPicker : Promise.resolve({ data: [] }),
                 isAdmin || employeeRole === "BranchManager" ? supabase.from("inventory").select("id,name,branch_id").order("name").limit(1000) : Promise.resolve({ data: [] as { id: string; name: string }[] }),
+                // An older database without staff_points: the level counts the work alone.
+                Promise.resolve((supabase as any).rpc("staff_points", { p_employee: id })).catch(() => ({ data: null })),
             ]);
             for (const r of [taskRows, complaintRows, workRowsRes]) if (r.error) throw r.error;
             const work = (workRowsRes.data || []) as WorkRow[];
@@ -119,6 +126,9 @@ export default function EmployeeProfileView({ id, embedded = false }: { id: stri
             setTargets(allTargets);
             setTasks((taskRows.data || []) as Task[]);
             setComplaints((complaintRows.data || []) as Complaint[]);
+            const pts = (pointsRes as { data: { events?: PointEvent[]; feedback?: Feedback[] } | null }).data;
+            setPointEvents(Array.isArray(pts?.events) ? pts!.events! : []);
+            setFeedback(Array.isArray(pts?.feedback) ? pts!.feedback! : []);
             setReceived(work.filter(r => r.as_receptionist));
             setAssigned(work.filter(r => r.as_technician));
             setSupervised(work.filter(r => r.as_supervisor));
@@ -153,6 +163,7 @@ export default function EmployeeProfileView({ id, embedded = false }: { id: stri
     const completedInPeriod = assigned.filter(r => r.status === "تم الانتهاء" && inRange(localDay(r.completed_at || r.created_at), from, to));
     const tasksInPeriod = tasks.filter(t => !from || !to || inRange(t.due_date || localDay(t.created_at), from, to) || (t.status !== "مكتملة" && (t.due_date || "") < from));
     const complaintsInPeriod = complaints.filter(c => inRange(localDay(c.received_at), from, to));
+    const feedbackInPeriod = feedback.filter(f => inRange(localDay(f.received_at), from, to));
     const targetsInPeriod = targets.filter(t => !from || !to || (t.period_end >= from && t.period_start <= to));
     const ratingValues = assigned.filter(r => isLive(r) && inRange(localDay(r.created_at), from, to)).map(row => Number(row.rating || 0)).filter(value => value > 0);
     const averageRating = ratingValues.length ? (ratingValues.reduce((sum, value) => sum + value, 0) / ratingValues.length).toFixed(1) : "—";
@@ -173,7 +184,8 @@ export default function EmployeeProfileView({ id, embedded = false }: { id: stri
         supervised: duty.supervises ? supervised.filter(r => isLive(r) && r.status === "تم الانتهاء").map(r => ({ at: r.completed_at || r.created_at, late: !!r.is_delayed })) : [],
         tasksDone: tasks.filter(t => t.status === "مكتملة").map(t => ({ at: t.completed_at || t.created_at })),
         complaints: complaints.map(c => ({ at: c.received_at, resolved: c.status === "تم الحل" })),
-    }), [duty, received, assigned, supervised, tasks, complaints]);
+        extra: pointEvents,
+    }), [duty, received, assigned, supervised, tasks, complaints, pointEvents]);
     const levelView = useMemo(() => {
         const now = new Date();
         const monthStart = dayOf(new Date(now.getFullYear(), now.getMonth(), 1));
@@ -294,6 +306,12 @@ export default function EmployeeProfileView({ id, embedded = false }: { id: stri
         if (status === "مكتملة") showSuccess("أحسنت", "تم تسجيل إنجاز المهمة.");
         await fetchProfile(true);
     };
+    const setFeedbackResolved = async (f: Feedback, resolved: boolean) => {
+        const { error } = await (supabase as any).rpc("service_feedback_set_resolved", { p_id: f.id, p_resolved: resolved });
+        if (error) return showError("ما انحفظ", errorText(error));
+        setFeedback(prev => prev.map(x => x.id === f.id ? { ...x, resolved_at: resolved ? new Date().toISOString() : null } : x));
+        setPointEvents([]); fetchProfile(true);
+    };
     const changeComplaintStatus = async (complaint: Complaint, status: string) => {
         const { error } = await (supabase as any).from("service_complaints").update({ status, resolved_at: status === "تم الحل" ? new Date().toISOString() : null }).eq("id", complaint.id);
         if (error) return showError("تعذر تحديث الشكوى", errorText(error));
@@ -374,6 +392,27 @@ export default function EmployeeProfileView({ id, embedded = false }: { id: stri
                     </div>
                 </div>; })}
                 {tasksInPeriod.length === 0 && <Empty>{tasks.length ? "لا توجد مهام في هذه الفترة." : "لا توجد مهام مسجلة."}</Empty>}
+            </div>
+        </section>
+
+        <section className="glass-card rounded-2xl overflow-hidden">
+            <div className="p-5 border-b border-border flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-bold text-lg flex items-center gap-2"><ThumbsUp className="text-emerald-400" />آراء الزبائن</h2>
+                <span className="text-xs text-muted-foreground">من ردود الواتساب على السيارات اللي اشتغل عليها • إيجابي +15 • مشكلة −20 (−10 إذا انحلت)</span>
+            </div>
+            <div className="divide-y divide-border">
+                {feedbackInPeriod.map(f => <div key={f.id} className="p-4 flex flex-wrap justify-between gap-3">
+                    <div className="min-w-0">
+                        <span className={`text-xs rounded-full px-2.5 py-0.5 font-bold ${f.kind === "praise" ? "bg-emerald-500/10 text-emerald-400" : f.resolved_at ? "bg-amber-500/10 text-amber-400" : "bg-rose-500/10 text-rose-300"}`}>
+                            {f.kind === "praise" ? "رأي إيجابي" : f.resolved_at ? "مشكلة انحلت" : "مشكلة"}</span>
+                        {f.message && <p className="text-sm mt-2 whitespace-pre-line">{f.message}</p>}
+                        <p className="text-xs text-muted-foreground mt-2">{localDay(f.received_at)}
+                            <Link href={`/work-orders/${f.report_id}`} className="text-cyan-400 mr-2">أمر العمل {f.report_number ? `#${f.report_number}` : ""}</Link></p>
+                    </div>
+                    {f.kind === "problem" && canManageComplaints && <button type="button" onClick={() => setFeedbackResolved(f, !f.resolved_at)}
+                        className="h-fit px-3 py-1.5 rounded-lg border border-border text-xs font-bold hover:bg-muted">{f.resolved_at ? "رجّعها مفتوحة" : "انحلت"}</button>}
+                </div>)}
+                {feedbackInPeriod.length === 0 && <Empty>ماكو آراء زبائن بهالفترة.</Empty>}
             </div>
         </section>
 

@@ -23,6 +23,9 @@ export type LevelInput = {
     supervised: { at: string; late: boolean }[];                                       // live finished orders they ran as shift supervisor
     tasksDone: { at: string }[];
     complaints: { at: string; resolved: boolean }[];
+    /** Dated points from the database (staff_points, 20261284): daily tasks, a full day, a monthly goal,
+     *  customers' praise and problems. `at` is the Baghdad day (YYYY-MM-DD). */
+    extra?: { at: string; pts: number; kind: string }[];
 };
 
 /** Points per action. Shown on the page so everyone knows how to climb. */
@@ -39,6 +42,13 @@ export const POINTS = {
     taskDone: 5,
     complaint: -20,
     complaintResolved: -10,
+    // From staff_points (20261284), owner 2026-12-23:
+    dailyTask: 5,
+    fullDay: 10,
+    monthGoal: 50,
+    praise: 15,
+    problem: -20,
+    problemResolved: -10,
 } as const;
 
 /** The point rules that apply to this duty, for the «شلون تجمع النقاط؟» list. */
@@ -47,6 +57,12 @@ export function rulesFor(duty: Duty): [string, number][] {
         ...(duty.sells ? [["سيارة تستلمها", POINTS.carReceived], ["خدمة تنباع على السيارة", POINTS.serviceSold], ["بيع مباشر", POINTS.directSale]] as [string, number][] : []),
         ...(duty.works ? [["أمر عمل تنجزه", POINTS.orderCompleted], ["تقييم 5 نجوم", POINTS.rating5], ["تقييم 4 نجوم", POINTS.rating4], ["تقييم نجمة أو نجمتين", POINTS.lowRating]] as [string, number][] : []),
         ...(duty.supervises ? [["أمر بإشرافك خلص بوقته", POINTS.supervisedOnTime], ["أمر بإشرافك تأخر", POINTS.supervisedLate]] as [string, number][] : []),
+        ["مهمة يومية تخلصها بيومها", POINTS.dailyTask],
+        ["يوم تخلص بيه كل مهامك اليومية", POINTS.fullDay],
+        ["توصل هدف الشهر لخدمة", POINTS.monthGoal],
+        ["رأي إيجابي من زبون على سيارة اشتغلت عليها", POINTS.praise],
+        ["مشكلة من زبون على سيارة اشتغلت عليها", POINTS.problem],
+        ["المشكلة انحلت", POINTS.problemResolved],
         ["مهمة تنجزها", POINTS.taskDone],
         ["شكوى عليك", POINTS.complaint],
         ["شكوى انحلت", POINTS.complaintResolved],
@@ -87,6 +103,8 @@ export function pointsOf(input: LevelInput, dayOf: (iso: string) => string, from
     for (const s of input.supervised) if (inside(s.at)) xp += s.late ? POINTS.supervisedLate : POINTS.supervisedOnTime;
     for (const t of input.tasksDone) if (inside(t.at)) xp += POINTS.taskDone;
     for (const c of input.complaints) if (inside(c.at)) xp += c.resolved ? POINTS.complaintResolved : POINTS.complaint;
+    // Already Baghdad days: compared as they are.
+    for (const e of input.extra || []) if ((!from || e.at >= from) && (!to || e.at <= to)) xp += Number(e.pts) || 0;
     return xp;
 }
 
