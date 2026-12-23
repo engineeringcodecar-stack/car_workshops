@@ -92,7 +92,6 @@ const stockState = (item: InventoryRow): "service" | "out" | "low" | "ok" => {
 };
 const PAGE_ROWS = 100;
 
-const priceColumnKeys = INVENTORY_COLUMNS.filter(column => column.price).map(column => column.key);
 const defaultVisibleColumnKeys = (prices: Set<string>) => INVENTORY_COLUMNS
     .filter(column => column.defaultVisible && (!column.price || prices.has(column.price))).map(column => column.key);
 // The stock fields every account reads; each price column is added only when the account may see it.

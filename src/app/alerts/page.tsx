@@ -19,10 +19,6 @@ export default function AlertsPage() {
     const [alerts, setAlerts] = useState<Alert[]>([]);
     const [loading, setLoading] = useState(true);
 
-    useEffect(() => {
-        generateAlerts();
-    }, []);
-
     const generateAlerts = async () => {
         setLoading(true);
         const sysAlerts: Alert[] = [];
@@ -65,6 +61,12 @@ export default function AlertsPage() {
         setAlerts(sysAlerts);
         setLoading(false);
     };
+
+    // After generateAlerts is declared (react-hooks/immutability); deferred so no state is set in the effect itself.
+    useEffect(() => {
+        const t = setTimeout(generateAlerts, 0);
+        return () => clearTimeout(t);
+    }, []);
 
     const markAllRead = () => {
         setAlerts(prev => prev.map(a => ({ ...a, read: true })));
