@@ -244,7 +244,7 @@ export default function MurabbaImport({ branches, defaultBranch, onApplied, canP
                     <li>شوف المعاينة: اللي طابقت (القديم ← الجديد)، والجديدة، والمكرر، وغير المطابقة.</li>
                     <li>طبّق: الكميات بس، أو الأسعار بس، أو الكل. المواد اللي مو بالملف ما تنمسح.</li>
                 </ol>
-                <p className="text-xs text-muted-foreground">المطابقة بالاسم ضمن الفرع (بدون فراغات ورموز، أ/إ/آ = ا، ى = ي، ة = ه)، مو بـ«ت»: رقم «ت» بالمربع يتغيّر ويا الفلتر والحذف.</p>
+                <p className="text-xs text-muted-foreground">المطابقة بالاسم ضمن الفرع حرفياً مثل المربع (الأقواس والهمزة والتاء المربوطة كلها تفرق؛ بس الفراغات الزايدة وحالة الأحرف ما تفرق)، مو بـ«ت»: رقم «ت» بالمربع يتغيّر ويا الفلتر والحذف.</p>
             </div>
             <div className="grid md:grid-cols-2 gap-4">
                 <label className="glass-card rounded-2xl p-5 space-y-3 cursor-pointer block">

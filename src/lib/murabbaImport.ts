@@ -52,6 +52,14 @@ const ALIAS_TO_FIELD = new Map<string, FieldKey>();
 for (const f of IMPORT_FIELDS) for (const a of f.aliases) if (!ALIAS_TO_FIELD.has(headerKey(a))) ALIAS_TO_FIELD.set(headerKey(a), f.key);
 
 /** An item name as matched: letters and digits only, أ/إ/آ = ا، ى = ي، ة = ه, no marks, spaces or symbols. */
+/** An item name as matched by the import (owner, 2026-12-24: «لازم يكون exact match»): the same text, only
+ *  outer spaces trimmed, runs of spaces as one and letter case ignored. Brackets, ة/ه, أ/ا… all count, as in
+ *  المربع, where a name is unique inside its store («فلتر لبة (X)» and «فلتر لبه X» are two items). The same
+ *  rule as public.inventory_name_key (20261292). */
+export function exactName(value: unknown): string {
+    return String(value ?? "").normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
 export function normalizeName(value: unknown): string {
     return String(value ?? "").normalize("NFKC")
         .replace(/[٠-٩]/g, d => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
@@ -189,7 +197,7 @@ export function buildLines(matrix: unknown[][], headerRow: number, map: Mapping,
     const byName = new Map<string, StockItem[]>();
     const byCode = new Map<string, StockItem[]>();
     const push = (m: Map<string, StockItem[]>, k: string, it: StockItem) => { if (!k) return; const l = m.get(k) || []; if (!l.includes(it)) l.push(it); m.set(k, l); };
-    for (const it of items) { push(byName, normalizeName(it.name), it); push(byName, normalizeName(it.murabba_name), it); push(byCode, headerKey(it.murabba_code), it); }
+    for (const it of items) { push(byName, exactName(it.name), it); if (it.murabba_name && exactName(it.murabba_name) !== exactName(it.name)) push(byName, exactName(it.murabba_name), it); push(byCode, headerKey(it.murabba_code), it); }
     const taken = new Map<string, number>();
     const lines: Line[] = [];
 
@@ -213,7 +221,7 @@ export function buildLines(matrix: unknown[][], headerRow: number, map: Mapping,
         if (choice === "skip") { lines.push({ ...line, status: "error", reason: "تُرك بالاختيار." }); continue; }
         const codeHits = line.code ? byCode.get(headerKey(line.code)) || [] : [];
         const chosen = choice ? items.filter(i => i.id === choice) : [];
-        const hits = chosen.length ? chosen : codeHits.length === 1 ? codeHits : byName.get(normalizeName(name)) || [];
+        const hits = chosen.length ? chosen : codeHits.length === 1 ? codeHits : byName.get(exactName(name)) || [];
         if (hits.length > 1) { lines.push({ ...line, status: "duplicate", candidates: hits, reason: `${hits.length} مواد بنفس الاسم بالفرع: اختار وحدة.` }); continue; }
         if (hits.length === 1) {
             const item = hits[0];
