@@ -233,6 +233,28 @@ function CompanyGrid({ companies, po, qtyOf, branchName, onOpen }: {
     </div>;
 }
 
+// «نقل لشركة ثانية»: a small panel under the item, search then one tap on the company moves it.
+function MovePicker({ current, names, onPick, onClose }: { current: string; names: { name: string; items: number }[]; onPick: (to: string) => void; onClose: () => void }) {
+    const [q, setQ] = useState("");
+    const [busy, setBusy] = useState("");
+    const words = useMemo(() => searchWords(q), [q]);
+    const list = names.filter(x => x.name && x.name !== "شركة 1" && x.name !== current && matchesWords(words, x.name)).slice(0, 40);
+    return <div className="mt-2 w-full max-w-md rounded-xl border border-sky-500/40 bg-background/80 p-2 font-normal space-y-2">
+        <div className="flex items-center gap-2">
+            <ArrowLeftRight size={14} className="text-sky-400 shrink-0" />
+            <div className="relative flex-1"><Search size={13} className="absolute top-1/2 -translate-y-1/2 right-2.5 text-muted-foreground" />
+                <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="انقلها لشركة… اكتب اسمها" className="input-field w-full py-1 pr-8 text-sm" aria-label="دوّر الشركة" /></div>
+            <button type="button" onClick={onClose} className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted" aria-label="إلغاء"><X size={14} /></button>
+        </div>
+        <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
+            {list.length === 0 ? <span className="text-xs text-muted-foreground px-1">ماكو شركة بهالاسم.</span>
+            : list.map(x => <button type="button" key={x.name} disabled={!!busy} onClick={async () => { setBusy(x.name); await onPick(x.name); setBusy(""); }}
+                className="px-2.5 py-1 rounded-lg border border-border text-xs hover:border-sky-500 hover:text-sky-400 disabled:opacity-50 flex items-center gap-1">
+                {busy === x.name && <Loader2 size={12} className="animate-spin" />}{x.name}<span className="text-[10px] text-muted-foreground">{x.items}</span></button>)}
+        </div>
+    </div>;
+}
+
 // «+ مادة» in «من الشركات»: search the garage's items (every word) and add one to the order by hand.
 function ManualAdd({ buyerId, branchName, onPick }: { buyerId: string; branchName: (id: string) => string; onPick: (it: Item) => boolean }) {
     const [open, setOpen] = useState(false);
@@ -352,11 +374,7 @@ function CompanyOrder({ company, onBack, lines, po, branchName, qtyOf, onEdit, o
                     <th className={th}>رصيد الكراج</th><th className={th}>الطلبية</th><th className="p-2.5 w-px"></th></tr></thead>
                 <tbody>{lines.map(l => <tr key={l.inventory_id} className={`border-b border-border/40 hover:bg-muted/30 ${qtyOf(l) > 0 ? "" : "opacity-50"}`}>
                     <td className="p-2.5 font-bold">{l.name}{l.manual && <span className="mr-2 text-[10px] font-normal px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-400">يدوي</span>}
-                        {moving?.id === l.inventory_id && <div className="mt-2 flex flex-wrap items-end gap-2 font-normal">
-                            <div className="w-64"><NameSelect label="نقل لشركة" what="شركة" value={moving.to} names={lists.suppliers.filter(x => x.name !== "شركة 1")} onChange={x => setMoving({ id: l.inventory_id, to: x })} /></div>
-                            <button type="button" onClick={() => moveTo(l, moving.to)} disabled={!moving.to} className="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold disabled:opacity-50">نقل</button>
-                            <button type="button" onClick={() => setMoving(null)} className="px-3 py-1.5 rounded-lg border border-border text-xs">إلغاء</button>
-                        </div>}</td>
+                        {moving?.id === l.inventory_id && <MovePicker current={l.supplier || ""} names={lists.suppliers} onPick={to => moveTo(l, to)} onClose={() => setMoving(null)} />}</td>
                     <td className="p-2.5 text-xs text-muted-foreground">{cols.filter(b => l.needs[b]).map(b => `${branchName(b)} ${fmt(l.needs[b])}`).join(" • ") || "—"}</td>
                     <td className="p-2.5 tabular-nums" dir="ltr">{fmt(l.buyer_sales)}</td>
                     <td className="p-2.5 tabular-nums" dir="ltr">{fmt(l.buyer_stock)}</td>
@@ -707,11 +725,7 @@ function BranchOrders({ branches, buyerId, branchName }: { branches: Branch[]; b
                         <th className={th}>الاحتياج</th><th className={th}>الطلب</th>{!spare && <th className={th}>رصيد الكراج</th>}<th className="p-2.5 w-px"></th></tr></thead>
                     <tbody>{g.rows.map(r => { const v = qOf(r); return <tr key={r.id} className={`group border-b border-border/40 hover:bg-muted/30 ${r.manual ? "bg-sky-500/5" : ""} ${v > 0 ? "" : "opacity-50"}`}>
                         <td className="p-2.5 font-bold">{r.name}{r.manual && <span className="mr-2 text-[11px] font-normal text-sky-400">يدوي</span>}
-                            {moving?.id === r.id && <div className="mt-2 flex flex-wrap items-end gap-2 font-normal">
-                                <div className="w-64"><NameSelect label="نقل لشركة" what="شركة" value={moving.to} names={lists.suppliers.filter(x => x.name !== "شركة 1")} onChange={x => setMoving({ id: r.id, to: x })} /></div>
-                                <button type="button" onClick={() => moveTo(r, moving.to)} disabled={!moving.to} className="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold disabled:opacity-50">نقل</button>
-                                <button type="button" onClick={() => setMoving(null)} className="px-3 py-1.5 rounded-lg border border-border text-xs">إلغاء</button>
-                            </div>}</td>
+                            {moving?.id === r.id && <MovePicker current={r.supplier || ""} names={lists.suppliers} onPick={to => moveTo(r, to)} onClose={() => setMoving(null)} />}</td>
                         <td className={td} dir="ltr">{r.sold == null ? "—" : fmt(r.sold)}</td><td className={td} dir="ltr">{fmt(r.stock)}</td>
                         {hasOrdered && <td className={td} dir="ltr">{r.ordered ? fmt(r.ordered) : "—"}</td>}
                         <td className={`${td} text-muted-foreground`} dir="ltr">{r.manual ? "—" : fmt(r.need)}</td>
