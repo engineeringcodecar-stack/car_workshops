@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Award, CalendarRange, ClipboardList, History, Loader2, Lock, TrendingDown, TrendingUp, MessageSquareWarning, Pencil, RotateCcw, Target, ThumbsUp, Trash2, UserRound, Wrench } from "lucide-react";
+import { ArrowRight, Award, ChevronLeft, CalendarRange, ClipboardList, History, Loader2, Lock, TrendingDown, TrendingUp, MessageSquareWarning, Pencil, RotateCcw, Target, ThumbsUp, Trash2, UserRound, Wrench } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
@@ -10,6 +10,7 @@ import { SERVICE_LABELS } from "@/app/technician-report/report";
 import { SERVICE_LABEL } from "@/lib/serviceCatalog";
 import { badgesOf, dutyOf, levelOf, pointsOf, rulesFor, type Badge, type LevelInput } from "@/lib/staffLevel";
 import { StatTile } from "@/components/shared/StatTile";
+import { setUrlQuery, useUrlQuery } from "@/lib/useUrlQuery";
 
 type TargetRow = { id: string; metric_key: string; title: string; target_value: number; unit: string; period_start: string; period_end: string; inventory_id?: string | null; service_filter?: string | null };
 type Task = { id: string; title: string; details: string | null; due_date: string | null; status: string; created_at: string; completed_at?: string | null; source?: string | null };
@@ -60,6 +61,17 @@ const servicesOf = (row: WorkRow, names: Record<string, string> = {}) => row.ord
 type GoalCount = { id: string; scope: string | null; achieved: number };
 const one = <T,>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? v[0] ?? null : v ?? null);
 
+// The page's parts, shown as cards; a card opens its part alone (?sec=).
+type SecKey = "goals" | "tasks" | "feedback" | "complaints" | "work" | "monthly";
+const SECTIONS: { key: SecKey; title: string; icon: typeof Target; tone: string }[] = [
+    { key: "goals", title: "الأهداف والتقدم", icon: Target, tone: "bg-violet-500/15 text-violet-400" },
+    { key: "tasks", title: "المهام", icon: ClipboardList, tone: "bg-cyan-500/15 text-cyan-400" },
+    { key: "feedback", title: "آراء الزبائن", icon: ThumbsUp, tone: "bg-emerald-500/15 text-emerald-400" },
+    { key: "complaints", title: "الشكاوى", icon: MessageSquareWarning, tone: "bg-rose-500/15 text-rose-400" },
+    { key: "work", title: "السيارات والأعمال", icon: Wrench, tone: "bg-blue-500/15 text-blue-400" },
+    { key: "monthly", title: "السجل الشهري", icon: CalendarRange, tone: "bg-amber-500/15 text-amber-400" },
+];
+
 const emptyTarget = () => ({ title: "", metric_key: "cars_received", target_value: "10", unit: "سيارة", period_start: today(), period_end: today(), inventory_id: "", service_filter: "" });
 const emptyTask = () => ({ title: "", details: "", due_date: today() });
 const emptyComplaint = () => ({ report_id: "", summary: "", details: "" });
@@ -67,6 +79,7 @@ const emptyComplaint = () => ({ report_id: "", summary: "", details: "" });
 /** An employee's page (/employees/[id]); also «بياناتي» in «حسابي الشخصي» (embedded: no page frame). */
 export default function EmployeeProfileView({ id, embedded = false }: { id: string; embedded?: boolean }) {
     const { employeeId, employeeRole, employeeBranchId, permissionInventoryPrices, loading: authLoading } = useAuth();
+    const urlQuery = useUrlQuery();
     const isAdmin = employeeRole === "Owner" || employeeRole === "Admin";
     const canSeePrices = isAdmin || !!permissionInventoryPrices;
     const [employee, setEmployee] = useState<any>(null);
@@ -355,6 +368,25 @@ export default function EmployeeProfileView({ id, embedded = false }: { id: stri
     const branchName = one<any>(employee.branches)?.name || "الفرع غير محدد";
     const periodLabel = preset === "all" ? "كل الفترات" : from && to ? (from === to ? from : `${from} إلى ${to}`) : "—";
 
+    // The page's parts as cards (like «الملخص المخزني»): a card opens its part alone; ?sec= keeps it
+    // in the address, so a reload or the back button returns to the same place.
+    const secQ = urlQuery.get("sec");
+    const sec: SecKey | null = secQ && SECTIONS.some(x => x.key === secQ) ? secQ as SecKey : null;
+    const openSec = (k: SecKey | null) => { setUrlQuery({ sec: k }); window.scrollTo({ top: 0, behavior: "smooth" }); };
+    const openComplaints = complaintsInPeriod.filter(c => c.status !== "تم الحل").length + problemsInPeriod.filter(f => !f.resolved_at).length;
+    const reachedTargets = targetsInPeriod.filter(t => progressOf(t).percent >= 100).length;
+    const praiseN = feedbackInPeriod.filter(f => f.kind === "praise").length, priceN = feedbackInPeriod.filter(f => f.kind === "price").length;
+    const salesN = workRows.filter(r => r.order_type === "sale").length;
+    const secInfo: Record<SecKey, { value: number | string; sub: string; alert?: boolean }> = {
+        goals: { value: targetsInPeriod.length, sub: targetsInPeriod.length ? `تحقق ${reachedTargets} منها` : "ماكو أهداف بالفترة" },
+        tasks: { value: tasksInPeriod.filter(t => t.status !== "مكتملة").length, sub: `مفتوحة • المكتملة ${tasksInPeriod.filter(t => t.status === "مكتملة").length}` },
+        feedback: { value: praiseN, sub: `إيجابي • مشاكل ${problemsInPeriod.length} • أسعار ${priceN}` },
+        complaints: { value: complaintsInPeriod.length + problemsInPeriod.length, sub: openComplaints ? `${openComplaints} بعدها مفتوحة` : "كلها محلولة", alert: openComplaints > 0 },
+        work: { value: workRows.length, sub: `سيارات ${workRows.length - salesN} • بيع مباشر ${salesN}` },
+        monthly: { value: monthly.length, sub: "شهر من بداية النظام" },
+    };
+    const secTitle = (k: SecKey) => k === "tasks" && isOwn ? "مهامي" : SECTIONS.find(x => x.key === k)!.title;
+
     const Frame = embedded ? "div" : "main";
     return <Frame className={embedded ? "font-ibm" : "min-h-screen p-5 md:p-8 font-ibm"} dir="rtl"><div className={embedded ? "space-y-6" : "max-w-6xl mx-auto space-y-6"}>
         {(isAdmin || employeeRole === "Supervisor" || employeeRole === "BranchManager") && !isOwn && <Link href="/sales-reports" className="text-sm text-cyan-400 flex items-center gap-2"><ArrowRight size={16} />تقارير المبيعات والأداء</Link>}
@@ -395,19 +427,37 @@ export default function EmployeeProfileView({ id, embedded = false }: { id: stri
         </section>
         <p className="text-xs text-muted-foreground -mt-3">الأرقام للفترة: {periodLabel}</p>
 
-        <section className="grid xl:grid-cols-2 gap-5">
-            <div className="glass-card p-5 rounded-2xl">
+        {!sec ? <section className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+            {SECTIONS.map(x => { const Icon = x.icon, info = secInfo[x.key]; return <button key={x.key} type="button" onClick={() => openSec(x.key)}
+                className="group text-start glass-card rounded-2xl p-4 border border-border hover:border-rose-500/50 hover:shadow-md transition flex flex-col gap-3 min-h-[8.5rem] min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-2 font-bold text-sm min-w-0"><span className={`w-8 h-8 rounded-xl grid place-items-center shrink-0 ${x.tone}`}><Icon size={16} /></span><span className="truncate">{secTitle(x.key)}</span></span>
+                    <ChevronLeft size={16} className="text-muted-foreground group-hover:text-rose-400 shrink-0" />
+                </div>
+                <div className={`text-2xl font-bold tabular-nums ${info.alert ? "text-rose-400" : "text-foreground"}`}>{info.value}</div>
+                <div className={`text-xs ${info.alert ? "text-rose-300" : "text-muted-foreground"}`}>{info.sub}</div>
+            </button>; })}
+        </section>
+        : <div className="glass-card rounded-2xl p-3 md:p-4 flex flex-wrap items-center gap-3">
+            <button type="button" onClick={() => openSec(null)} className="px-3 py-1.5 rounded-lg border border-border text-sm font-bold flex items-center gap-1.5 hover:bg-muted"><ArrowRight size={15} />كل الأقسام</button>
+            <div className="flex flex-wrap gap-1.5">{SECTIONS.map(x => <button key={x.key} type="button" onClick={() => openSec(x.key)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${sec === x.key ? "bg-rose-600 border-rose-500 text-white" : "bg-card border-border text-muted-foreground hover:border-rose-500/60"}`}>{secTitle(x.key)} <span className="tabular-nums opacity-80">{secInfo[x.key].value}</span></button>)}</div>
+        </div>}
+
+        {sec === "goals" && <section className="glass-card p-5 rounded-2xl">
                 <h2 className="font-bold text-lg flex items-center gap-2 mb-4"><Target className="text-violet-400" />الأهداف والتقدم</h2>
+                <div className="grid md:grid-cols-2 gap-x-3">
                 {targetsInPeriod.map(target => { const progress = progressOf(target); return <div key={target.id} className="border border-border rounded-xl p-4 mb-3">
                     <div className="flex justify-between gap-3"><b>{target.title}{goalCounts[target.id]?.scope === "branch" && <span className="text-xs mr-2 px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300">هدف الفرع</span>}</b><span className="text-sm whitespace-nowrap">{progress.count} / {Number(target.target_value)} {target.unit}</span></div>
                     <div className="h-2 bg-muted rounded-full mt-3 overflow-hidden"><div className="h-full bg-violet-500" style={{ width: `${progress.percent}%` }} /></div>
                     <div className="flex justify-between items-center mt-2"><span className="text-xs text-muted-foreground">{target.period_start} إلى {target.period_end} • التقدم {progress.percent}%</span>
                         {canManage && target.metric_key !== "service_count" && <RowActions onEdit={() => openTarget(target)} onDelete={() => softDelete("employee_targets", target.id, "الهدف", target.title)} />}</div>
                 </div>; })}
+                </div>
                 {targetsInPeriod.length === 0 && <Empty>لا توجد أهداف في هذه الفترة.</Empty>}
-            </div>
+        </section>}
 
-            <div id="tasks" className="glass-card p-5 rounded-2xl scroll-mt-24">
+        {sec === "tasks" && <section id="tasks" className="glass-card p-5 rounded-2xl scroll-mt-24">
                 <h2 className="font-bold text-lg flex items-center gap-2 mb-4"><ClipboardList className="text-cyan-400" />{isOwn ? "مهامي" : "المهام"}</h2>
                 {tasksInPeriod.map(task => { const late = task.status !== "مكتملة" && !!task.due_date && task.due_date < today(); return <div key={task.id} className="border border-border rounded-xl p-4 mb-3">
                     <div className="flex justify-between gap-3"><b>{task.source === "auto" && <span className="text-xs ml-2 px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300">تلقائية</span>}{task.title}</b><span className={`text-xs whitespace-nowrap ${late ? "text-rose-400 font-bold" : "text-muted-foreground"}`}>{task.due_date ? `${late ? "متأخرة • " : ""}${task.due_date}` : "بدون موعد"}</span></div>
@@ -422,10 +472,9 @@ export default function EmployeeProfileView({ id, embedded = false }: { id: stri
                     </div>
                 </div>; })}
                 {tasksInPeriod.length === 0 && <Empty>{tasks.length ? "لا توجد مهام في هذه الفترة." : "لا توجد مهام مسجلة."}</Empty>}
-            </div>
-        </section>
+        </section>}
 
-        <section className="glass-card rounded-2xl overflow-hidden">
+        {sec === "feedback" && <section className="glass-card rounded-2xl overflow-hidden">
             <div className="p-5 border-b border-border flex flex-wrap items-center justify-between gap-2">
                 <h2 className="font-bold text-lg flex items-center gap-2"><ThumbsUp className="text-emerald-400" />آراء الزبائن</h2>
                 <span className="text-xs text-muted-foreground">من ردود الواتساب على السيارات اللي اشتغل عليها • إيجابي +15 • مشكلة −20 (−10 إذا انحلت) • الأسعار ما تنحسب</span>
@@ -444,11 +493,23 @@ export default function EmployeeProfileView({ id, embedded = false }: { id: stri
                 </div>)}
                 {feedbackInPeriod.length === 0 && <Empty>ماكو آراء زبائن بهالفترة.</Empty>}
             </div>
-        </section>
+        </section>}
 
-        <section className="glass-card rounded-2xl overflow-hidden">
-            <div className="p-5 border-b border-border"><h2 className="font-bold text-lg flex items-center gap-2"><MessageSquareWarning className="text-rose-400" />شكاوى ما بعد الخدمة</h2></div>
+        {sec === "complaints" && <section className="glass-card rounded-2xl overflow-hidden">
+            <div className="p-5 border-b border-border"><h2 className="font-bold text-lg flex items-center gap-2"><MessageSquareWarning className="text-rose-400" />شكاوى ما بعد الخدمة</h2>
+                <p className="text-xs text-muted-foreground mt-1">الشكاوى المسجلة يدوياً، ومشاكل الزبائن من ردود الواتساب.</p></div>
             <div className="divide-y divide-border">
+                {problemsInPeriod.map(f => <div key={f.id} className="p-4 flex flex-wrap justify-between gap-3">
+                    <div className="min-w-0">
+                        <span className="text-xs rounded-full px-2.5 py-0.5 font-bold bg-emerald-500/10 text-emerald-400 ml-2">من الواتساب</span>
+                        <span className={`text-xs rounded-full px-2.5 py-0.5 font-bold ${f.resolved_at ? "bg-amber-500/10 text-amber-400" : "bg-rose-500/10 text-rose-300"}`}>{f.resolved_at ? "انحلت" : "مفتوحة"}</span>
+                        {f.message && <p className="text-sm mt-2 whitespace-pre-line">{f.message}</p>}
+                        <p className="text-xs text-muted-foreground mt-2">{localDay(f.received_at)}
+                            <Link href={`/work-orders/${f.report_id}`} className="text-cyan-400 mr-2">أمر العمل {f.report_number ? `#${f.report_number}` : ""}</Link></p>
+                    </div>
+                    {canManageComplaints && <button type="button" onClick={() => setFeedbackResolved(f, !f.resolved_at)}
+                        className="h-fit px-3 py-1.5 rounded-lg border border-border text-xs font-bold hover:bg-muted">{f.resolved_at ? "رجّعها مفتوحة" : "انحلت"}</button>}
+                </div>)}
                 {complaintsInPeriod.map(complaint => <div key={complaint.id} className="p-4 flex flex-wrap justify-between gap-3">
                     <div><b>{complaint.summary}</b>{complaint.details && <p className="text-sm text-muted-foreground mt-1">{complaint.details}</p>}
                         <p className="text-xs text-muted-foreground mt-2">{localDay(complaint.received_at)}
@@ -460,11 +521,11 @@ export default function EmployeeProfileView({ id, embedded = false }: { id: stri
                         {canManageComplaints && <RowActions onEdit={() => openComplaint(complaint)} onDelete={() => softDelete("service_complaints", complaint.id, "الشكوى", complaint.summary)} />}
                     </div>
                 </div>)}
-                {complaintsInPeriod.length === 0 && <Empty>لا توجد شكاوى في هذه الفترة.</Empty>}
+                {complaintsInPeriod.length + problemsInPeriod.length === 0 && <Empty>لا توجد شكاوى في هذه الفترة.</Empty>}
             </div>
-        </section>
+        </section>}
 
-        <section className="glass-card rounded-2xl overflow-hidden">
+        {sec === "work" && <section className="glass-card rounded-2xl overflow-hidden">
             <div className="p-5 border-b border-border"><h2 className="font-bold text-lg flex items-center gap-2"><Wrench className="text-blue-400" />السيارات المستلمة والأعمال المنجزة</h2><p className="text-xs text-muted-foreground mt-1">يظهر الإسناد برقم الحساب أو باسم الفني المسجل في بطاقة العمل. اضغط رقم الأمر لفتحه أو اسم العميل لفتح ملفه.</p></div>
             <div className="overflow-auto"><table className="w-full min-w-[900px] text-sm text-right">
                 <thead className="bg-muted/40"><tr><th className="p-3">رقم الأمر</th><th className="p-3">الدور</th><th className="p-3">العميل والسيارة</th><th className="p-3">الخدمات</th><th className="p-3">الفرع</th><th className="p-3">الحالة</th><th className="p-3">التاريخ</th>{canSeePrices && <th className="p-3">القيمة</th>}</tr></thead>
@@ -479,9 +540,9 @@ export default function EmployeeProfileView({ id, embedded = false }: { id: stri
                     {canSeePrices && <td className="p-3 whitespace-nowrap">{Number(row.total_price || 0).toLocaleString("en-US")} د.ع</td>}
                 </tr>)}</tbody>
             </table>{workRows.length === 0 && <Empty>لا توجد أوامر عمل في هذه الفترة.</Empty>}</div>
-        </section>
+        </section>}
 
-        <section className="glass-card rounded-2xl overflow-hidden">
+        {sec === "monthly" && <section className="glass-card rounded-2xl overflow-hidden">
             <div className="p-5 border-b border-border"><h2 className="font-bold text-lg flex items-center gap-2"><CalendarRange className="text-violet-400" />السجل الشهري منذ بداية النظام</h2></div>
             <div className="overflow-auto"><table className="w-full min-w-[560px] text-sm text-right">
                 <thead className="bg-muted/40"><tr><th className="p-3">الشهر</th><th className="p-3">سيارات استلمها</th><th className="p-3">مبيعات مباشرة</th><th className="p-3">أوامر فنية مكتملة</th>{canSeePrices && <th className="p-3">قيمة ما استلمه</th>}</tr></thead>
@@ -490,7 +551,7 @@ export default function EmployeeProfileView({ id, embedded = false }: { id: stri
                     {canSeePrices && <td className="p-3 whitespace-nowrap">{m.amount.toLocaleString("en-US")} د.ع</td>}
                 </tr>)}</tbody>
             </table>{monthly.length === 0 && <Empty>لا يوجد عمل مسجل لهذا الموظف بعد.</Empty>}</div>
-        </section>
+        </section>}
     </div>
 
     {targetModal && canManage && <Modal title={targetModal.editingId ? "تعديل الهدف" : "إضافة هدف"} close={() => setTargetModal(null)}><form onSubmit={saveTarget} className="space-y-3">
