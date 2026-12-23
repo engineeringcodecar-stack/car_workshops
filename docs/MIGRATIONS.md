@@ -66,4 +66,4 @@
 | 20261291 | inventory_unique_name_per_branch | trigger `inventory_unique_name` + unique index على (branch_id, اسم). |
 | 20261292 | inventory_exact_names | `inventory_name_key` = النص حرفياً (trim، فراغ واحد، lower)؛ رجعت 14 مادة دمجها 20261290 وأسماؤها تختلف (`restored_at`). |
 | 20261293 | added_stock_service_log | **ما منطبقة بعد.** `wo_log_added_service` تعرف السطر المختار من المخزن بـ customServices، حتى ينسجل «خدمة إضافية» بسجل الأمر. بدون تغيير بيانات. |
-| 20261294 | service_price_on_sale | **ما منطبقة بعد.** `save_inventory_sale` تقبل سعر المادة الخدمية المكتوب بالبيع المباشر (صفر بس ويه سبب). المواد تبقى بسعر المخزن، وسعر الخدمة بالمخزن ما يتغير. |
+| 20261294 | service_price_on_sale | `save_inventory_sale` تقبل سعر المادة الخدمية المكتوب بالبيع المباشر (صفر بس ويه سبب). المواد تبقى بسعر المخزن، وسعر الخدمة بالمخزن ما يتغير. |
