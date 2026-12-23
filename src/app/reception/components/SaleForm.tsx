@@ -264,6 +264,7 @@ export default function SaleForm({
         for (const p of valid) {
             if (!p.inventory_id) continue;
             const item = inventoryProducts.find(x => x.id === p.inventory_id);
+            if (item && isServiceKind(item)) continue; // a service's price is set on the sale (20261294)
             const price = parseFloat(p.price) || 0;
             if (item && priceForUnit(item, p.packageUnit || baseUnitFor(item)) === price) continue; // today's price
             const k = `${p.inventory_id}|${p.packageUnit || ""}|${price}`;
@@ -582,8 +583,8 @@ export default function SaleForm({
                                         {/* price */}
                                         <div className="text-center">
                                             <span className="@min-[52rem]:hidden block text-xs text-muted-foreground mb-1">السعر</span>
-                                            {p.inventory_id ? <span className="h-10 flex items-center justify-center font-bold text-foreground">{fmt(price)}</span>
-                                                : <input type="text" inputMode="decimal" aria-label="السعر" value={withCommasDecimal(p.price)} onChange={(e) => updateProduct(i, "price", decimalsOnly(e.target.value))} placeholder="0" className="input-field w-full h-10 text-center" />}
+                                            {p.inventory_id && !(item && isServiceKind(item)) ? <span className="h-10 flex items-center justify-center font-bold text-foreground">{fmt(price)}</span>
+                                                : <input type="text" inputMode="decimal" aria-label={`سعر ${p.name || "المنتج"}`} value={withCommasDecimal(p.price)} onChange={(e) => updateProduct(i, "price", decimalsOnly(e.target.value))} placeholder="0" className="input-field w-full h-10 text-center" />}
                                         </div>
                                         {/* line total */}
                                         <div className="hidden @min-[34rem]:block text-center">
