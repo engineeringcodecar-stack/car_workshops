@@ -36,7 +36,7 @@ export type DailyTask = {
 export type MyDaily = { day: string; month: string; friday?: boolean; workdays_left: number; tasks: DailyTask[] };
 
 export type AccountSummary = {
-    month: string; orders: number; services: number; sales: number;
+    month: string; orders: number; services: number; sales: number | null;
     discount_pct: number; discount_limit: number; discount_from?: string | null; bonus_cancelled: boolean;
     attendance_hours: number; attendance_amount: number; attendance_days: number;
     goals_total: number; goals_reached: number;

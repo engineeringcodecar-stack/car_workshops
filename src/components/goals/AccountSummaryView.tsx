@@ -46,7 +46,8 @@ export default function AccountSummaryView() {
             <div className="grid grid-cols-2 gap-3">
                 {tile("عدد أوامري", enNum(s.orders))}
                 {tile("عدد خدماتي", enNum(s.services))}
-                {tile("مجموع مبيعاتي", `${enNum(s.sales)} د.ع`)}
+                {/* Money figures are for the management (20261286): sales is null unless the account may see amounts. */}
+                {s.sales != null && tile("مجموع مبيعاتي", `${enNum(s.sales)} د.ع`)}
                 {tile("المهام الشهرية المحققة", <bdi dir="ltr">{enNum(s.goals_reached)} / {enNum(s.goals_total)}</bdi>)}
                 <div className="glass-card p-4 rounded-2xl space-y-1">
                     <p className="text-xs text-muted-foreground flex items-center gap-1"><Wallet size={12} /> المكافآت</p>
