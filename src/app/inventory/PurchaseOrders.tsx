@@ -167,8 +167,7 @@ export function PurchaseOrders({ branches }: { branches: Branch[] }) {
         {view === "branches" ? <BranchOrders branches={branches.filter(b => b.id !== buyerId)} buyerId={buyerId} branchName={branchName} />
         : loading ? <div className="p-10 text-center text-muted-foreground"><Loader2 className="inline animate-spin" /></div>
         : view === "companies" ? (!poAll ? null
-            : current === null ? <CompanyGrid companies={companies} po={poAll} qtyOf={qtyOf} branchName={branchName} onOpen={setCompany}
-                adder={<ManualAdd buyerId={buyerId} branchName={branchName} onPick={it => addManual(it, null)} />} />
+            : current === null ? <CompanyGrid companies={companies} po={poAll} qtyOf={qtyOf} branchName={branchName} onOpen={setCompany} />
             : <CompanyOrder company={current} onBack={() => setCompany(null)} lines={lines} po={poAll} branchName={branchName} onRemove={removeManual}
                 adder={<ManualAdd buyerId={buyerId} branchName={branchName} onPick={it => addManual(it, current)} />}
                 qtyOf={qtyOf} onEdit={(id, v) => setEdits(prev => ({ ...prev, [id]: v }))} onNote={(n) => setPo(prev => prev ? { ...prev, notes: { ...prev.notes, [current]: n } } : prev)}
@@ -183,8 +182,8 @@ export function PurchaseOrders({ branches }: { branches: Branch[] }) {
 
 // «من الشركات» opens on a card per company (items, total pieces, note); a card opens its order. All of them can leave
 // as one Excel (a sheet per company) or one PDF.
-function CompanyGrid({ companies, po, qtyOf, branchName, onOpen, adder }: {
-    companies: [string, number][]; po: Po; qtyOf: (r: PoRow) => number; branchName: (id: string) => string; onOpen: (c: string) => void; adder: React.ReactNode;
+function CompanyGrid({ companies, po, qtyOf, branchName, onOpen }: {
+    companies: [string, number][]; po: Po; qtyOf: (r: PoRow) => number; branchName: (id: string) => string; onOpen: (c: string) => void;
 }) {
     const [q, setQ] = useState("");
     const words = useMemo(() => searchWords(q), [q]);
@@ -216,13 +215,12 @@ function CompanyGrid({ companies, po, qtyOf, branchName, onOpen, adder }: {
             <span className="text-sm"><b>{companies.length} شركة</b> <span className="text-muted-foreground text-xs">• {po.rows.length} مادة</span></span>
             <div className="relative w-full md:w-64"><Search size={14} className="absolute top-1/2 -translate-y-1/2 right-2.5 text-muted-foreground" />
                 <input value={q} onChange={e => setQ(e.target.value)} placeholder="دوّر شركة أو مادة" className="input-field w-full py-1.5 pr-8 text-sm" /></div>
-            {adder}
             <div className="flex flex-wrap gap-1.5 ms-auto">
                 <button type="button" onClick={allPdf} className="px-3 py-2 text-sm rounded-lg font-bold flex items-center gap-1.5 border border-rose-500/50 text-rose-400 hover:bg-rose-500/10"><FileText size={14} /> PDF الكل</button>
                 <button type="button" onClick={allExcel} className="px-3 py-2 text-sm rounded-lg font-bold flex items-center gap-1.5 border border-emerald-500/50 text-emerald-400 hover:bg-emerald-500/10"><FileSpreadsheet size={14} /> Excel الكل</button>
             </div>
         </div>
-        {shown.length === 0 ? <div className="glass-card rounded-2xl p-8 text-center text-muted-foreground">{companies.length ? "ماكو شركة بهالاسم." : "ماكو طلبيات بهالفترة. تكدر تضيف مادة بزر «+ مادة»."}</div>
+        {shown.length === 0 ? <div className="glass-card rounded-2xl p-8 text-center text-muted-foreground">{companies.length ? "ماكو شركة بهالاسم." : "ماكو طلبيات بهالفترة."}</div>
         : <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
             {shown.map(([c, n]) => { const rs = byCo.get(c) || []; return <button type="button" key={c || "—"} onClick={() => onOpen(c)}
                 className={`glass-card rounded-2xl p-4 text-right space-y-2 border transition hover:border-rose-500/60 hover:-translate-y-0.5 ${c && c !== "شركة 1" ? "border-border" : "border-amber-500/40"}`}>
