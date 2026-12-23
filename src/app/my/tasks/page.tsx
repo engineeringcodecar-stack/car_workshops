@@ -7,6 +7,7 @@ import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/AuthProvider";
 import { showError, showSuccess } from "@/lib/alerts";
 import DailyTasks from "@/components/goals/DailyTasks";
+import TeamDailyTasks from "@/components/goals/TeamDailyTasks";
 
 type Task = { id: string; title: string; details: string | null; due_date: string | null; status: string; created_at: string; completed_at: string | null; source?: string | null; auto_target?: number | null; auto_done?: number | null; auto_unit?: string | null };
 const dayOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -16,7 +17,10 @@ const localDay = (iso?: string | null) => (iso ? dayOf(new Date(iso)) : "");
  *  On top «مهام اليوم»: a ring per service (my_daily_tasks, 20261242). Under it the general tasks as before.
  *  The monthly side lives in «أهدافي» now: an old link to ?tab=monthly lands there. */
 export default function MyTasksPage() {
-    const { employeeId, loading: authLoading } = useAuth();
+    const { employeeId, employeeRole, loading: authLoading } = useAuth();
+    // Owner/Admin follow every branch's daily tasks here; a branch manager their branch's, then their own.
+    const isAdmin = employeeRole === "Owner" || employeeRole === "Admin";
+    const leads = isAdmin || employeeRole === "BranchManager";
     const [tasks, setTasks] = useState<Task[]>([]);
     const [loading, setLoading] = useState(true);
     const [showDone, setShowDone] = useState(false);
@@ -64,7 +68,8 @@ export default function MyTasksPage() {
             <Link href="/my/profile" className="text-sm text-cyan-400 flex items-center gap-2"><UserRound size={16} />حسابي الشخصي</Link>
         </header>
 
-        <DailyTasks />
+        {leads && <TeamDailyTasks />}
+        {!isAdmin && <DailyTasks />}
 
         <section className="space-y-3">
             <h2 className="font-bold text-foreground flex items-center gap-2 pt-2"><ListChecks size={18} className="text-violet-400" />مهام عامة</h2>
