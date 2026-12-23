@@ -284,13 +284,13 @@ export function applyServiceDetail<T extends ServiceEntry>(entry: T, field: stri
 }
 
 /** The services a branch's work order offers, with the fields its reception form shows. */
-export type BranchService = ServiceDef & { multi: "stock" | "plain" | null; section?: string };
+export type BranchService = ServiceDef & { multi: "stock" | null; section?: string };
 export function servicesForBranch(branchName?: string | null): BranchService[] {
     const kind = branchFormKind(branchName);
     if (kind === "sector") {
         return SECTOR_FORM_SERVICES.flatMap(sec => sec.items.map(svc => ({
             ...svc, section: sec.section,
-            multi: svc.key === "tires" || svc.key === "wipers" ? "plain" as const : null,
+            multi: svc.key === "tires" || svc.key === "wipers" ? "stock" as const : null,
         })));
     }
     const hidden = hiddenMainServices(branchName);

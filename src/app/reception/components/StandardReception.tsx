@@ -7,8 +7,8 @@ import { transitionOrder } from "@/lib/workflow";
 import { ROUTE_CITIES, ROUTE_SEP, routeCities, normalizeRoute } from "@/lib/driverRoutes";
 import { useUnsavedGuard, useScrollTopOn } from "@/lib/useUnsavedGuard";
 import { useState, useEffect, useMemo, useRef } from "react";
-import StockMaterials, { isStockLine } from "./StockMaterials";
-import { useBranchStock, stockHits, linkStock, hasStockLink, withPackField, StockHitList, PackSelect, OutOfStockTag } from "./serviceStock";
+import StockMaterials, { ExtraLineName, isStockLine } from "./StockMaterials";
+import { useBranchStock, stockHits, linkStock, hasStockLink, withPackField, StockHitList, PackSelect, OutOfStockTag, typedLinesOf, typedMaterialProblem } from "./serviceStock";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { useAuth } from "@/lib/AuthProvider";
@@ -486,6 +486,8 @@ export default function StandardReception({
     // code depends on how it is spelled in the branches table.
     const hasCarWash = /المجر|الكراج/.test(branches.find(b => b.id === selectedBranchId)?.name || '');
     const branchStock = useBranchStock(selectedBranchId || "");
+    // Materials the edited order was saved with as typed text: kept as they are; new ones must come from the stock.
+    const savedTyped = useRef<Set<string>>(new Set());
 
     // Services this branch does not offer are left out, unless the order already has them filled in.
     const hiddenServiceKeys = hiddenMainServices(branches.find(b => b.id === selectedBranchId)?.name)
@@ -591,6 +593,7 @@ export default function StandardReception({
                 setExtrasTotal(sumExtraEntries(data.selected_services));
                 // Same inputs the form state gets below, so an unchanged edit compares equal.
                 setLoadedEstimate(estimateMinutes(payload?.services || {}, payload?.freeServices || {}, payload?.customServices || []));
+                savedTyped.current = typedLinesOf(payload);
                 if (payload) {
                     setFutureOdometer(payload.futureOdometer || "");
                     setDriverRoute(payload.driverRoute || "");
@@ -882,6 +885,8 @@ export default function StandardReception({
     };
 
     const handleNextStep2 = () => { 
+        const typed = typedMaterialProblem(services, customServices, branchStock.items, savedTyped.current);
+        if (typed) { setError(typed); showError("اختر المادة من المخزن", typed); return; }
         setError(null); 
         calcTotal();
         setStep(3); 
@@ -971,6 +976,8 @@ export default function StandardReception({
             if (!engineSize.trim()) throw new Error('حجم المحرك مطلوب. ارجع إلى بيانات السيارة وأدخله.');
             const discountIssue = discountProblem(parseFloat(discount) || 0, grossOfLines(services, customServices), discountCap);
             if (discountIssue) throw new Error(discountIssue);
+            const typed = typedMaterialProblem(services, customServices, branchStock.items, savedTyped.current);
+            if (typed) throw new Error(typed);
             let branchId = null, employeeId = null, employeeRoleNow: string | null = null;
             if (user?.id) {
                 const { data: emp } = await supabase.from('employees').select('id, branch_id, role').eq('auth_id', user.id).maybeSingle();
@@ -1260,6 +1267,7 @@ export default function StandardReception({
         setName(""); setPhone(""); setMake(""); setModel(""); setEngineSize("");
         setOdometer(""); setOdometerUnit('km'); setFutureOdometer(""); setTireSize(""); setPlateNumber(""); setNotes(""); setBayNumber("");
         setFreeServices({ windshieldWater: false, tirePressure: false, engineClean: false });
+        savedTyped.current = new Set();
         setServices(initServices());
         setCustomServices([]);
         setBookletType("");
@@ -1879,14 +1887,9 @@ export default function StandardReception({
                                 <div className="px-4 pb-3 pr-[3.25rem] border-t border-border/50 pt-3 space-y-3">
                                     {otherCustoms.map((cs, idx) => (
                                         <div key={cs.id} className="flex flex-wrap items-center gap-3">
-                                            <input
-                                                type="text"
-                                                placeholder="النوع / الصنف..."
-                                                list="customServicesList"
-                                                value={cs.label}
-                                                onChange={e => setCustomSvcField(cs.id, 'label', e.target.value)}
-                                                className="input-field text-xs py-1.5 flex-1 min-w-[120px]"
-                                            />
+                                            <ExtraLineName line={cs} items={branchStock.items}
+                                                onType={value => setCustomSvcField(cs.id, 'label', value)}
+                                                onPick={line => setCustomServices(prev => prev.map(s => s.id === cs.id ? line : s))} />
 
                                             <input
                                                 type="text" inputMode="numeric"
@@ -2121,24 +2124,6 @@ export default function StandardReception({
                 {CAR_WASH_TYPES.map(t => <option key={t} value={t} />)}
             </datalist>
 
-            <datalist id="customServicesList">
-                {suggestionLists["materials"] && suggestionLists["materials"].length > 0 ? (
-                    suggestionLists["materials"].map((item: any, idx: number) => (
-                        <option key={idx} value={typeof item === 'object' && item !== null ? item.name : item} />
-                    ))
-                ) : (
-                    <>
-                        <option value="فحص شامل (كمبيوتر)" />
-                        <option value="تنظيف البخاخات" />
-                        <option value="تبديل بواجي (شمعات)" />
-                        <option value="ميزانية وتويتر إطارات" />
-                        <option value="غسيل راديتر" />
-                        <option value="تبديل سفايف (بريكات)" />
-                        <option value="شحن غاز تبريد" />
-                        <option value="تبديل بطارية" />
-                    </>
-                )}
-            </datalist>
 
             {branchChangePending && (
                 <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-fade-in font-ibm">

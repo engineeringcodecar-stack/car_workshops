@@ -9,6 +9,7 @@ import { supabase } from "@/lib/supabase";
 import { fetchAllPaged } from "@/lib/paged";
 import { formatInventoryStock, getBaseUnit, isServiceItem, isServiceKind, packagingOptions, withItemKind, type InventoryPackaging } from "@/lib/inventory";
 import { matchesWords, searchWords } from "@/lib/textMatch";
+import { exactName } from "@/lib/murabbaImport";
 
 export type StockItem = InventoryPackaging & { id: string; name: string; item_code: string | null; murabba_id: string | null; category?: string | null; item_kind?: string | null };
 export type StockLink = { inventory_id: string; name: string; packageUnit: string };
@@ -52,10 +53,46 @@ export function stockHits(items: StockItem[], text: string, limit = 6): StockIte
     return [...hit.filter(inStock), ...hit.filter(i => !inStock(i))].slice(0, limit);
 }
 
-/** Under a material typed by hand (not linked to the stock): it is billed but not deducted. */
+/** Under a material typed by hand (not linked to the stock): a new one is refused on save. */
 export function OutOfStockTag({ entry, field }: { entry: Entry; field: string }) {
     if (!(entry.details[field] || "").trim() || entry.stock?.[field]) return null;
-    return <span className="block mt-0.5 text-xs font-bold text-amber-400">خارج المخزن — لا يُخصم</span>;
+    return <span className="block mt-0.5 text-xs font-bold text-rose-400">مو من المخزن — اخترها من القائمة</span>;
+}
+
+// Materials are picked from the branch stock, never typed (Abbas 2026-12-24). An older order keeps
+// the typed materials it was saved with (nothing recorded is changed); only new ones are refused.
+type LooseEntry = { status?: string; price?: unknown; details?: Record<string, unknown>; stock?: Record<string, unknown> };
+type LooseCustom = { kind?: unknown; label?: unknown };
+type TypedLine = { key: string; name: string };
+const isMaterialField = (field: string) => field === "type" || field === "brand" || field.startsWith("prod_");
+const customKey = (label: unknown) => "custom|" + exactName(label);
+
+function typedServiceMaterials(services: Record<string, LooseEntry> | null | undefined): TypedLine[] {
+    return Object.entries(services || {}).flatMap(([svc, entry]) => {
+        if (!entry || (entry.status !== "يحتاج تغيير" && !(Number(entry.price) > 0))) return [];
+        return Object.entries(entry.details || {})
+            .filter(([field, value]) => isMaterialField(field) && String(value ?? "").trim() && !entry.stock?.[field])
+            .map(([, value]) => ({ key: svc + "|" + exactName(value), name: String(value).trim() }));
+    });
+}
+
+/** The typed lines an order was saved with: they stay allowed while it is edited. */
+export function typedLinesOf(payload: { services?: Record<string, LooseEntry>; customServices?: unknown } | null | undefined): Set<string> {
+    const customs = Array.isArray(payload?.customServices) ? payload.customServices as LooseCustom[] : [];
+    return new Set([...typedServiceMaterials(payload?.services).map(l => l.key), ...customs.filter(c => c?.kind !== "stock").map(c => customKey(c?.label))]);
+}
+
+/**
+ * Why this order can't be saved yet: a material typed by hand in a service row, or an extra line
+ * («حدث صيانة») whose name is exactly a material of the branch stock. Labour stays free text.
+ */
+export function typedMaterialProblem(services: Record<string, LooseEntry>, customs: LooseCustom[], items: StockItem[], saved: Set<string> = new Set()): string | null {
+    const typed = typedServiceMaterials(services).filter(l => !saved.has(l.key)).map(l => l.name);
+    const materials = new Set(items.filter(i => !isServiceItem(i)).map(i => exactName(i.name)));
+    const extra = customs.filter(c => c.kind !== "stock" && materials.has(exactName(c.label)) && !saved.has(customKey(c.label))).map(c => String(c.label).trim());
+    const names = Array.from(new Set([...typed, ...extra]));
+    if (names.length === 0) return null;
+    return `المادة لازم تنختار من المخزن، مو كتابة باليد: ${names.map(n => `«${n}»`).join("، ")}. اكتب جزء من اسمها واخترها من القائمة. إذا ما تطلع، لازم تنضاف لمخزن الفرع أول.`;
 }
 
 const packKey = (field: string) => field.startsWith("prod_") ? field.replace("prod_", "pack_") : "pack";

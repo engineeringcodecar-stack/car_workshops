@@ -13,7 +13,8 @@ import { useEffect, useMemo, useState } from "react";
 import { formatInventoryStock, packagingOptions, getBaseUnit, isServiceItem, isServiceKind, type InventoryPackaging } from "@/lib/inventory";
 import { decimalsOnly, withCommasDecimal } from "@/lib/format";
 import { supabase } from "@/lib/supabase";
-import { fetchBranchStock } from "./serviceStock";
+import { fetchBranchStock, stockHits, StockHitList, type StockItem } from "./serviceStock";
+import { showWarning } from "@/lib/alerts";
 import PartsRequestModal, { type RequestDraft } from "@/components/PartsRequestModal";
 import { Package, Plus, Trash2, PackageSearch } from "lucide-react";
 import { matchesWords, searchWords } from "@/lib/textMatch";
@@ -37,6 +38,27 @@ function makeLine(item: { id: string; name: string; code: string | null }, unit:
         price: String(Math.round(q * unitPrice)),
         stock: { inventory_id: item.id, name: item.name, code: item.code, packageUnit: unit, qty, unitPrice: String(unitPrice) },
     };
+}
+
+/** The name of an extra line («حدث صيانة»): labour is typed; a material is picked from the branch
+ *  stock and the line becomes a stock line, deducted when the order is finished. */
+export function ExtraLineName({ line, items, onType, onPick }: {
+    line: { label: string; qty?: string }; items: StockItem[]; onType: (value: string) => void; onPick: (line: StockLine) => void;
+}) {
+    const [open, setOpen] = useState(false);
+    const hits = open && line.label.trim().length >= 2 ? stockHits(items, line.label) : [];
+    const choose = (item: StockItem) => {
+        const unit = getBaseUnit(item);
+        const price = packagingOptions(item).find(o => o.unit === unit)?.price;
+        if (price == null) { showWarning("المادة بدون سعر", `«${item.name}» ما إلها سعر بالمخزن. لازم ينضاف سعرها أول.`); return; }
+        const qty = Number(line.qty) > 0 ? String(line.qty) : "1";
+        onPick(makeLine({ id: item.id, name: item.name, code: item.murabba_id || item.item_code }, unit, qty, price));
+    };
+    return <div className="relative flex-1 min-w-[120px]">
+        <input type="text" placeholder="اسم العمل، أو اختر مادة من المخزن..." value={line.label} className="input-field text-xs py-1.5 w-full"
+            onChange={e => { onType(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 250)} />
+        {hits.length > 0 && <div className="suggestion-dropdown scrollbar-thin"><StockHitList hits={hits} onPick={choose} /></div>}
+    </div>;
 }
 
 export default function StockMaterials({ branchId, lines, onChange, request, reportId, canAdd = true }: {

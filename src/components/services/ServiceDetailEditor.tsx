@@ -14,15 +14,14 @@ type BranchStock = { items: StockItem[]; byId: Map<string, StockItem> };
 export type ServiceDetailEditorProps<T extends ServiceEntry> = {
     svc: { key: string; detailFields: DetailField[] };
     entry: T;
-    /** "stock": rows linked to the branch stock (standard and material forms); "plain": rows typed
-     *  by hand (القطاع's tyres and wipers); null: the service's own fields. */
-    multi: "stock" | "plain" | null;
+    /** "stock": several product rows, each picked from the branch stock; null: the service's own fields. */
+    multi: "stock" | null;
     branchStock: BranchStock;
     /** One field typed (the caller stores it with applyServiceDetail). */
     onDetail: (field: string, value: string) => void;
     /** Any other change of the entry (stock link, packaging, a removed row). */
     onEntry: (update: (entry: T) => T) => void;
-    /** Placeholder of a «plain» row's name. */
+    /** Placeholder of a product row's name. */
     rowLabel?: string;
     /** One labelled field per line, and each product row as a small two-column card («إضافة خدمة»
      *  on the work-order page). Reception keeps the default compact row. */
@@ -34,7 +33,7 @@ const prodKeys = (details: Record<string, string>) => {
     return keys.length === 0 ? ["prod_1"] : keys;
 };
 
-export default function ServiceDetailEditor<T extends ServiceEntry>({ svc, entry, multi, branchStock, onDetail, onEntry, rowLabel = "اسم المادة", stacked = false }: ServiceDetailEditorProps<T>) {
+export default function ServiceDetailEditor<T extends ServiceEntry>({ svc, entry, multi, branchStock, onDetail, onEntry, rowLabel = "اسم المنتج", stacked = false }: ServiceDetailEditorProps<T>) {
     // The field whose stock list is open («<service>_<field>»).
     const [focused, setFocused] = useState<string | null>(null);
     const closeSoon = () => setTimeout(() => setFocused(null), 250);
@@ -46,38 +45,14 @@ export default function ServiceDetailEditor<T extends ServiceEntry>({ svc, entry
         ? <label key={key} className="block text-xs font-bold text-muted-foreground"><span className="block mb-1">{label}</span>{node}</label>
         : node;
 
-    if (multi === "plain") {
-        return (
-            <div className="flex flex-col gap-2 w-full">
-                {prodKeys(entry.details).map((k, i) => {
-                    const suf = k.replace("prod_", "");
-                    const priceKey = `price_${suf}`, qtyKey = `qty_${suf}`, noteKey = `notes_${suf}`;
-                    return (
-                        <div key={k} className={rowCls("flex flex-wrap items-center gap-2")}>
-                            <input type="text" placeholder={`${rowLabel} ${i + 1}`} className={wide("input-field text-xs py-1.5 flex-1 min-w-[120px]")} value={entry.details[k] || ""} onChange={e => onDetail(k, e.target.value)} />
-                            <input type="text" inputMode="numeric" placeholder="العدد" dir="ltr" className="input-field text-xs py-1.5 flex-1 min-w-[80px] text-center" value={entry.details[qtyKey] || ""} onChange={e => onDetail(qtyKey, decimalsOnly(e.target.value))} />
-                            <input type="text" inputMode="numeric" placeholder="سعر الوحدة" dir="ltr" className="input-field text-xs py-1.5 flex-1 min-w-[120px] text-left" value={withCommas(entry.details[priceKey] || "")} onChange={e => onDetail(priceKey, digitsOnly(e.target.value))} />
-                            <input type="text" placeholder="ملاحظة" className="input-field text-xs py-1.5 flex-1 min-w-[120px]" value={entry.details[noteKey] || ""} onChange={e => onDetail(noteKey, e.target.value)} />
-                            {i > 0 && (
-                                <button type="button" onClick={() => onEntry(prev => {
-                                    const nd = { ...prev.details }; delete nd[k]; delete nd[priceKey]; delete nd[qtyKey]; delete nd[noteKey];
-                                    const sum = sumMultiProduct(nd);
-                                    return { ...prev, details: nd, price: sum > 0 ? String(sum) : "" };
-                                })} className="text-rose-500 hover:bg-rose-500/10 p-1.5 rounded-lg">✕</button>
-                            )}
-                        </div>
-                    );
-                })}
-                <button type="button" onClick={() => onDetail(`prod_${Date.now()}`, "")} className="text-xs text-rose-500 font-bold border border-rose-500/30 rounded-lg py-1.5 hover:bg-rose-500/10 transition-colors w-max px-3">+ إضافة أخرى</button>
-            </div>
-        );
-    }
-
     if (multi === "stock") {
         return (
             <div className="flex flex-col gap-2 w-full">
                 {prodKeys(entry.details).map((k, i) => {
                     const priceKey = k.replace("prod_", "price_");
+                    // القطاع's older tyre and wiper rows kept the note under notes_<n>.
+                    const oldNoteKey = k.replace("prod_", "notes_");
+                    const noteKey = entry.details[oldNoteKey] !== undefined ? oldNoteKey : `notes_${k}`;
                     const fieldKey = svc.key + "_" + k;
                     const hits = focused === fieldKey ? stockHits(branchStock.items, entry.details[k] || "") : [];
                     return (
@@ -85,7 +60,7 @@ export default function ServiceDetailEditor<T extends ServiceEntry>({ svc, entry
                             <div className={wide("relative flex-1")}>
                                 <input
                                     type="text"
-                                    placeholder={`اسم المنتج ${i + 1}`}
+                                    placeholder={`${rowLabel} ${i + 1}`}
                                     className="input-field text-xs py-1.5 w-full"
                                     value={entry.details[k] || ""}
                                     onChange={e => onDetail(k, e.target.value)}
@@ -103,7 +78,7 @@ export default function ServiceDetailEditor<T extends ServiceEntry>({ svc, entry
                                 onChange={u => { const it = branchStock.byId.get(entry.stock?.[k]?.inventory_id || ""); if (it) onEntry(prev => linkStock(prev, k, it, u)); }} />}
                             <div className={`flex items-center gap-1 ${width("w-24")}`}>
                                 <input type="text" placeholder="ملاحظات" className="input-field text-xs py-1.5 w-full text-right"
-                                    value={entry.details[`notes_${k}`] || ""} onChange={e => onDetail(`notes_${k}`, e.target.value)} />
+                                    value={entry.details[noteKey] || ""} onChange={e => onDetail(noteKey, e.target.value)} />
                             </div>
                             <div className={`flex items-center gap-1 ${width("w-16")}`}>
                                 <input type="text" inputMode="numeric" placeholder="العدد" className="input-field text-xs py-1.5 w-full text-center" dir="ltr"
@@ -119,6 +94,7 @@ export default function ServiceDetailEditor<T extends ServiceEntry>({ svc, entry
                                     delete newDetails[k]; delete newDetails[k.replace("prod_", "pack_")];
                                     delete newDetails[priceKey];
                                     delete newDetails[k.replace("prod_", "qty_")];
+                                    delete newDetails[noteKey];
                                     const sum = sumMultiProduct(newDetails);
                                     return { ...prev, details: newDetails, price: sum > 0 ? String(sum) : "", stock: Object.fromEntries(Object.entries(prev.stock || {}).filter(([f]) => f !== k)) };
                                 })} className="text-rose-500 hover:bg-rose-500/10 p-1.5 rounded-lg">✕</button>

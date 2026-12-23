@@ -14,7 +14,7 @@ import { Modal } from "@/components/shared/Modal";
 import { showError, showSuccess, showWarning } from "@/lib/alerts";
 import { withCommas, digitsOnly } from "@/lib/format";
 import { syncOrderToGoogleSheets } from "@/lib/googleSheetsSync";
-import { useBranchStock } from "@/app/reception/components/serviceStock";
+import { useBranchStock, typedMaterialProblem } from "@/app/reception/components/serviceStock";
 import ServiceDetailEditor from "@/components/services/ServiceDetailEditor";
 import { applyServiceDetail, servicesForBranch, SERVICE_ESTIMATED_MINUTES, MULTI_PRODUCT_KEYS, type BranchService, type ServiceEntry } from "@/lib/workOrderServices";
 
@@ -60,6 +60,12 @@ export default function AddServiceDialog({ open, onClose, reportId, branchId, br
         if (!isCustom && !(Number(entry.price) > 0) && !Object.values(entry.details).some(v => String(v ?? "").trim())) {
             showError("تنبيه", "اكتب المادة أو السعر قبل الإضافة."); return;
         }
+        // A material comes from the branch stock only; the custom line is for labour and checks.
+        const typed = isCustom ? typedMaterialProblem({}, [{ label: custom.name }], branchStock.items) : typedMaterialProblem({ [picked.key]: entry }, [], branchStock.items);
+        if (typed) {
+            showError("اختر المادة من المخزن", isCustom ? `«${custom.name.trim()}» مادة بالمخزن. أضفها من خدمتها بالقائمة، أو من «تعديل» أمر العمل بالاستقبال، حتى تنخصم من المخزن.` : typed);
+            return;
+        }
         setSaving(true);
         // The freshest row, so a stale page (or another device's edit) never loses a service.
         // maybeSingle, so «no row» (deleted, or hidden from this account) is told apart from an error.
@@ -98,7 +104,7 @@ export default function AddServiceDialog({ open, onClose, reportId, branchId, br
             // One line per service, as reception keeps it: a service already on the order is not overwritten.
             if (prev && (prev.status === "يحتاج تغيير" || (parseFloat(prev.price) || 0) > 0)) {
                 setSaving(false);
-                showError("الخدمة موجودة مسبقاً", `«${svc.label}» مسجلة على الأمر. أضفها كـ«خدمة مخصصة» لتظهر كسطر مستقل.`);
+                showError("الخدمة موجودة مسبقاً", `«${svc.label}» مسجلة على الأمر. إذا عمل ثاني، أضفه كـ«خدمة مخصصة». وإذا مادة ثانية، أضفها من «تعديل» أمر العمل بالاستقبال.`);
                 return;
             }
             services[svc.key] = { ...entry, status: "يحتاج تغيير", addedDuringWork: true, addedAt };
