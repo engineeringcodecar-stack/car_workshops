@@ -59,10 +59,10 @@ export function OutOfStockTag({ entry, field }: { entry: Entry; field: string })
     return <span className="block mt-0.5 text-xs font-bold text-rose-400">مو من المخزن — اخترها من القائمة</span>;
 }
 
-// Materials are picked from the branch stock, never typed (Abbas 2026-12-24). An older order keeps
+// Materials and labour are picked from the branch stock, never typed (Abbas 2026-12-24). An older order keeps
 // the typed materials it was saved with (nothing recorded is changed); only new ones are refused.
 type LooseEntry = { status?: string; price?: unknown; details?: Record<string, unknown>; stock?: Record<string, unknown> };
-type LooseCustom = { kind?: unknown; label?: unknown };
+type LooseCustom = { kind?: unknown; label?: unknown; price?: unknown };
 type TypedLine = { key: string; name: string };
 const isMaterialField = (field: string) => field === "type" || field === "brand" || field.startsWith("prod_");
 const customKey = (label: unknown) => "custom|" + exactName(label);
@@ -84,15 +84,26 @@ export function typedLinesOf(payload: { services?: Record<string, LooseEntry>; c
 
 /**
  * Why this order can't be saved yet: a material typed by hand in a service row, or an extra line
- * («حدث صيانة») whose name is exactly a material of the branch stock. Labour stays free text.
+ * («حدث صيانة»: labour, a check, a material) that was not picked from the branch stock. Labour is
+ * in the stock as «مادة خدمية» (Abbas 2026-12-24). The car wash row has its own fixed types.
  */
-export function typedMaterialProblem(services: Record<string, LooseEntry>, customs: LooseCustom[], items: StockItem[], saved: Set<string> = new Set()): string | null {
+export function typedMaterialProblem(services: Record<string, LooseEntry>, customs: LooseCustom[], saved: Set<string> = new Set()): string | null {
     const typed = typedServiceMaterials(services).filter(l => !saved.has(l.key)).map(l => l.name);
-    const materials = new Set(items.filter(i => !isServiceItem(i)).map(i => exactName(i.name)));
-    const extra = customs.filter(c => c.kind !== "stock" && materials.has(exactName(c.label)) && !saved.has(customKey(c.label))).map(c => String(c.label).trim());
+    const loose = customs.filter(c => c.kind !== "stock" && c.kind !== "carWash" && !saved.has(customKey(c.label)));
+    const extra = loose.map(c => String(c.label ?? "").trim()).filter(Boolean);
     const names = Array.from(new Set([...typed, ...extra]));
-    if (names.length === 0) return null;
-    return `المادة لازم تنختار من المخزن، مو كتابة باليد: ${names.map(n => `«${n}»`).join("، ")}. اكتب جزء من اسمها واخترها من القائمة. إذا ما تطلع، لازم تنضاف لمخزن الفرع أول.`;
+    if (names.length > 0) return `لازم تنختار من المخزن، مو كتابة باليد: ${names.map(n => `«${n}»`).join("، ")}. اكتب جزء من الاسم واختره من القائمة. إذا ما يطلع، لازم ينضاف لمخزن الفرع أول (الأجور تنضاف كمادة خدمية).`;
+    if (loose.some(c => Number(c.price) > 0)) return "بأحداث الصيانة سطر بيه سعر وبدون اسم. اختر الخدمة من المخزن أو احذف السطر.";
+    return null;
+}
+
+/** What an extra line may be: the branch's services and labour first (all of them listed before
+ *  anything is typed), then its materials. */
+export function extraLineHits(items: StockItem[], text: string, limit = 12): StockItem[] {
+    const words = searchWords(text);
+    const hit = items.filter(i => matchesWords(words, i.name, i.murabba_id, i.item_code));
+    const services = hit.filter(isServiceKind);
+    return text.trim() ? [...services, ...hit.filter(i => !isServiceKind(i))].slice(0, limit) : services;
 }
 
 const packKey = (field: string) => field.startsWith("prod_") ? field.replace("prod_", "pack_") : "pack";
@@ -143,7 +154,7 @@ export function withPackField<F extends { key: string; label: string; listId?: s
 }
 
 /** Stock matches shown at the top of a material's suggestion list. */
-export function StockHitList({ hits, onPick }: { hits: StockItem[]; onPick: (item: StockItem) => void }) {
+export function StockHitList({ hits, onPick, showPrice = false }: { hits: StockItem[]; showPrice?: boolean; onPick: (item: StockItem) => void }) {
     if (!hits.length) return null;
     return <>
         <div className="px-3 pt-2 pb-1 text-xs font-bold text-emerald-400">من مخزن الفرع</div>
@@ -152,7 +163,7 @@ export function StockHitList({ hits, onPick }: { hits: StockItem[]; onPick: (ite
                 title={inStock(it) ? undefined : "لا يوجد رصيد: تُضاف ويصبح رصيدها بالسالب"}>
                 <span className="font-bold truncate text-right flex-1">{it.name}</span>
                 <div className="flex items-center gap-1.5 shrink-0" dir="ltr">
-                    {isServiceKind(it) ? <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-bold text-muted-foreground" dir="rtl">خدمة</span>
+                    {isServiceKind(it) ? <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-bold text-muted-foreground" dir="rtl">خدمة{showPrice && Number(it.sell_price) > 0 ? ` — ${Number(it.sell_price).toLocaleString("en-US")}` : ""}</span>
                         : inStock(it) ? <span className="suggestion-price">{formatInventoryStock(it)}</span>
                         : <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-bold text-amber-400" dir="rtl">نافد{Number(it.quantity) < 0 ? ` (${formatInventoryStock(it)})` : ""}</span>}
                     {(it.murabba_id || it.item_code) && <span className="suggestion-serial">{it.murabba_id || it.item_code}</span>}

@@ -2,7 +2,8 @@
 
 // «إضافة خدمة» on the work-order page: the branch's reception services first (for example «فلتر
 // الهواء»); once one is picked, the same fields as reception (the material from the branch stock,
-// its packaging, the price, the count, notes), or «خدمة مخصصة» for one not on the list.
+// its packaging, the price, the count, notes), or «خدمة أو مادة من المخزن»: labour, a check or a
+// material picked from the branch stock, kept as an extra stock line (a service's price can be changed).
 // «إضافة» updates the order at once: the service goes into selected_services exactly as reception
 // saves it (so its stock is deducted on finish), marked addedDuringWork with the time; total_price and
 // estimated_duration grow by it; the order's history gets a «خدمة إضافية» row. An accounted invoice
@@ -12,19 +13,12 @@ import { ArrowRight, Loader2, Plus, Search } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { Modal } from "@/components/shared/Modal";
 import { showError, showSuccess, showWarning } from "@/lib/alerts";
-import { withCommas, digitsOnly } from "@/lib/format";
+import { withCommas, withCommasDecimal, digitsOnly, decimalsOnly } from "@/lib/format";
 import { syncOrderToGoogleSheets } from "@/lib/googleSheetsSync";
 import { useBranchStock, typedMaterialProblem } from "@/app/reception/components/serviceStock";
+import { ExtraLinePicker, isServiceLine, repriceServiceLine, stockLineOf, type StockLine } from "@/app/reception/components/StockMaterials";
 import ServiceDetailEditor from "@/components/services/ServiceDetailEditor";
 import { applyServiceDetail, servicesForBranch, SERVICE_ESTIMATED_MINUTES, MULTI_PRODUCT_KEYS, type BranchService, type ServiceEntry } from "@/lib/workOrderServices";
-
-// The checks of the old floor catalog, kept as quick picks of «خدمة مخصصة».
-const CHECKS = [
-    { name: "فحص كمبيوتر (OBD Scan)", price: 20000, minutes: 30 },
-    { name: "فحص الفرامل (Brake Check)", price: 10000, minutes: 30 },
-    { name: "فحص السوائل (Fluid Check)", price: 5000, minutes: 30 },
-    { name: "فحص عام شامل (General Inspection)", price: 35000, minutes: 30 },
-];
 
 /** The database's own words: message, code, details and the HTTP status (0 = network or timeout). */
 const errText = (e: { message?: string; code?: string; details?: string | null; hint?: string | null } | null, status?: number) =>
@@ -45,27 +39,27 @@ export default function AddServiceDialog({ open, onClose, reportId, branchId, br
     const branchStock = useBranchStock(open ? branchId || "" : "");
     const [picked, setPicked] = useState<BranchService | "custom" | null>(null);
     const [entry, setEntry] = useState<ServiceEntry>(emptyEntry());
-    const [custom, setCustom] = useState({ name: "", price: "", minutes: "30", notes: "" });
+    const [custom, setCustom] = useState({ name: "", minutes: "30", notes: "" });
+    const [line, setLine] = useState<StockLine | null>(null);
     const [saving, setSaving] = useState(false);
     const [query, setQuery] = useState("");
 
-    useEffect(() => { if (open) { setPicked(null); setEntry(emptyEntry()); setCustom({ name: "", price: "", minutes: "30", notes: "" }); setQuery(""); } }, [open]);
+    useEffect(() => { if (open) { setPicked(null); setLine(null); setEntry(emptyEntry()); setCustom({ name: "", minutes: "30", notes: "" }); setQuery(""); } }, [open]);
 
-    const pick = (svc: BranchService | "custom") => { setPicked(svc); setEntry(emptyEntry()); };
+    const pick = (svc: BranchService | "custom") => { setPicked(svc); setLine(null); setEntry(emptyEntry()); };
 
     const add = async () => {
         if (!picked) return;
         const isCustom = picked === "custom";
-        if (isCustom && !custom.name.trim()) { showError("تنبيه", "اكتب اسم الخدمة."); return; }
+        if (isCustom && !line) { showError("اختر من المخزن", "اختر الخدمة أو المادة من القائمة. إذا ما تطلع، لازم تنضاف لمخزن الفرع أول (الأجور تنضاف كمادة خدمية)."); return; }
+        if (isCustom && !(parseFloat(line!.qty) > 0)) { showError("تنبيه", "اكتب الكمية."); return; }
+        if (isCustom && !(Number(line!.price) > 0)) { showError("تنبيه", "اكتب السعر."); return; }
         if (!isCustom && !(Number(entry.price) > 0) && !Object.values(entry.details).some(v => String(v ?? "").trim())) {
             showError("تنبيه", "اكتب المادة أو السعر قبل الإضافة."); return;
         }
-        // A material comes from the branch stock only; the custom line is for labour and checks.
-        const typed = isCustom ? typedMaterialProblem({}, [{ label: custom.name }], branchStock.items) : typedMaterialProblem({ [picked.key]: entry }, [], branchStock.items);
-        if (typed) {
-            showError("اختر المادة من المخزن", isCustom ? `«${custom.name.trim()}» مادة بالمخزن. أضفها من خدمتها بالقائمة، أو من «تعديل» أمر العمل بالاستقبال، حتى تنخصم من المخزن.` : typed);
-            return;
-        }
+        // Materials come from the branch stock only.
+        const typed = isCustom ? null : typedMaterialProblem({ [picked.key]: entry }, []);
+        if (typed) { showError("اختر المادة من المخزن", typed); return; }
         setSaving(true);
         // The freshest row, so a stale page (or another device's edit) never loses a service.
         // maybeSingle, so «no row» (deleted, or hidden from this account) is told apart from an error.
@@ -92,10 +86,13 @@ export default function AddServiceDialog({ open, onClose, reportId, branchId, br
         const addedAt = new Date().toISOString();
         let price = 0, minutes = 30, ref = "", label = "";
         if (isCustom) {
-            price = parseInt(digitsOnly(custom.price)) || 0;
-            minutes = parseInt(custom.minutes) || 30;
-            ref = label = custom.name.trim();
-            base.push({ name: ref, category: "خدمة مخصصة", estimatedMinutes: minutes, price, details: custom.notes.trim(), addedDuringWork: true, addedAt });
+            // An extra line of the order itself (customServices), so the database links it to the stock.
+            const first = { ...(base[0] || { is_paper_v2_format: true, services: {} }) };
+            first.customServices = [...(Array.isArray(first.customServices) ? first.customServices : []), { ...line!, notes: custom.notes.trim(), addedDuringWork: true, addedAt }];
+            if (base.length > 0) base[0] = first; else base.push(first);
+            price = parseFloat(line!.price) || 0;
+            minutes = parseInt(custom.minutes) || 0;
+            ref = label = line!.label;
         } else {
             const svc = picked;
             const first = { ...(base[0] || { is_paper_v2_format: true, services: {} }) };
@@ -104,7 +101,7 @@ export default function AddServiceDialog({ open, onClose, reportId, branchId, br
             // One line per service, as reception keeps it: a service already on the order is not overwritten.
             if (prev && (prev.status === "يحتاج تغيير" || (parseFloat(prev.price) || 0) > 0)) {
                 setSaving(false);
-                showError("الخدمة موجودة مسبقاً", `«${svc.label}» مسجلة على الأمر. إذا عمل ثاني، أضفه كـ«خدمة مخصصة». وإذا مادة ثانية، أضفها من «تعديل» أمر العمل بالاستقبال.`);
+                showError("الخدمة موجودة مسبقاً", `«${svc.label}» مسجلة على الأمر. أضف الزيادة من «خدمة أو مادة من المخزن».`);
                 return;
             }
             services[svc.key] = { ...entry, status: "يحتاج تغيير", addedDuringWork: true, addedAt };
@@ -162,7 +159,7 @@ export default function AddServiceDialog({ open, onClose, reportId, branchId, br
                             <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
                             <input value={query} onChange={e => setQuery(e.target.value)} placeholder="ابحث عن خدمة..." className={`${field} pr-9`} />
                         </div>
-                        {shown.length === 0 && <p className="text-sm text-muted-foreground text-center py-2">ماكو خدمة بهذا الاسم. تكدر تضيفها كـ«خدمة مخصصة».</p>}
+                        {shown.length === 0 && <p className="text-sm text-muted-foreground text-center py-2">ماكو خدمة بهذا الاسم. دوّرها بـ«خدمة أو مادة من المخزن».</p>}
                         {sections.map(sec => (
                             <div key={sec} className="space-y-2">
                                 {sec && <h4 className="text-xs font-bold text-rose-400">{sec}</h4>}
@@ -178,13 +175,13 @@ export default function AddServiceDialog({ open, onClose, reportId, branchId, br
                         ))}
                         <button type="button" onClick={() => pick("custom")}
                             className="w-full p-2.5 rounded-xl border border-dashed border-border hover:border-blue-500/60 text-sm font-bold text-blue-400 flex items-center justify-center gap-2">
-                            <Plus size={16} /> خدمة مخصصة (مو بالقائمة)
+                            <Plus size={16} /> خدمة أو مادة من المخزن
                         </button>
                     </>
                 ) : (
                     <>
                         <div className="flex items-center justify-between gap-2">
-                            <h4 className="font-bold text-foreground">{svc ? svc.label : "خدمة مخصصة"}</h4>
+                            <h4 className="font-bold text-foreground">{svc ? svc.label : "خدمة أو مادة من المخزن"}</h4>
                             <button type="button" onClick={() => setPicked(null)} className="text-xs font-bold text-muted-foreground hover:text-foreground flex items-center gap-1">
                                 <ArrowRight size={14} /> كل الخدمات
                             </button>
@@ -204,25 +201,29 @@ export default function AddServiceDialog({ open, onClose, reportId, branchId, br
                             </>
                         ) : (
                             <div className="space-y-3">
-                                <div className="flex flex-wrap gap-2">
-                                    {CHECKS.map(c => (
-                                        <button key={c.name} type="button" onClick={() => setCustom({ name: c.name, price: String(c.price), minutes: String(c.minutes), notes: "" })}
-                                            className="px-3 py-1.5 rounded-lg border border-border text-xs font-bold text-muted-foreground hover:border-blue-500/60 hover:text-blue-400">
-                                            {c.name}
-                                        </button>
-                                    ))}
-                                </div>
-                                <label className="block text-sm font-bold text-muted-foreground">اسم الخدمة
-                                    <input value={custom.name} onChange={e => setCustom(c => ({ ...c, name: e.target.value }))} className={`${field} mt-2`} placeholder="اكتب اسم الخدمة..." />
-                                </label>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                    <label className="block text-sm font-bold text-muted-foreground">السعر (د.ع)
-                                        <input type="text" inputMode="numeric" dir="ltr" value={withCommas(custom.price)} onChange={e => setCustom(c => ({ ...c, price: digitsOnly(e.target.value) }))} className={`${field} mt-2 text-left`} placeholder="0" />
-                                    </label>
-                                    <label className="block text-sm font-bold text-muted-foreground">الوقت (دقيقة)
-                                        <input type="text" inputMode="numeric" dir="ltr" value={custom.minutes} onChange={e => setCustom(c => ({ ...c, minutes: e.target.value.replace(/[^\d]/g, "") }))} className={`${field} mt-2 text-left`} />
-                                    </label>
-                                </div>
+                                {!line ? (
+                                    <ExtraLinePicker text={custom.name} items={branchStock.items} onType={name => setCustom(c => ({ ...c, name }))}
+                                        onPick={item => { const l = stockLineOf(item); if (l) { setLine(l); setCustom(c => ({ ...c, name: "", minutes: isServiceLine(l) ? "30" : "0" })); } }} />
+                                ) : (
+                                    <>
+                                        <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-3">
+                                            <span className="text-sm font-bold text-foreground">{line.label}</span>
+                                            <button type="button" onClick={() => setLine(null)} className="text-xs font-bold text-muted-foreground hover:text-foreground">تغيير</button>
+                                        </div>
+                                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                            <label className="block text-sm font-bold text-muted-foreground">الكمية
+                                                <input type="text" inputMode="decimal" dir="ltr" value={withCommasDecimal(line.qty)} onChange={e => { const qty = decimalsOnly(e.target.value); setLine(l => l && repriceServiceLine(l, { qty })); }} className={`${field} mt-2 text-left`} />
+                                            </label>
+                                            <label className="block text-sm font-bold text-muted-foreground">سعر الوحدة (د.ع)
+                                                <input type="text" inputMode="numeric" dir="ltr" readOnly={!isServiceLine(line)} value={withCommas(line.stock.unitPrice)} onChange={e => { const unitPrice = digitsOnly(e.target.value); setLine(l => l && repriceServiceLine(l, { unitPrice })); }} className={`${field} mt-2 text-left`} placeholder="0" />
+                                            </label>
+                                            <label className="block text-sm font-bold text-muted-foreground">الوقت (دقيقة)
+                                                <input type="text" inputMode="numeric" dir="ltr" value={custom.minutes} onChange={e => setCustom(c => ({ ...c, minutes: e.target.value.replace(/[^\d]/g, "") }))} className={`${field} mt-2 text-left`} />
+                                            </label>
+                                        </div>
+                                        <p className="text-sm font-bold text-foreground">المجموع: {Number(line.price || 0).toLocaleString("en-US")} د.ع</p>
+                                    </>
+                                )}
                                 <label className="block text-sm font-bold text-muted-foreground">ملاحظات
                                     <input value={custom.notes} onChange={e => setCustom(c => ({ ...c, notes: e.target.value }))} className={`${field} mt-2`} />
                                 </label>

@@ -89,7 +89,7 @@ export function serviceLines(selected: unknown): ServiceLine[] {
             });
             ((svc.customServices || []) as any[]).forEach(cs => {
                 if (!cs) return;
-                const isStock = cs.kind === "stock" && cs.stock;
+                const isStock = cs.kind === "stock" && cs.stock && !cs.stock.service; // labour from the stock is work, not a material
                 out.push({
                     name: str(cs.label) || (isStock ? str(cs.stock?.name) : "") || "خدمة",
                     added: cs.addedDuringWork === true, addedAt: cs.addedAt,

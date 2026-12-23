@@ -7,7 +7,7 @@ import { transitionOrder } from "@/lib/workflow";
 import { ROUTE_CITIES, ROUTE_SEP, routeCities, normalizeRoute } from "@/lib/driverRoutes";
 import { useUnsavedGuard, useScrollTopOn } from "@/lib/useUnsavedGuard";
 import { useState, useEffect, useMemo, useRef } from "react";
-import StockMaterials, { ExtraLineName, isStockLine } from "./StockMaterials";
+import StockMaterials, { ExtraLinePicker, ServiceLineRow, isMaterialLine, isServiceLine, isStockLine, extraLineOf } from "./StockMaterials";
 import { useBranchStock, stockHits, linkStock, hasStockLink, withPackField, StockHitList, PackSelect, OutOfStockTag, typedLinesOf, typedMaterialProblem } from "./serviceStock";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
@@ -107,7 +107,7 @@ function estimateMinutes(
     });
     if (Array.isArray(customServices)) {
         // Stock materials are not work of their own: they don't add time.
-        calculatedDuration += customServices.filter(c => !isStockLine(c)).length * 30;
+        calculatedDuration += customServices.filter(c => !isMaterialLine(c)).length * 30;
     }
     return calculatedDuration || 30; // fallback minimum
 }
@@ -706,8 +706,8 @@ export default function StandardReception({
         });
     };
     // Where the wash has its own row, it is left out of the general list of extra lines.
-    // Stock materials have their own section («مواد من المخزن»).
-    const otherCustoms = customServices.filter(s => (!hasCarWash || s.id !== CAR_WASH_ID) && !isStockLine(s));
+    // Stock materials have their own section («مواد من المخزن»); services picked from the stock stay here.
+    const otherCustoms = customServices.filter(s => (!hasCarWash || s.id !== CAR_WASH_ID) && !isMaterialLine(s));
 
     // Phone or Booklet Serial search
     useEffect(() => {
@@ -885,7 +885,7 @@ export default function StandardReception({
     };
 
     const handleNextStep2 = () => { 
-        const typed = typedMaterialProblem(services, customServices, branchStock.items, savedTyped.current);
+        const typed = typedMaterialProblem(services, customServices, savedTyped.current);
         if (typed) { setError(typed); showError("اختر المادة من المخزن", typed); return; }
         setError(null); 
         calcTotal();
@@ -976,7 +976,7 @@ export default function StandardReception({
             if (!engineSize.trim()) throw new Error('حجم المحرك مطلوب. ارجع إلى بيانات السيارة وأدخله.');
             const discountIssue = discountProblem(parseFloat(discount) || 0, grossOfLines(services, customServices), discountCap);
             if (discountIssue) throw new Error(discountIssue);
-            const typed = typedMaterialProblem(services, customServices, branchStock.items, savedTyped.current);
+            const typed = typedMaterialProblem(services, customServices, savedTyped.current);
             if (typed) throw new Error(typed);
             let branchId = null, employeeId = null, employeeRoleNow: string | null = null;
             if (user?.id) {
@@ -1851,12 +1851,12 @@ export default function StandardReception({
                         {/* Materials from the branch stock, by packaging (deducted when the order is finished). */}
                         {/* Materials are picked from the stock inside the service rows. This section stays only for an older
                             order that already holds materials from it, to see or remove them; nothing new is added here. */}
-                        {!isSale && customServices.some(isStockLine) && <StockMaterials
+                        {!isSale && customServices.some(isMaterialLine) && <StockMaterials
                             canAdd={false}
                             reportId={editReportId}
                             branchId={selectedBranchId || ""}
-                            lines={customServices.filter(isStockLine)}
-                            onChange={lines => setCustomServices(prev => [...prev.filter(s => !isStockLine(s)), ...lines])}
+                            lines={customServices.filter(isMaterialLine)}
+                            onChange={lines => setCustomServices(prev => [...prev.filter(s => !isMaterialLine(s)), ...lines])}
                             request={{ customer_name: name.trim(), customer_phone: normalizePhone(phone) || phone.trim(), car: [make, model].map(x => x.trim()).filter(Boolean).join(" "), source_report_id: editReportId || null }}
                         />}
 
@@ -1885,11 +1885,14 @@ export default function StandardReception({
 
                             {otherCustoms.length > 0 && (
                                 <div className="px-4 pb-3 pr-[3.25rem] border-t border-border/50 pt-3 space-y-3">
-                                    {otherCustoms.map((cs, idx) => (
+                                    {otherCustoms.map(cs => isServiceLine(cs) ? (
+                                        <ServiceLineRow key={cs.id} line={cs} onRemove={() => removeCustomService(cs.id)}
+                                            onChange={line => setCustomServices(prev => prev.map(s => s.id === cs.id ? line : s))} />
+                                    ) : (
                                         <div key={cs.id} className="flex flex-wrap items-center gap-3">
-                                            <ExtraLineName line={cs} items={branchStock.items}
+                                            <ExtraLinePicker text={cs.label} items={branchStock.items}
                                                 onType={value => setCustomSvcField(cs.id, 'label', value)}
-                                                onPick={line => setCustomServices(prev => prev.map(s => s.id === cs.id ? line : s))} />
+                                                onPick={item => { const line = extraLineOf(item, cs); if (line) setCustomServices(prev => prev.map(s => s.id === cs.id ? line : s)); }} />
 
                                             <input
                                                 type="text" inputMode="numeric"

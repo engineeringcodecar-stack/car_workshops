@@ -65,3 +65,4 @@
 | 20261290 | inventory_dedup_same_branch | شال 61 نسخة مكررة بنفس الفرع (مقارنة تقريبية، انصلحت بـ20261292). الارتباطات انتقلت للنسخة الباقية؛ أمرين مغلقين تغيّر بيهن رقم المادة بس (work_order_stock موقّف لهالخطوة). أرشيف: `archive.inventory_dedup_20261290` (+`_reports`، `_refs`). ملاحظة: `keeper_row` انحفظ بالغلط كنص المفتاح؛ المادة الباقية بـ `keeper_id`. |
 | 20261291 | inventory_unique_name_per_branch | trigger `inventory_unique_name` + unique index على (branch_id, اسم). |
 | 20261292 | inventory_exact_names | `inventory_name_key` = النص حرفياً (trim، فراغ واحد، lower)؛ رجعت 14 مادة دمجها 20261290 وأسماؤها تختلف (`restored_at`). |
+| 20261293 | added_stock_service_log | **ما منطبقة بعد.** `wo_log_added_service` تعرف السطر المختار من المخزن بـ customServices، حتى ينسجل «خدمة إضافية» بسجل الأمر. بدون تغيير بيانات. |

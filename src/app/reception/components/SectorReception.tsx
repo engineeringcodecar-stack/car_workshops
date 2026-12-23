@@ -6,7 +6,7 @@ import { HandoverDialog } from "@/components/WorkOrderStageButtons";
 import { transitionOrder } from "@/lib/workflow";
 import { useUnsavedGuard, useScrollTopOn } from "@/lib/useUnsavedGuard";
 import { useState, useEffect, useRef } from "react";
-import StockMaterials, { ExtraLineName, isStockLine } from "./StockMaterials";
+import StockMaterials, { ExtraLinePicker, ServiceLineRow, isMaterialLine, isServiceLine, isStockLine, extraLineOf } from "./StockMaterials";
 import { MAIN_SERVICES, SECTOR_FORM_SERVICES as SECTOR_BRANCH_SERVICES, SERVICE_ESTIMATED_MINUTES, makeService, sumMultiProduct, priceFields, applyServiceDetail, type ServiceEntry } from "@/lib/workOrderServices";
 import ServiceDetailEditor from "@/components/services/ServiceDetailEditor";
 import { useBranchStock, stockHits, linkStock, hasStockLink, withPackField, StockHitList, PackSelect, OutOfStockTag, typedLinesOf, typedMaterialProblem } from "./serviceStock";
@@ -154,7 +154,7 @@ function estimateMinutes(
     });
     if (Array.isArray(customServices)) {
         // Stock materials are not work of their own: they don't add time.
-        calculatedDuration += customServices.filter(c => !isStockLine(c)).length * 30;
+        calculatedDuration += customServices.filter(c => !isMaterialLine(c)).length * 30;
     }
     return calculatedDuration || 30; // fallback minimum
 }
@@ -578,8 +578,8 @@ export default function SectorReception({
     }, [services, customServices, discount, extrasTotal]);
 
     // Custom services helpers
-    // Stock materials have their own section («مواد من المخزن»).
-    const plainCustoms = customServices.filter(s => !isStockLine(s));
+    // Stock materials have their own section («مواد من المخزن»); services picked from the stock stay here.
+    const plainCustoms = customServices.filter(s => !isMaterialLine(s));
     const addCustomService = () => {
         setCustomServices(prev => [...prev, { id: Date.now().toString(), label: "", status: "", price: "" }]);
     };
@@ -787,7 +787,7 @@ export default function SectorReception({
     };
 
     const handleNextStep2 = () => { 
-        const typed = typedMaterialProblem(services, customServices, branchStock.items, savedTyped.current);
+        const typed = typedMaterialProblem(services, customServices, savedTyped.current);
         if (typed) { setError(typed); showError("اختر المادة من المخزن", typed); return; }
         setError(null); 
         calcTotal();
@@ -878,7 +878,7 @@ export default function SectorReception({
             if (!engineSize.trim()) throw new Error('حجم المحرك مطلوب. ارجع إلى بيانات السيارة وأدخله.');
             const discountIssue = discountProblem(parseFloat(discount) || 0, grossOfLines(services, customServices), discountCap);
             if (discountIssue) throw new Error(discountIssue);
-            const typed = typedMaterialProblem(services, customServices, branchStock.items, savedTyped.current);
+            const typed = typedMaterialProblem(services, customServices, savedTyped.current);
             if (typed) throw new Error(typed);
             let branchId = null, employeeId = null, employeeRoleNow: string | null = null;
             if (user?.id) {
@@ -1838,12 +1838,12 @@ export default function SectorReception({
                         {/* Materials from the branch stock, by packaging (deducted when the order is finished). */}
                         {/* Materials are picked from the stock inside the service rows. This section stays only for an older
                             order that already holds materials from it, to see or remove them; nothing new is added here. */}
-                        {!isSale && customServices.some(isStockLine) && <StockMaterials
+                        {!isSale && customServices.some(isMaterialLine) && <StockMaterials
                             canAdd={false}
                             reportId={editReportId}
                             branchId={selectedBranchId || ""}
-                            lines={customServices.filter(isStockLine)}
-                            onChange={lines => setCustomServices(prev => [...prev.filter(s => !isStockLine(s)), ...lines])}
+                            lines={customServices.filter(isMaterialLine)}
+                            onChange={lines => setCustomServices(prev => [...prev.filter(s => !isMaterialLine(s)), ...lines])}
                             request={{ customer_name: name.trim(), customer_phone: normalizePhone(phone) || phone.trim(), car: [make, model].map(x => x.trim()).filter(Boolean).join(" "), source_report_id: editReportId || null }}
                         />}
 
@@ -1872,11 +1872,14 @@ export default function SectorReception({
 
                             {plainCustoms.length > 0 && (
                                 <div className="px-4 pb-3 pr-[3.25rem] border-t border-border/50 pt-3 space-y-3">
-                                    {plainCustoms.map((cs, idx) => (
+                                    {plainCustoms.map(cs => isServiceLine(cs) ? (
+                                        <ServiceLineRow key={cs.id} line={cs} onRemove={() => removeCustomService(cs.id)}
+                                            onChange={line => setCustomServices(prev => prev.map(s => s.id === cs.id ? line : s))} />
+                                    ) : (
                                         <div key={cs.id} className="flex flex-wrap items-center gap-3">
-                                            <ExtraLineName line={cs} items={branchStock.items}
+                                            <ExtraLinePicker text={cs.label} items={branchStock.items}
                                                 onType={value => setCustomSvcField(cs.id, 'label', value)}
-                                                onPick={line => setCustomServices(prev => prev.map(s => s.id === cs.id ? line : s))} />
+                                                onPick={item => { const line = extraLineOf(item, cs); if (line) setCustomServices(prev => prev.map(s => s.id === cs.id ? line : s)); }} />
 
                                             <input
                                                 type="text" inputMode="numeric"

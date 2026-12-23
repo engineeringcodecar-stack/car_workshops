@@ -11,9 +11,9 @@
 // «طلب توفير» button that opens a parts request for it.
 import { useEffect, useMemo, useState } from "react";
 import { formatInventoryStock, packagingOptions, getBaseUnit, isServiceItem, isServiceKind, type InventoryPackaging } from "@/lib/inventory";
-import { decimalsOnly, withCommasDecimal } from "@/lib/format";
+import { decimalsOnly, digitsOnly, withCommas, withCommasDecimal } from "@/lib/format";
 import { supabase } from "@/lib/supabase";
-import { fetchBranchStock, stockHits, StockHitList, type StockItem } from "./serviceStock";
+import { extraLineHits, fetchBranchStock, StockHitList, type StockItem } from "./serviceStock";
 import { showWarning } from "@/lib/alerts";
 import PartsRequestModal, { type RequestDraft } from "@/components/PartsRequestModal";
 import { Package, Plus, Trash2, PackageSearch } from "lucide-react";
@@ -21,7 +21,7 @@ import { matchesWords, searchWords } from "@/lib/textMatch";
 
 export type StockLine = {
     id: string; kind: "stock"; label: string; status: string; qty: string; price: string; notes?: string;
-    stock: { inventory_id: string; name: string; code: string | null; packageUnit: string; qty: string; unitPrice: string };
+    stock: { inventory_id: string; name: string; code: string | null; packageUnit: string; qty: string; unitPrice: string; service?: boolean };
 };
 type Item = InventoryPackaging & { id: string; name: string; item_code: string | null; murabba_id: string | null; category?: string | null; item_kind?: string | null };
 
@@ -40,24 +40,67 @@ function makeLine(item: { id: string; name: string; code: string | null }, unit:
     };
 }
 
-/** The name of an extra line («حدث صيانة»): labour is typed; a material is picked from the branch
- *  stock and the line becomes a stock line, deducted when the order is finished. */
-export function ExtraLineName({ line, items, onType, onPick }: {
-    line: { label: string; qty?: string }; items: StockItem[]; onType: (value: string) => void; onPick: (line: StockLine) => void;
+/** Labour or a service picked from the stock («مادة خدمية»): no balance, and its price is set per order. */
+export const isServiceLine = (line: unknown): line is StockLine => isStockLine(line) && line.stock.service === true;
+/** A material line: what the «مواد إضافية من المخزن» section lists. */
+export const isMaterialLine = (line: unknown): line is StockLine => isStockLine(line) && line.stock.service !== true;
+
+/** The stock line of an item picked for the order: its stock price, or 0 for a service with no price yet.
+ *  A service keeps the unit price already written on the row (typedPrice). */
+export function stockLineOf(item: StockItem, qty = "1", typedPrice = ""): StockLine | null {
+    const unit = getBaseUnit(item), service = isServiceKind(item);
+    const price = packagingOptions(item).find(o => o.unit === unit)?.price ?? (service ? 0 : null);
+    if (price === null) { showWarning("المادة بدون سعر", `«${item.name}» ما إلها سعر بالمخزن. لازم ينضاف سعرها أول.`); return null; }
+    const line = makeLine({ id: item.id, name: item.name, code: item.murabba_id || item.item_code }, unit, Number(qty) > 0 ? qty : "1", price);
+    if (!service) return line;
+    const picked = { ...line, label: item.name, stock: { ...line.stock, service: true } };
+    return Number(typedPrice) > 0 ? repriceServiceLine(picked, { unitPrice: typedPrice }) : picked;
+}
+
+/** The stock line that replaces a typed row («حدث صيانة») once its item is picked: its count and note stay. */
+export function extraLineOf(item: StockItem, row: { price: string; qty?: string; notes?: string }): StockLine | null {
+    const line = stockLineOf(item, row.qty, Number(row.qty || 1) === 1 ? row.price : "");
+    return line && { ...line, notes: row.notes || "" };
+}
+
+/** Another quantity or unit price for a service line. The price belongs to this order only: the stock
+ *  price stays as it is, and the database bills the line at the order's price. */
+export function repriceServiceLine(line: StockLine, change: { qty?: string; unitPrice?: string }): StockLine {
+    const qty = change.qty ?? line.qty, unitPrice = change.unitPrice ?? line.stock.unitPrice;
+    return { ...line, qty, price: String(Math.round((parseFloat(qty) || 0) * (parseFloat(unitPrice) || 0))), stock: { ...line.stock, qty, unitPrice } };
+}
+
+/** The search box of an extra line («حدث صيانة»): labour, a service or a material, from the branch stock. */
+export function ExtraLinePicker({ text, items, onType, onPick }: {
+    text: string; items: StockItem[]; onType: (value: string) => void; onPick: (item: StockItem) => void;
 }) {
     const [open, setOpen] = useState(false);
-    const hits = open && line.label.trim().length >= 2 ? stockHits(items, line.label) : [];
-    const choose = (item: StockItem) => {
-        const unit = getBaseUnit(item);
-        const price = packagingOptions(item).find(o => o.unit === unit)?.price;
-        if (price == null) { showWarning("المادة بدون سعر", `«${item.name}» ما إلها سعر بالمخزن. لازم ينضاف سعرها أول.`); return; }
-        const qty = Number(line.qty) > 0 ? String(line.qty) : "1";
-        onPick(makeLine({ id: item.id, name: item.name, code: item.murabba_id || item.item_code }, unit, qty, price));
-    };
-    return <div className="relative flex-1 min-w-[120px]">
-        <input type="text" placeholder="اسم العمل، أو اختر مادة من المخزن..." value={line.label} className="input-field text-xs py-1.5 w-full"
-            onChange={e => { onType(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 250)} />
-        {hits.length > 0 && <div className="suggestion-dropdown scrollbar-thin"><StockHitList hits={hits} onPick={choose} /></div>}
+    const hits = open ? extraLineHits(items, text) : [];
+    return <div className="relative flex-1 min-w-[160px]">
+        <input type="text" placeholder="ابحث بالمخزن: أجور، خدمة، أو مادة..." aria-label="اختيار خدمة أو مادة من المخزن" value={text} className="input-field text-xs py-1.5 w-full"
+            onChange={e => { onType(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} />
+        {text.trim() && <span className="block mt-0.5 text-xs font-bold text-rose-400">مو من المخزن — اخترها من القائمة</span>}
+        {hits.length > 0 && <div className="suggestion-dropdown scrollbar-thin"><StockHitList hits={hits} onPick={onPick} showPrice /></div>}
+    </div>;
+}
+
+/** One picked service on the order: its count, note and unit price can be changed. */
+export function ServiceLineRow({ line, onChange, onRemove }: { line: StockLine; onChange: (line: StockLine) => void; onRemove: () => void }) {
+    return <div className="flex flex-wrap items-center gap-3">
+        <div className="flex-1 min-w-[160px] text-sm font-bold">{line.stock.name}
+            {!(Number(line.stock.unitPrice) > 0) && <span className="block text-xs font-bold text-amber-400">بدون سعر — اكتب السعر</span>}
+        </div>
+        <input type="text" inputMode="decimal" placeholder="الكمية" aria-label={`كمية ${line.stock.name}`} value={withCommasDecimal(line.qty)}
+            onChange={e => onChange(repriceServiceLine(line, { qty: decimalsOnly(e.target.value) }))} className="input-field text-xs py-1.5 w-16 text-center" />
+        <input type="text" placeholder="ملاحظات..." aria-label={`ملاحظات ${line.stock.name}`} value={line.notes || ""}
+            onChange={e => onChange({ ...line, notes: e.target.value })} className="input-field text-xs py-1.5 flex-1 min-w-[120px]" />
+        <div className="flex items-center gap-1">
+            <input type="text" inputMode="numeric" placeholder="السعر" aria-label={`سعر ${line.stock.name}`} dir="ltr" value={withCommas(line.stock.unitPrice)}
+                onChange={e => onChange(repriceServiceLine(line, { unitPrice: digitsOnly(e.target.value) }))} className="input-field text-xs py-1.5 w-24 text-left" />
+            <span className="text-xs text-muted-foreground">د.ع</span>
+        </div>
+        {parseFloat(line.qty) !== 1 && <span className="text-xs font-bold text-muted-foreground">= {Number(line.price || 0).toLocaleString("en-US")}</span>}
+        <button type="button" onClick={onRemove} title="حذف" className="p-1.5 text-rose-500 hover:bg-rose-500/10 rounded-lg transition-colors">✕</button>
     </div>;
 }
 

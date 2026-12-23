@@ -45,7 +45,7 @@ export function prepList(selected: unknown): PrepList {
             ((svc.customServices || []) as any[]).forEach(cs => {
                 if (!cs) return;
                 const added = cs.addedDuringWork === true;
-                if (cs.kind === "stock" && cs.stock) {
+                if (cs.kind === "stock" && cs.stock && !cs.stock.service) {
                     materials.push({
                         service: "مادة من المخزن", added,
                         material: { name: str(cs.stock.name) || str(cs.label), linked: !!cs.stock.inventory_id, inventoryId: cs.stock.inventory_id, pack: str(cs.stock.packageUnit), qty: str(cs.stock.qty) || str(cs.qty) || "1" },
