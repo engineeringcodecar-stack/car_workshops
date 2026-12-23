@@ -13,7 +13,7 @@ import { StatTile } from "@/components/shared/StatTile";
 type TargetRow = { id: string; metric_key: string; title: string; target_value: number; unit: string; period_start: string; period_end: string; inventory_id?: string | null; service_filter?: string | null };
 type Task = { id: string; title: string; details: string | null; due_date: string | null; status: string; created_at: string; completed_at?: string | null; source?: string | null };
 type Complaint = { id: string; report_id: string | null; client_id?: string | null; summary: string; details: string | null; status: string; received_at: string };
-type Feedback = { id: string; report_id: string; report_number: number | null; kind: "praise" | "problem"; message: string | null; received_at: string; resolved_at: string | null };
+type Feedback = { id: string; report_id: string; report_number: number | null; kind: "praise" | "problem" | "price"; message: string | null; received_at: string; resolved_at: string | null };
 type PointEvent = { at: string; pts: number; kind: string };
 type StaffTable = "employee_targets" | "employee_tasks" | "service_complaints";
 type Preset = "today" | "week" | "month" | "all" | "custom";
@@ -398,13 +398,13 @@ export default function EmployeeProfileView({ id, embedded = false }: { id: stri
         <section className="glass-card rounded-2xl overflow-hidden">
             <div className="p-5 border-b border-border flex flex-wrap items-center justify-between gap-2">
                 <h2 className="font-bold text-lg flex items-center gap-2"><ThumbsUp className="text-emerald-400" />آراء الزبائن</h2>
-                <span className="text-xs text-muted-foreground">من ردود الواتساب على السيارات اللي اشتغل عليها • إيجابي +15 • مشكلة −20 (−10 إذا انحلت)</span>
+                <span className="text-xs text-muted-foreground">من ردود الواتساب على السيارات اللي اشتغل عليها • إيجابي +15 • مشكلة −20 (−10 إذا انحلت) • الأسعار ما تنحسب</span>
             </div>
             <div className="divide-y divide-border">
                 {feedbackInPeriod.map(f => <div key={f.id} className="p-4 flex flex-wrap justify-between gap-3">
                     <div className="min-w-0">
-                        <span className={`text-xs rounded-full px-2.5 py-0.5 font-bold ${f.kind === "praise" ? "bg-emerald-500/10 text-emerald-400" : f.resolved_at ? "bg-amber-500/10 text-amber-400" : "bg-rose-500/10 text-rose-300"}`}>
-                            {f.kind === "praise" ? "رأي إيجابي" : f.resolved_at ? "مشكلة انحلت" : "مشكلة"}</span>
+                        <span className={`text-xs rounded-full px-2.5 py-0.5 font-bold ${f.kind === "praise" ? "bg-emerald-500/10 text-emerald-400" : f.kind === "price" ? "bg-muted text-muted-foreground" : f.resolved_at ? "bg-amber-500/10 text-amber-400" : "bg-rose-500/10 text-rose-300"}`}>
+                            {f.kind === "praise" ? "رأي إيجابي" : f.kind === "price" ? "ملاحظة على الأسعار • ما تنحسب" : f.resolved_at ? "مشكلة انحلت" : "مشكلة"}</span>
                         {f.message && <p className="text-sm mt-2 whitespace-pre-line">{f.message}</p>}
                         <p className="text-xs text-muted-foreground mt-2">{localDay(f.received_at)}
                             <Link href={`/work-orders/${f.report_id}`} className="text-cyan-400 mr-2">أمر العمل {f.report_number ? `#${f.report_number}` : ""}</Link></p>
