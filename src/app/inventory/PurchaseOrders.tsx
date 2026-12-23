@@ -8,14 +8,13 @@
 // Data: inventory_order_review / inventory_set_supplier / inventory_set_order_excluded (20261268).
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeftRight, Ban, Check, ChevronDown, FileSpreadsheet, FileText, Info, Loader2, MessageCircle, Plus, Printer, RefreshCw, Search, X } from "lucide-react";
+import { ArrowLeftRight, Ban, Check, ChevronDown, ChevronRight, FileSpreadsheet, FileText, Info, Loader2, MessageCircle, Plus, RefreshCw, Search, X } from "lucide-react";
 import { matchesWords, searchWords } from "@/lib/textMatch";
 import { supabase } from "@/lib/supabase";
 import { showConfirm, showError, showSuccess } from "@/lib/alerts";
 import { branchLabel } from "@/lib/branchLabel";
 import { exportXlsx, Pills } from "./summary/shared";
 import { NameSelect, useNameLists } from "./NamePicker";
-import { Combobox } from "@/components/shared/Combobox";
 
 type Branch = { id: string; name: string };
 type ReviewItem = { id: string; branch_id: string; supplier: string | null; quantity: number | null; unit: string | null; sales: number };
@@ -57,7 +56,7 @@ export function PurchaseOrders({ branches }: { branches: Branch[] }) {
     const chosen = picked ?? others.map(b => b.id);
     const [margin, setMargin] = useState("10");
     const [po, setPo] = useState<Po | null>(null);
-    const [company, setCompany] = useState("");
+    const [company, setCompany] = useState<string | null>(null);
     const [edits, setEdits] = useState<Record<string, string>>({});
     const [loading, setLoading] = useState(false);
     const [info, setInfo] = useState(false);
@@ -99,8 +98,9 @@ export function PurchaseOrders({ branches }: { branches: Branch[] }) {
         (po?.rows || []).forEach(r => { const k = r.supplier || ""; m.set(k, (m.get(k) || 0) + 1); });
         return [...m.entries()].sort((a, b) => b[1] - a[1]);
     }, [po]);
-    const current = company && companies.some(([c]) => c === company) ? company : companies[0]?.[0] ?? "";
-    const lines = useMemo(() => (po?.rows || []).filter(r => (r.supplier || "") === current), [po, current]);
+    // No company picked = the cards of every company; a card opens that company's order (owner, 2026-12-23).
+    const current = company !== null && companies.some(([c]) => c === company) ? company : null;
+    const lines = useMemo(() => (current === null ? [] : (po?.rows || []).filter(r => (r.supplier || "") === current)), [po, current]);
     const qtyOf = (r: PoRow) => { const e = edits[r.inventory_id]; if (e === undefined) return r.order; const n = Number(e.replace(/,/g, "")); return Number.isFinite(n) ? n : 0; };
 
     // Two main views and one «مراجعة» group (its three lists as a second row); the explanations sit behind (i).
@@ -153,8 +153,10 @@ export function PurchaseOrders({ branches }: { branches: Branch[] }) {
         {view === "branches" ? <BranchOrders branches={branches.filter(b => b.id !== buyerId)} buyerId={buyerId} branchName={branchName} />
         : loading ? <div className="p-10 text-center text-muted-foreground"><Loader2 className="inline animate-spin" /></div>
         : view === "companies" ? (!po || companies.length === 0 ? <div className="glass-card rounded-2xl p-8 text-center text-muted-foreground">ماكو طلبيات بهالفترة.</div>
-            : <CompanyOrder company={current} companies={companies} onCompany={setCompany} lines={lines} po={po} branchName={branchName}
-                qtyOf={qtyOf} onEdit={(id, v) => setEdits(prev => ({ ...prev, [id]: v }))} onNote={(n) => setPo(prev => prev ? { ...prev, notes: { ...prev.notes, [current]: n } } : prev)} />)
+            : current === null ? <CompanyGrid companies={companies} po={po} qtyOf={qtyOf} branchName={branchName} onOpen={setCompany} />
+            : <CompanyOrder company={current} onBack={() => setCompany(null)} lines={lines} po={po} branchName={branchName}
+                qtyOf={qtyOf} onEdit={(id, v) => setEdits(prev => ({ ...prev, [id]: v }))} onNote={(n) => setPo(prev => prev ? { ...prev, notes: { ...prev.notes, [current]: n } } : prev)}
+                onMoved={(id, sup) => setPo(prev => prev ? { ...prev, rows: prev.rows.map(r => r.inventory_id === id ? { ...r, supplier: sup } : r) } : prev)} />)
         : view === "review" ? (!po || po.review.length === 0 ? <div className="glass-card rounded-2xl p-8 text-center text-muted-foreground"><Check className="inline text-emerald-400 ml-1" size={18} /> ماكو شي يحتاج مراجعة.</div>
             : <ReviewLinks review={po.review} buyerId={buyerId} branchName={branchName} onChanged={loadPo} />)
         : shown.length === 0 ? <div className="glass-card rounded-2xl p-8 text-center text-muted-foreground"><Check className="inline text-emerald-400 ml-1" size={18} /> ماكو مواد هنا.</div>
@@ -162,9 +164,63 @@ export function PurchaseOrders({ branches }: { branches: Branch[] }) {
     </div>;
 }
 
-function CompanyOrder({ company, companies, onCompany, lines, po, branchName, qtyOf, onEdit, onNote }: {
-    company: string; companies: [string, number][]; onCompany: (c: string) => void; lines: PoRow[]; po: Po;
+// «من الشركات» opens on a card per company (items, total pieces, note); a card opens its order. All of them can leave
+// as one Excel (a sheet per company) or one PDF.
+function CompanyGrid({ companies, po, qtyOf, branchName, onOpen }: {
+    companies: [string, number][]; po: Po; qtyOf: (r: PoRow) => number; branchName: (id: string) => string; onOpen: (c: string) => void;
+}) {
+    const [q, setQ] = useState("");
+    const words = useMemo(() => searchWords(q), [q]);
+    const byCo = useMemo(() => {
+        const m = new Map<string, PoRow[]>();
+        po.rows.forEach(r => { const k = r.supplier || ""; m.set(k, [...(m.get(k) || []), r]); });
+        return m;
+    }, [po]);
+    const shown = companies.filter(([c]) => matchesWords(words, c || "بلا شركة") || (byCo.get(c) || []).some(r => matchesWords(words, r.name)));
+    const esc = (t: string) => t.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
+    const allPdf = () => {
+        const date = new Date().toLocaleDateString("en-GB");
+        const body = companies.map(([c]) => { const rs = (byCo.get(c) || []).filter(r => qtyOf(r) > 0); return !rs.length ? "" :
+            `<section><h2>الى / شركة ${esc(c || "—")}</h2><table><thead><tr><th>ت</th><th>المادة</th><th>العدد المطلوب</th><th>الوحدة</th></tr></thead><tbody>${
+                rs.map((r, i) => `<tr><td>${i + 1}</td><td class="n">${esc(r.name)}</td><td>${qtyOf(r).toLocaleString("en-US")}</td><td>${esc(r.unit)}</td></tr>`).join("")}</tbody></table>
+            ${po.notes[c] ? `<div class="note"><b>ملاحظة:</b> ${esc(po.notes[c])}</div>` : ""}</section>`; }).join("");
+        printHtml(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>طلبيات الشركات ${date}</title><style>
+            body{font-family:Tahoma,Arial,sans-serif;margin:28px;color:#000} h1{font-size:18px;margin:0 0 4px} h2{font-size:15px;margin:0 0 8px}
+            section{page-break-after:always} section:last-child{page-break-after:auto}
+            table{width:100%;border-collapse:collapse;font-size:13px} th,td{border:1px solid #444;padding:6px 8px;text-align:center} th{background:#eee} td.n{text-align:right}
+            .note{margin-top:10px;font-size:13px;white-space:pre-wrap} .m{font-size:13px;margin:0 0 16px}</style></head><body>
+            <h1>طلبيات الشركات</h1><div class="m">من: ${esc(branchName(po.buyer))} • التاريخ: ${date}</div>${body}</body></html>`);
+    };
+    const allExcel = () => exportXlsx(companies.map(([c]) => ({ name: c || "بلا شركة",
+        rows: (byCo.get(c) || []).filter(r => qtyOf(r) > 0).map((r, i) => ({ "ت": i + 1, "المادة": r.name, "العدد المطلوب": qtyOf(r), "الوحدة": r.unit })) })).filter(x => x.rows.length),
+        `طلبيات_الشركات_${new Date().toISOString().slice(0, 10)}`);
+    return <div className="space-y-3">
+        <div className="glass-card rounded-2xl px-3 py-2.5 flex flex-wrap items-center gap-3">
+            <span className="text-sm"><b>{companies.length} شركة</b> <span className="text-muted-foreground text-xs">• {po.rows.length} مادة</span></span>
+            <div className="relative w-full md:w-64"><Search size={14} className="absolute top-1/2 -translate-y-1/2 right-2.5 text-muted-foreground" />
+                <input value={q} onChange={e => setQ(e.target.value)} placeholder="دوّر شركة أو مادة" className="input-field w-full py-1.5 pr-8 text-sm" /></div>
+            <div className="flex flex-wrap gap-1.5 ms-auto">
+                <button type="button" onClick={allPdf} className="px-3 py-2 text-sm rounded-lg font-bold flex items-center gap-1.5 border border-rose-500/50 text-rose-400 hover:bg-rose-500/10"><FileText size={14} /> PDF الكل</button>
+                <button type="button" onClick={allExcel} className="px-3 py-2 text-sm rounded-lg font-bold flex items-center gap-1.5 border border-emerald-500/50 text-emerald-400 hover:bg-emerald-500/10"><FileSpreadsheet size={14} /> Excel الكل</button>
+            </div>
+        </div>
+        {shown.length === 0 ? <div className="glass-card rounded-2xl p-8 text-center text-muted-foreground">ماكو شركة بهالاسم.</div>
+        : <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+            {shown.map(([c, n]) => { const rs = byCo.get(c) || []; return <button type="button" key={c || "—"} onClick={() => onOpen(c)}
+                className={`glass-card rounded-2xl p-4 text-right space-y-2 border transition hover:border-rose-500/60 hover:-translate-y-0.5 ${c && c !== "شركة 1" ? "border-border" : "border-amber-500/40"}`}>
+                <div className="font-bold text-base truncate">{c || "بلا شركة"}</div>
+                <div className="text-sm"><b className="text-xl tabular-nums">{n}</b> <span className="text-muted-foreground text-xs">مادة بالطلبية</span></div>
+                <div className="text-xs text-muted-foreground truncate">{rs.slice(0, 3).map(r => r.name).join(" • ")}{rs.length > 3 ? " …" : ""}</div>
+                {po.notes[c] && <div className="text-[11px] text-sky-400 truncate">ملاحظة: {po.notes[c]}</div>}
+            </button>; })}
+        </div>}
+    </div>;
+}
+
+function CompanyOrder({ company, onBack, lines, po, branchName, qtyOf, onEdit, onNote, onMoved }: {
+    company: string; onBack: () => void; lines: PoRow[]; po: Po;
     branchName: (id: string) => string; qtyOf: (r: PoRow) => number; onEdit: (id: string, v: string) => void; onNote: (n: string) => void;
+    onMoved: (id: string, supplier: string) => void;
 }) {
     const [note, setNote] = useState(po.notes[company] || "");
     const [noteFor, setNoteFor] = useState(company);
@@ -186,9 +242,7 @@ function CompanyOrder({ company, companies, onCompany, lines, po, branchName, qt
         const esc = (t: string) => t.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
         const rowsHtml = kept.map((l, i) => `<tr><td>${i + 1}</td><td class="n">${esc(l.name)}</td><td>${qtyOf(l).toLocaleString("en-US")}</td><td>${esc(l.unit)}</td></tr>`).join("");
         const total = kept.reduce((a, l) => a + qtyOf(l), 0);
-        const w = window.open("", "_blank");
-        if (!w) { showError("ما انفتحت الطباعة", "اسمح للنوافذ المنبثقة بالمتصفح."); return; }
-        w.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>طلب ${esc(company)}</title><style>
+        printHtml(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>طلب ${esc(company)}</title><style>
             body{font-family:Tahoma,Arial,sans-serif;margin:28px;color:#000} h1{font-size:18px;margin:0 0 4px} .m{display:flex;justify-content:space-between;font-size:13px;margin:10px 0 16px}
             table{width:100%;border-collapse:collapse;font-size:13px} th,td{border:1px solid #444;padding:6px 8px;text-align:center} th{background:#eee} td.n{text-align:right}
             .note{margin-top:14px;font-size:13px;white-space:pre-wrap} .sig{margin-top:40px;display:flex;justify-content:space-between;font-size:13px}</style></head><body>
@@ -197,20 +251,45 @@ function CompanyOrder({ company, companies, onCompany, lines, po, branchName, qt
             <table><thead><tr><th>ت</th><th>المادة</th><th>العدد المطلوب</th><th>الوحدة</th></tr></thead><tbody>${rowsHtml}</tbody>
             <tfoot><tr><th colspan="2">الإجمالي (${kept.length} مادة)</th><th>${total.toLocaleString("en-US")}</th><th></th></tr></tfoot></table>
             ${note.trim() ? `<div class="note"><b>ملاحظة:</b> ${esc(note.trim())}</div>` : ""}
-            <div class="sig"><span>توقيع المسؤول: ................</span><span>الختم: ................</span></div>
-            <script>window.onload=()=>{window.print();}</script></body></html>`);
-        w.document.close();
+            <div class="sig"><span>توقيع المسؤول: ................</span><span>الختم: ................</span></div></body></html>`);
+    };
+    const toExcel = () => {
+        if (!kept.length) { showError("الطلبية فارغة", "اكتب عدد لمادة وحدة على الأقل."); return; }
+        exportXlsx([{ name: company || "بلا شركة", rows: kept.map((l, i) => ({ "ت": i + 1, "المادة": l.name, "العدد المطلوب": qtyOf(l), "الوحدة": l.unit })) }],
+            `طلبية_${(company || "بلا_شركة").replace(/\s+/g, "_")}`);
+    };
+    const toWhatsapp = () => {
+        if (!kept.length) { showError("الطلبية فارغة", "اكتب عدد لمادة وحدة على الأقل."); return; }
+        const text = [`*الى / شركة ${company || "—"}*`, `م / تجهيز بضاعة — من ${branchName(po.buyer)} — ${new Date().toLocaleDateString("en-GB")}`, "",
+            ...kept.map((l, i) => `${i + 1}. ${l.name} — ${fmt(qtyOf(l))} ${l.unit}`), ...(note.trim() ? ["", `ملاحظة: ${note.trim()}`] : [])].join("\n");
+        window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener");
+    };
+    // «نقل لشركة ثانية»: the garage item's company (inventory.supplier), so it moves to that company's order.
+    const [moving, setMoving] = useState<{ id: string; to: string } | null>(null);
+    const lists = useNameLists([]);
+    const moveTo = async (l: PoRow, to: string) => {
+        const name = to.trim();
+        if (!name || name === "شركة 1") { showError("اختار الشركة", "اختار شركة صحيحة من القائمة."); return; }
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inventory_set_supplier is not in the generated types
+        const { error } = await (supabase as any).rpc("inventory_set_supplier", { p_ids: [l.inventory_id], p_supplier: name });
+        if (error) { showError("ما انحفظت", error.message); return; }
+        setMoving(null); onMoved(l.inventory_id, name);
+        showSuccess("انتقلت", `«${l.name}» ← ${name}`);
     };
 
     const th = "p-2.5 whitespace-nowrap font-medium";
     return <div className="glass-card rounded-2xl overflow-hidden">
-        <div className="p-3 flex flex-wrap items-end gap-3 border-b border-border">
-            <div className="w-full md:w-72"><Combobox label="الشركة" value={company} onChange={onCompany}
-                options={companies.map(([c, n]) => ({ value: c, label: c || "بلا شركة", count: n }))} /></div>
-            <span className="text-sm text-muted-foreground pb-2">{kept.length} مادة</span>
-            <button type="button" onClick={() => setNoteOpen(v => !v)} className={`text-xs pb-2 hover:underline ${po.notes[company] ? "text-sky-400" : "text-muted-foreground"}`}>
+        <div className="p-3 flex flex-wrap items-center gap-3 border-b border-border">
+            <button type="button" onClick={onBack} className="px-3 py-1.5 rounded-xl border border-border text-sm font-bold flex items-center gap-1 hover:bg-muted"><ChevronRight size={15} /> كل الشركات</button>
+            <b className="text-base">{company || "بلا شركة"}</b>
+            <span className="text-sm text-muted-foreground">{kept.length} مادة</span>
+            <button type="button" onClick={() => setNoteOpen(v => !v)} className={`text-xs hover:underline ${po.notes[company] ? "text-sky-400" : "text-muted-foreground"}`}>
                 {po.notes[company] ? `ملاحظة: ${po.notes[company].slice(0, 40)}${po.notes[company].length > 40 ? "…" : ""}` : "+ ملاحظة الشركة"}</button>
-            <button type="button" onClick={print} disabled={!kept.length} className="ms-auto px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold disabled:opacity-50 flex items-center gap-1.5"><Printer size={15} /> طباعة</button>
+            <div className="flex flex-wrap gap-1.5 ms-auto">
+                <button type="button" onClick={print} disabled={!kept.length} className="px-3 py-2 text-sm rounded-lg font-bold flex items-center gap-1.5 border border-rose-500/50 text-rose-400 hover:bg-rose-500/10 disabled:opacity-50"><FileText size={14} /> PDF</button>
+                <button type="button" onClick={toExcel} disabled={!kept.length} className="px-3 py-2 text-sm rounded-lg font-bold flex items-center gap-1.5 border border-emerald-500/50 text-emerald-400 hover:bg-emerald-500/10 disabled:opacity-50"><FileSpreadsheet size={14} /> Excel</button>
+                <button type="button" onClick={toWhatsapp} disabled={!kept.length} className="px-3 py-2 text-sm rounded-lg font-bold flex items-center gap-1.5 border border-green-500/50 text-green-400 hover:bg-green-500/10 disabled:opacity-50"><MessageCircle size={14} /> واتساب</button>
+            </div>
         </div>
         {noteOpen && <div className="p-3 border-b border-border bg-muted/30 space-y-2">
             <textarea value={note} onChange={e => setNote(e.target.value)} rows={2} className="input-field w-full text-sm" placeholder="طريقة التعامل والتسديد، تطلع تحت الطلبية بالطباعة. مثلاً: نقدي عند الاستلام" />
@@ -220,15 +299,22 @@ function CompanyOrder({ company, companies, onCompany, lines, po, branchName, qt
             <table className="w-full text-sm text-right">
                 <thead className="text-xs text-muted-foreground border-b border-border"><tr>
                     <th className={th}>المادة</th><th className={th}>احتياج الأفرع</th><th className={th}>مبيعات الكراج</th>
-                    <th className={th}>رصيد الكراج</th><th className={th}>الطلبية</th></tr></thead>
+                    <th className={th}>رصيد الكراج</th><th className={th}>الطلبية</th><th className="p-2.5 w-px"></th></tr></thead>
                 <tbody>{lines.map(l => <tr key={l.inventory_id} className={`border-b border-border/40 hover:bg-muted/30 ${qtyOf(l) > 0 ? "" : "opacity-50"}`}>
-                    <td className="p-2.5 font-bold">{l.name}</td>
+                    <td className="p-2.5 font-bold">{l.name}
+                        {moving?.id === l.inventory_id && <div className="mt-2 flex flex-wrap items-end gap-2 font-normal">
+                            <div className="w-64"><NameSelect label="نقل لشركة" what="شركة" value={moving.to} names={lists.suppliers.filter(x => x.name !== "شركة 1")} onChange={x => setMoving({ id: l.inventory_id, to: x })} /></div>
+                            <button type="button" onClick={() => moveTo(l, moving.to)} disabled={!moving.to} className="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold disabled:opacity-50">نقل</button>
+                            <button type="button" onClick={() => setMoving(null)} className="px-3 py-1.5 rounded-lg border border-border text-xs">إلغاء</button>
+                        </div>}</td>
                     <td className="p-2.5 text-xs text-muted-foreground">{cols.filter(b => l.needs[b]).map(b => `${branchName(b)} ${fmt(l.needs[b])}`).join(" • ") || "—"}</td>
                     <td className="p-2.5 tabular-nums" dir="ltr">{fmt(l.buyer_sales)}</td>
                     <td className="p-2.5 tabular-nums" dir="ltr">{fmt(l.buyer_stock)}</td>
                     <td className="p-2 whitespace-nowrap" title={`المجموع ${fmt(l.total)} + ${po.margin}% = ${fmt(l.with_margin)} − رصيد الكراج`}>
                         <div className="flex items-center gap-2"><input inputMode="decimal" dir="ltr" value={String(qtyOf(l))} onChange={e => onEdit(l.inventory_id, e.target.value)} className="input-field !w-20 py-1 text-sm font-bold" aria-label={`الطلبية: ${l.name}`} />
-                        <span className="text-xs text-muted-foreground">{l.unit}</span></div></td></tr>)}</tbody>
+                        <span className="text-xs text-muted-foreground">{l.unit}</span></div></td>
+                    <td className="p-1.5 w-px"><button type="button" onClick={() => setMoving({ id: l.inventory_id, to: "" })} title="نقل لشركة ثانية" aria-label={`نقل ${l.name} لشركة ثانية`}
+                        className="p-1.5 rounded-lg text-muted-foreground hover:text-sky-400 hover:bg-sky-500/10"><ArrowLeftRight size={15} /></button></td></tr>)}</tbody>
             </table>
         </div>
     </div>;
@@ -293,6 +379,22 @@ function ReviewCard({ row, branchName, suppliers, onDone }: {
 }
 
 const BDAYS = [7, 14, 30, 60, 90] as const;
+
+// PDF without a new tab (owner, 2026-12-23): the page is laid out in a hidden frame and the print dialog opens over this
+// page; «Save as PDF» there saves the file.
+function printHtml(html: string) {
+    const f = document.createElement("iframe");
+    f.setAttribute("aria-hidden", "true");
+    Object.assign(f.style, { position: "fixed", right: "0", bottom: "0", width: "0", height: "0", border: "0" });
+    document.body.appendChild(f);
+    const doc = f.contentWindow?.document;
+    if (!doc || !f.contentWindow) { f.remove(); showError("ما انطبعت", "جرّب مرة ثانية."); return; }
+    doc.open(); doc.write(html); doc.close();
+    const w = f.contentWindow;
+    const done = () => setTimeout(() => f.remove(), 500);
+    w.addEventListener("afterprint", done);
+    setTimeout(() => { w.focus(); w.print(); setTimeout(done, 60000); }, 300);
+}
 type Item = { target_inventory_id: string; name: string; unit: string; stock: number; supplier: string | null };
 type Row = Omit<NeedLine, "branch_id" | "sold" | "supplier"> & { id: string; supplier: string; sold: number | null; manual: boolean };
 const ALL = "__all";
@@ -462,17 +564,13 @@ function BranchOrders({ branches, buyerId, branchName }: { branches: Branch[]; b
         const body = secs.map(sec => `${secs.length > 1 || !label ? `<h2>${esc(sec.company)}</h2>` : ""}<table><thead><tr><th>ت</th><th>المادة</th><th>العدد</th><th>الوحدة</th></tr></thead><tbody>${
             sec.lines.map((l, i) => `<tr><td>${i + 1}</td><td class="n">${esc(l.name)}</td><td>${fmt(l.qty)}</td><td>${esc(l.unit)}</td></tr>`).join("")}</tbody>
             <tfoot><tr><th colspan="2">${sec.lines.length} مادة</th><th colspan="2"></th></tr></tfoot></table>`).join("");
-        const w = window.open("", "_blank");
-        if (!w) { showError("ما انفتحت الصفحة", "اسمح للنوافذ المنبثقة بالمتصفح."); return; }
-        w.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${esc(title(label))} ${today()}</title><style>
+        printHtml(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${esc(title(label))} ${today()}</title><style>
             body{font-family:Tahoma,Arial,sans-serif;margin:28px;color:#000} h1{font-size:18px;margin:0 0 4px} h2{font-size:15px;margin:18px 0 6px}
             .m{display:flex;justify-content:space-between;font-size:13px;margin:6px 0 12px}
             table{width:100%;border-collapse:collapse;font-size:13px} th,td{border:1px solid #444;padding:6px 8px;text-align:center} th{background:#eee} td.n{text-align:right}
             .sig{margin-top:40px;display:flex;justify-content:space-between;font-size:13px} h2{page-break-after:avoid}</style></head><body>
             <h1>${esc(title(label))}</h1><div class="m"><span>تُجهَّز من: ${esc(spare ? "الشركات" : branchName(buyerId))}</span><span>التاريخ: ${today()}</span></div>
-            ${body}<div class="sig"><span>المسؤول: ................</span><span>التوقيع: ................</span></div>
-            <script>window.onload=()=>{window.print();}</script></body></html>`);
-        w.document.close();
+            ${body}<div class="sig"><span>المسؤول: ................</span><span>التوقيع: ................</span></div></body></html>`);
     };
     const toExcel = (gs: { company: string; rows: Row[] }[], label: string | null) => {
         const secs = sections(gs);
