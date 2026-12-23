@@ -238,20 +238,22 @@ function MovePicker({ current, names, onPick, onClose }: { current: string; name
     const [q, setQ] = useState("");
     const [busy, setBusy] = useState("");
     const words = useMemo(() => searchWords(q), [q]);
-    const list = names.filter(x => x.name && x.name !== "شركة 1" && x.name !== current && matchesWords(words, x.name)).slice(0, 40);
-    return <div className="mt-2 w-full max-w-md rounded-xl border border-sky-500/40 bg-background/80 p-2 font-normal space-y-2">
-        <div className="flex items-center gap-2">
-            <ArrowLeftRight size={14} className="text-sky-400 shrink-0" />
-            <div className="relative flex-1"><Search size={13} className="absolute top-1/2 -translate-y-1/2 right-2.5 text-muted-foreground" />
-                <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="انقلها لشركة… اكتب اسمها" className="input-field w-full py-1 pr-8 text-sm" aria-label="دوّر الشركة" /></div>
-            <button type="button" onClick={onClose} className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted" aria-label="إلغاء"><X size={14} /></button>
+    const list = names.filter(x => x.name && x.name !== "شركة 1" && x.name !== current && matchesWords(words, x.name))
+        .sort((a, b) => a.name.localeCompare(b.name, "ar"));
+    return <div className="mt-2 w-72 rounded-xl border border-border bg-background shadow-lg font-normal overflow-hidden">
+        <div className="flex items-center justify-between px-3 py-2 border-b border-border text-xs text-muted-foreground">
+            <span>نقل لشركة ثانية{current ? <> • الحالية: <b className="text-foreground">{current}</b></> : null}</span>
+            <button type="button" onClick={onClose} className="p-1 rounded-md hover:text-foreground hover:bg-muted" aria-label="إلغاء"><X size={14} /></button>
         </div>
-        <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
-            {list.length === 0 ? <span className="text-xs text-muted-foreground px-1">ماكو شركة بهالاسم.</span>
-            : list.map(x => <button type="button" key={x.name} disabled={!!busy} onClick={async () => { setBusy(x.name); await onPick(x.name); setBusy(""); }}
-                className="px-2.5 py-1 rounded-lg border border-border text-xs hover:border-sky-500 hover:text-sky-400 disabled:opacity-50 flex items-center gap-1">
-                {busy === x.name && <Loader2 size={12} className="animate-spin" />}{x.name}<span className="text-[10px] text-muted-foreground">{x.items}</span></button>)}
-        </div>
+        <div className="p-2 border-b border-border"><div className="relative"><Search size={13} className="absolute top-1/2 -translate-y-1/2 right-2.5 text-muted-foreground" />
+            <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="دوّر الشركة" className="input-field w-full py-1.5 pr-8 text-sm" aria-label="دوّر الشركة" /></div></div>
+        <ul className="max-h-60 overflow-y-auto py-1" role="listbox">
+            {list.length === 0 ? <li className="px-3 py-2 text-xs text-muted-foreground">ماكو شركة بهالاسم.</li>
+            : list.map(x => <li key={x.name}><button type="button" disabled={!!busy} onClick={async () => { setBusy(x.name); await onPick(x.name); setBusy(""); }}
+                className="w-full flex items-center justify-between gap-2 px-3 py-2 text-sm text-right hover:bg-muted disabled:opacity-50">
+                <span className="truncate flex items-center gap-1.5">{busy === x.name && <Loader2 size={13} className="animate-spin" />}{x.name}</span>
+                <span className="text-[11px] text-muted-foreground tabular-nums shrink-0">{x.items} مادة</span></button></li>)}
+        </ul>
     </div>;
 }
 
