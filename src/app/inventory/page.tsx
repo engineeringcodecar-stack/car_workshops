@@ -124,7 +124,9 @@ export default function InventoryPage() {
     // «الملخص المخزني» and «طلب البضاعة»: Owner/Admin, or an account given the tab (الإعدادات → الصلاحيات → المخزن).
     const canSummary = can("inventory.summary"), canOrders = can("inventory.orders");
     const canAdd = can("inventory.add"), canDelete = can("inventory.delete");
-    const canImport = can("inventory.import") && can("inventory.price_sell") && can("inventory.price_purchase");
+    // «استيراد وتحديث»: the import permission alone updates quantities (20261289); prices and new items also need both prices.
+    const canImport = can("inventory.import");
+    const canImportPrices = canImport && can("inventory.price_sell") && can("inventory.price_purchase");
     const [adding, setAdding] = useState(false);
     // Abbas: the material itself is edited (name, details, packaging). Checked again in update_inventory_item.
     const canEdit = can("inventory.edit");
@@ -390,7 +392,7 @@ export default function InventoryPage() {
                     </div>
                 )}
             </> : <MurabbaImport branches={branches.filter(b => allBranches || b.id === employeeBranchId)}
-                defaultBranch={(allBranches && selectedBranch) || employeeBranchId || ""} onApplied={fetchInventory} />}
+                defaultBranch={(allBranches && selectedBranch) || employeeBranchId || ""} onApplied={fetchInventory} canPrices={canImportPrices} />}
         </div>
     );
 }

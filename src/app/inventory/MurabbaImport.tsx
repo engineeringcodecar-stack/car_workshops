@@ -42,7 +42,8 @@ function writeParams(step: Step, pt: PreviewTab, push: boolean) {
     if (push) window.history.pushState(null, "", url); else window.history.replaceState(null, "", url);
 }
 
-export default function MurabbaImport({ branches, defaultBranch, onApplied }: { branches: Branch[]; defaultBranch: string; onApplied: () => void }) {
+/** canPrices: the account sees sell and purchase prices; without it only «الكميات بس» (no prices shown). */
+export default function MurabbaImport({ branches, defaultBranch, onApplied, canPrices = true }: { branches: Branch[]; defaultBranch: string; onApplied: () => void; canPrices?: boolean }) {
     const [branchId, setBranchId] = useState(defaultBranch || branches[0]?.id || "");
     const branchName = branchLabel(branches.find(b => b.id === branchId)?.name);
     const [step, setStepState] = useState<Step>("upload");
@@ -323,8 +324,8 @@ export default function MurabbaImport({ branches, defaultBranch, onApplied }: { 
                 <div className="flex flex-wrap gap-2">
                     {back("map")}
                     <button onClick={() => apply("quantities")} disabled={busy || !check.canQty || !schemaReady} className="px-4 py-2 rounded-xl border border-sky-500/40 bg-sky-500/10 text-sky-300 font-bold disabled:opacity-40">الكميات بس</button>
-                    <button onClick={() => apply("prices")} disabled={busy || !check.canPrice || !schemaReady} className="px-4 py-2 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-300 font-bold disabled:opacity-40">الأسعار بس</button>
-                    <button onClick={() => apply("all")} disabled={busy || !schemaReady} className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-bold disabled:opacity-40">{busy ? <Loader2 size={16} className="inline animate-spin" /> : "الكل"}</button>
+                    {canPrices && <button onClick={() => apply("prices")} disabled={busy || !check.canPrice || !schemaReady} className="px-4 py-2 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-300 font-bold disabled:opacity-40">الأسعار بس</button>}
+                    {canPrices && <button onClick={() => apply("all")} disabled={busy || !schemaReady} className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-bold disabled:opacity-40">{busy ? <Loader2 size={16} className="inline animate-spin" /> : "الكل"}</button>}
                 </div>
             </div>
             {tab === "new" && unknownNames.length > 0 && <div className={`glass-card rounded-2xl p-4 space-y-3 border ${unresolved.length ? "border-amber-500/40" : "border-emerald-500/30"}`}>
@@ -348,7 +349,7 @@ export default function MurabbaImport({ branches, defaultBranch, onApplied }: { 
                 return <button key={t} onClick={() => goTab(t)} className={`px-4 py-2 rounded-xl border text-sm font-bold ${tab === t ? "bg-rose-600 text-white border-rose-500" : "bg-card border-border text-muted-foreground"}`}>{TAB_LABEL[t]} ({count.toLocaleString("en-US")})</button>;
             })}</div>
             <div className="glass-card rounded-2xl border border-border overflow-auto max-h-[70vh]">
-                <PreviewTable tab={tab} lines={byTab[tab]} missing={built.missing} shown={shown} choose={(row, id) => setChoices(c => ({ ...c, [row]: id }))}
+                <PreviewTable prices={canPrices} tab={tab} lines={byTab[tab]} missing={built.missing} shown={shown} choose={(row, id) => setChoices(c => ({ ...c, [row]: id }))}
                     nameOf={mapped} isNewName={(kind, v) => unknownNames.some(x => x.kind === kind && x.name === v.trim())} />
             </div>
             {(tab === "missing" ? built.missing.length : byTab[tab].length) > shown && <div className="text-center"><button onClick={() => setShown(s => s + PAGE * 2)} className="px-4 py-2 rounded-xl border border-border font-bold">عرض المزيد</button></div>}
@@ -370,8 +371,8 @@ export default function MurabbaImport({ branches, defaultBranch, onApplied }: { 
 
 const NO_ITEMS: StockItem[] = [];
 
-function PreviewTable({ tab, lines, missing, shown, choose, nameOf, isNewName }: { tab: PreviewTab; lines: Line[]; missing: StockItem[]; shown: number; choose: (row: number, id: string) => void;
-    nameOf: (kind: "g" | "s", v: string) => string; isNewName: (kind: "g" | "s", v: string) => boolean }) {
+function PreviewTable({ prices, tab, lines, missing, shown, choose, nameOf, isNewName }: { tab: PreviewTab; lines: Line[]; missing: StockItem[]; shown: number; choose: (row: number, id: string) => void;
+    nameOf: (kind: "g" | "s", v: string) => string; isNewName: (kind: "g" | "s", v: string) => boolean; prices: boolean }) {
     const nameCell = (kind: "g" | "s", v: string | undefined) => {
         const raw = (v || "").trim(); if (!raw) return <span className="text-muted-foreground">—</span>;
         const to = nameOf(kind, raw);
@@ -381,26 +382,26 @@ function PreviewTable({ tab, lines, missing, shown, choose, nameOf, isNewName }:
     const empty = (cols: number) => <tr><td colSpan={cols} className="p-10 text-center text-muted-foreground">ماكو أسطر بهذا التبويب.</td></tr>;
     if (tab === "missing") return <table className="w-full text-sm text-right">{head(["المادة عدنا", "الرصيد", "ت القديم"])}
         <tbody>{missing.length === 0 ? empty(3) : missing.slice(0, shown).map(i => <tr key={i.id} className="border-t border-border/60"><td className="p-2.5">{i.name}</td><td className="p-2.5 tabular-nums">{n(i.quantity)} {i.base_unit || i.unit1}</td><td className="p-2.5 font-mono text-xs">{i.murabba_id || "—"}</td></tr>)}</tbody></table>;
-    if (tab === "matched") return <table className="w-full text-sm text-right">{head(["السطر", "بالملف", "عدنا", "الرصيد: القديم ← الجديد", "الفرق", "الأسعار"])}
+    if (tab === "matched") return <table className="w-full text-sm text-right">{head(["السطر", "بالملف", "عدنا", "الرصيد: القديم ← الجديد", "الفرق", ...(prices ? ["الأسعار"] : [])])}
         <tbody>{lines.length === 0 ? empty(6) : lines.slice(0, shown).map(l => {
             const d = l.newQty === null || l.newQty === undefined ? null : l.newQty - Number(l.oldQty ?? 0);
-            const prices = priceChanges(l);
+            const changes = prices ? priceChanges(l) : [];
             return <tr key={l.row} className="border-t border-border/60">
                 <td className="p-2.5 text-xs text-muted-foreground tabular-nums">{l.row}</td>
                 <td className="p-2.5">{l.name}{l.stockText && <div className="text-xs text-muted-foreground">{l.stockText}</div>}</td>
                 <td className="p-2.5 text-muted-foreground">{l.item?.name !== l.name ? l.item?.name : "نفس الاسم"}</td>
                 <td className="p-2.5 tabular-nums whitespace-nowrap" dir="ltr">{n(l.oldQty)} → {n(l.newQty)} <span className="text-xs text-muted-foreground">{l.item?.base_unit || l.item?.unit1}</span></td>
                 <td className={`p-2.5 tabular-nums font-bold ${d === null || Math.abs(d) < 1e-9 ? "text-muted-foreground" : d > 0 ? "text-emerald-400" : "text-rose-400"}`} dir="ltr">{d === null ? "—" : Math.abs(d) < 1e-9 ? "0" : `${d > 0 ? "+" : ""}${n(d)}`}</td>
-                <td className="p-2.5 text-xs">{prices.length ? prices.map(p => <div key={p} dir="rtl">{p}</div>) : <span className="text-muted-foreground">بدون تغيير</span>}</td>
+                {prices && <td className="p-2.5 text-xs">{changes.length ? changes.map(p => <div key={p} dir="rtl">{p}</div>) : <span className="text-muted-foreground">بدون تغيير</span>}</td>}
             </tr>;
         })}</tbody></table>;
-    if (tab === "new") return <table className="w-full text-sm text-right">{head(["السطر", "المادة", "المجموعة", "الشركة", "التعبئة", "الرصيد", "سعر العام"])}
+    if (tab === "new") return <table className="w-full text-sm text-right">{head(["السطر", "المادة", "المجموعة", "الشركة", "التعبئة", "الرصيد", ...(prices ? ["سعر العام"] : [])])}
         <tbody>{lines.length === 0 ? empty(7) : lines.slice(0, shown).map(l => <tr key={l.row} className="border-t border-border/60">
             <td className="p-2.5 text-xs text-muted-foreground tabular-nums">{l.row}</td><td className="p-2.5">{l.name}</td>
             <td className="p-2.5">{nameCell("g", l.fresh?.category)}</td><td className="p-2.5">{nameCell("s", l.fresh?.supplier)}</td>
             <td className="p-2.5">{l.fresh?.unit1 ? [l.fresh.unit1, l.fresh.unit2, l.fresh.unit3].filter(Boolean).join(" / ") : <span className="text-amber-400 font-bold">تحتاج إكمال التعبئة</span>}</td>
             <td className="p-2.5 tabular-nums">{l.fresh?.unit1 ? n(l.fresh.quantity) : <span className="text-xs text-muted-foreground">ما ينكتب لحد ما تنكمل{l.stockText ? ` (${l.stockText})` : ""}</span>}</td>
-            <td className="p-2.5 tabular-nums">{n(l.prices.sell_price)}</td></tr>)}</tbody></table>;
+            {prices && <td className="p-2.5 tabular-nums">{n(l.prices.sell_price)}</td>}</tr>)}</tbody></table>;
     if (tab === "duplicate") return <table className="w-full text-sm text-right">{head(["السطر", "بالملف", "السبب", "اختار المادة"])}
         <tbody>{lines.length === 0 ? empty(4) : lines.slice(0, shown).map(l => <tr key={l.row} className="border-t border-border/60 align-top">
             <td className="p-2.5 text-xs text-muted-foreground tabular-nums">{l.row}</td><td className="p-2.5">{l.name}</td><td className="p-2.5 text-xs text-amber-300">{l.reason}</td>
