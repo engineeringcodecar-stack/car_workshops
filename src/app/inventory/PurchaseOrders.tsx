@@ -19,7 +19,7 @@ import { NameSelect, useNameLists } from "./NamePicker";
 type Branch = { id: string; name: string };
 type ReviewItem = { id: string; branch_id: string; supplier: string | null; quantity: number | null; unit: string | null; sales: number };
 type PoRow = { inventory_id: string; name: string; supplier: string | null; unit: string; needs: Record<string, number>; buyer_sales: number;
-    total: number; with_margin: number; buyer_stock: number; order: number };
+    total: number; with_margin: number; buyer_stock: number; order: number; manual?: boolean };
 type PoReview = { id: string; name: string; branch_id: string; unit: string; need: number; reason: "twins" | "unit" | "no_buyer" };
 type Po = { buyer: string; branches: string[]; margin: number; period_from: string; period_to: string; rows: PoRow[]; review: PoReview[]; notes: Record<string, string> };
 const REVIEW_LABEL: Record<PoReview["reason"], string> = {
@@ -57,6 +57,8 @@ export function PurchaseOrders({ branches }: { branches: Branch[] }) {
     const [margin, setMargin] = useState("10");
     const [po, setPo] = useState<Po | null>(null);
     const [company, setCompany] = useState<string | null>(null);
+    // Items added by hand to «من الشركات» (garage items); they stay through a recalculation until removed (owner, 2026-12-23).
+    const [manual, setManual] = useState<PoRow[]>([]);
     const [edits, setEdits] = useState<Record<string, string>>({});
     const [loading, setLoading] = useState(false);
     const [info, setInfo] = useState(false);
@@ -93,14 +95,26 @@ export function PurchaseOrders({ branches }: { branches: Branch[] }) {
     const shown = useMemo(() => inView.filter(r => kind === "all" || kindOf(r.name) === kind), [inView, kind]);
     const drop = (key: string) => setRows(prev => (prev || []).filter(r => r.key !== key));
 
+    const poAll = useMemo(() => (po ? { ...po, rows: [...po.rows, ...manual.filter(m => !po.rows.some(r => r.inventory_id === m.inventory_id))] } : null), [po, manual]);
+    const addManual = (it: Item, to: string | null) => {
+        if ((poAll?.rows || []).some(r => r.inventory_id === it.target_inventory_id)) { showError("موجودة بالطلبية", `«${it.name}» موجودة، عدّل عددها بالجدول.`); return false; }
+        const sup = to ?? (it.supplier || "");
+        setManual(prev => [...prev, { inventory_id: it.target_inventory_id, name: it.name, supplier: sup, unit: it.unit, needs: {}, buyer_sales: 0,
+            total: 0, with_margin: 0, buyer_stock: it.stock, order: 1, manual: true }]);
+        setEdits(prev => ({ ...prev, [it.target_inventory_id]: "1" }));
+        if (to === null) setCompany(sup);
+        showSuccess("انضافت", `«${it.name}» ← ${sup || "بلا شركة"}`);
+        return true;
+    };
+    const removeManual = (id: string) => setManual(prev => prev.filter(m => m.inventory_id !== id));
     const companies = useMemo(() => {
         const m = new Map<string, number>();
-        (po?.rows || []).forEach(r => { const k = r.supplier || ""; m.set(k, (m.get(k) || 0) + 1); });
+        (poAll?.rows || []).forEach(r => { const k = r.supplier || ""; m.set(k, (m.get(k) || 0) + 1); });
         return [...m.entries()].sort((a, b) => b[1] - a[1]);
-    }, [po]);
+    }, [poAll]);
     // No company picked = the cards of every company; a card opens that company's order (owner, 2026-12-23).
     const current = company !== null && companies.some(([c]) => c === company) ? company : null;
-    const lines = useMemo(() => (current === null ? [] : (po?.rows || []).filter(r => (r.supplier || "") === current)), [po, current]);
+    const lines = useMemo(() => (current === null ? [] : (poAll?.rows || []).filter(r => (r.supplier || "") === current)), [poAll, current]);
     const qtyOf = (r: PoRow) => { const e = edits[r.inventory_id]; if (e === undefined) return r.order; const n = Number(e.replace(/,/g, "")); return Number.isFinite(n) ? n : 0; };
 
     // Two main views and one «مراجعة» group (its three lists as a second row); the explanations sit behind (i).
@@ -152,11 +166,14 @@ export function PurchaseOrders({ branches }: { branches: Branch[] }) {
         {view === "companies" && <SalesSource days={days} branches={[...chosen, buyerId]} branchName={branchName} />}
         {view === "branches" ? <BranchOrders branches={branches.filter(b => b.id !== buyerId)} buyerId={buyerId} branchName={branchName} />
         : loading ? <div className="p-10 text-center text-muted-foreground"><Loader2 className="inline animate-spin" /></div>
-        : view === "companies" ? (!po || companies.length === 0 ? <div className="glass-card rounded-2xl p-8 text-center text-muted-foreground">ماكو طلبيات بهالفترة.</div>
-            : current === null ? <CompanyGrid companies={companies} po={po} qtyOf={qtyOf} branchName={branchName} onOpen={setCompany} />
-            : <CompanyOrder company={current} onBack={() => setCompany(null)} lines={lines} po={po} branchName={branchName}
+        : view === "companies" ? (!poAll ? null
+            : current === null ? <CompanyGrid companies={companies} po={poAll} qtyOf={qtyOf} branchName={branchName} onOpen={setCompany}
+                adder={<ManualAdd buyerId={buyerId} branchName={branchName} onPick={it => addManual(it, null)} />} />
+            : <CompanyOrder company={current} onBack={() => setCompany(null)} lines={lines} po={poAll} branchName={branchName} onRemove={removeManual}
+                adder={<ManualAdd buyerId={buyerId} branchName={branchName} onPick={it => addManual(it, current)} />}
                 qtyOf={qtyOf} onEdit={(id, v) => setEdits(prev => ({ ...prev, [id]: v }))} onNote={(n) => setPo(prev => prev ? { ...prev, notes: { ...prev.notes, [current]: n } } : prev)}
-                onMoved={(id, sup) => setPo(prev => prev ? { ...prev, rows: prev.rows.map(r => r.inventory_id === id ? { ...r, supplier: sup } : r) } : prev)} />)
+                onMoved={(id, sup) => { setPo(prev => prev ? { ...prev, rows: prev.rows.map(r => r.inventory_id === id ? { ...r, supplier: sup } : r) } : prev);
+                    setManual(prev => prev.map(r => r.inventory_id === id ? { ...r, supplier: sup } : r)); }} />)
         : view === "review" ? (!po || po.review.length === 0 ? <div className="glass-card rounded-2xl p-8 text-center text-muted-foreground"><Check className="inline text-emerald-400 ml-1" size={18} /> ماكو شي يحتاج مراجعة.</div>
             : <ReviewLinks review={po.review} buyerId={buyerId} branchName={branchName} onChanged={loadPo} />)
         : shown.length === 0 ? <div className="glass-card rounded-2xl p-8 text-center text-muted-foreground"><Check className="inline text-emerald-400 ml-1" size={18} /> ماكو مواد هنا.</div>
@@ -166,8 +183,8 @@ export function PurchaseOrders({ branches }: { branches: Branch[] }) {
 
 // «من الشركات» opens on a card per company (items, total pieces, note); a card opens its order. All of them can leave
 // as one Excel (a sheet per company) or one PDF.
-function CompanyGrid({ companies, po, qtyOf, branchName, onOpen }: {
-    companies: [string, number][]; po: Po; qtyOf: (r: PoRow) => number; branchName: (id: string) => string; onOpen: (c: string) => void;
+function CompanyGrid({ companies, po, qtyOf, branchName, onOpen, adder }: {
+    companies: [string, number][]; po: Po; qtyOf: (r: PoRow) => number; branchName: (id: string) => string; onOpen: (c: string) => void; adder: React.ReactNode;
 }) {
     const [q, setQ] = useState("");
     const words = useMemo(() => searchWords(q), [q]);
@@ -199,12 +216,13 @@ function CompanyGrid({ companies, po, qtyOf, branchName, onOpen }: {
             <span className="text-sm"><b>{companies.length} شركة</b> <span className="text-muted-foreground text-xs">• {po.rows.length} مادة</span></span>
             <div className="relative w-full md:w-64"><Search size={14} className="absolute top-1/2 -translate-y-1/2 right-2.5 text-muted-foreground" />
                 <input value={q} onChange={e => setQ(e.target.value)} placeholder="دوّر شركة أو مادة" className="input-field w-full py-1.5 pr-8 text-sm" /></div>
+            {adder}
             <div className="flex flex-wrap gap-1.5 ms-auto">
                 <button type="button" onClick={allPdf} className="px-3 py-2 text-sm rounded-lg font-bold flex items-center gap-1.5 border border-rose-500/50 text-rose-400 hover:bg-rose-500/10"><FileText size={14} /> PDF الكل</button>
                 <button type="button" onClick={allExcel} className="px-3 py-2 text-sm rounded-lg font-bold flex items-center gap-1.5 border border-emerald-500/50 text-emerald-400 hover:bg-emerald-500/10"><FileSpreadsheet size={14} /> Excel الكل</button>
             </div>
         </div>
-        {shown.length === 0 ? <div className="glass-card rounded-2xl p-8 text-center text-muted-foreground">ماكو شركة بهالاسم.</div>
+        {shown.length === 0 ? <div className="glass-card rounded-2xl p-8 text-center text-muted-foreground">{companies.length ? "ماكو شركة بهالاسم." : "ماكو طلبيات بهالفترة. تكدر تضيف مادة بزر «+ مادة»."}</div>
         : <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
             {shown.map(([c, n]) => { const rs = byCo.get(c) || []; return <button type="button" key={c || "—"} onClick={() => onOpen(c)}
                 className={`glass-card rounded-2xl p-4 text-right space-y-2 border transition hover:border-rose-500/60 hover:-translate-y-0.5 ${c && c !== "شركة 1" ? "border-border" : "border-amber-500/40"}`}>
@@ -217,8 +235,42 @@ function CompanyGrid({ companies, po, qtyOf, branchName, onOpen }: {
     </div>;
 }
 
-function CompanyOrder({ company, onBack, lines, po, branchName, qtyOf, onEdit, onNote, onMoved }: {
-    company: string; onBack: () => void; lines: PoRow[]; po: Po;
+// «+ مادة» in «من الشركات»: search the garage's items (every word) and add one to the order by hand.
+function ManualAdd({ buyerId, branchName, onPick }: { buyerId: string; branchName: (id: string) => string; onPick: (it: Item) => boolean }) {
+    const [open, setOpen] = useState(false);
+    const [q, setQ] = useState("");
+    const [found, setFound] = useState<Item[] | null>(null);
+    useEffect(() => {
+        const text = q.trim();
+        if (!open || text.length < 2 || !buyerId) { const t = setTimeout(() => setFound(null), 0); return () => clearTimeout(t); }
+        let live = true;
+        const t = setTimeout(async () => {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inventory_branch_item_search is not in the generated types
+            const { data, error } = await (supabase as any).rpc("inventory_branch_item_search", { p_branch: buyerId, p_q: text });
+            if (!live) return;
+            if (error) { showError("تعذّر البحث", error.message); return; }
+            setFound((data as Item[]) || []);
+        }, 300);
+        return () => { live = false; clearTimeout(t); };
+    }, [q, open, buyerId]);
+    return <div className="relative flex items-center gap-2">
+        <button type="button" onClick={() => { setOpen(v => !v); setQ(""); setFound(null); }} aria-pressed={open}
+            className={`px-3 py-1.5 rounded-xl border text-sm font-bold flex items-center gap-1 whitespace-nowrap ${open ? "border-sky-500 text-sky-400" : "border-border"}`}><Plus size={14} /> مادة</button>
+        {open && <div className="relative w-72 md:w-96">
+            <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder={`اكتب اسم مادة من مخزن ${branchName(buyerId)}`} className="input-field w-full py-1.5 text-sm" aria-label="أضف مادة يدوياً" />
+            {found && <div className="absolute z-30 mt-1 w-full max-h-72 overflow-y-auto rounded-xl border border-border bg-background shadow-xl">
+                {found.length === 0 ? <div className="p-3 text-xs text-muted-foreground">ماكو مادة بهالاسم.</div>
+                : found.map(it => <button type="button" key={it.target_inventory_id} onClick={() => { if (onPick(it)) { setQ(""); setFound(null); setOpen(false); } }}
+                    className="w-full text-right px-3 py-2 text-sm hover:bg-muted border-b border-border/40 last:border-0">
+                    <div className="font-bold">{it.name}</div>
+                    <div className="text-xs text-muted-foreground">{it.supplier || "بلا شركة"} • الرصيد {fmt(it.stock)} {it.unit}</div></button>)}
+            </div>}
+        </div>}
+    </div>;
+}
+
+function CompanyOrder({ company, onBack, lines, po, branchName, qtyOf, onEdit, onNote, onMoved, onRemove, adder }: {
+    company: string; onBack: () => void; lines: PoRow[]; po: Po; onRemove: (id: string) => void; adder: React.ReactNode;
     branchName: (id: string) => string; qtyOf: (r: PoRow) => number; onEdit: (id: string, v: string) => void; onNote: (n: string) => void;
     onMoved: (id: string, supplier: string) => void;
 }) {
@@ -285,6 +337,7 @@ function CompanyOrder({ company, onBack, lines, po, branchName, qtyOf, onEdit, o
             <span className="text-sm text-muted-foreground">{kept.length} مادة</span>
             <button type="button" onClick={() => setNoteOpen(v => !v)} className={`text-xs hover:underline ${po.notes[company] ? "text-sky-400" : "text-muted-foreground"}`}>
                 {po.notes[company] ? `ملاحظة: ${po.notes[company].slice(0, 40)}${po.notes[company].length > 40 ? "…" : ""}` : "+ ملاحظة الشركة"}</button>
+            {adder}
             <div className="flex flex-wrap gap-1.5 ms-auto">
                 <button type="button" onClick={print} disabled={!kept.length} className="px-3 py-2 text-sm rounded-lg font-bold flex items-center gap-1.5 border border-rose-500/50 text-rose-400 hover:bg-rose-500/10 disabled:opacity-50"><FileText size={14} /> PDF</button>
                 <button type="button" onClick={toExcel} disabled={!kept.length} className="px-3 py-2 text-sm rounded-lg font-bold flex items-center gap-1.5 border border-emerald-500/50 text-emerald-400 hover:bg-emerald-500/10 disabled:opacity-50"><FileSpreadsheet size={14} /> Excel</button>
@@ -301,7 +354,7 @@ function CompanyOrder({ company, onBack, lines, po, branchName, qtyOf, onEdit, o
                     <th className={th}>المادة</th><th className={th}>احتياج الأفرع</th><th className={th}>مبيعات الكراج</th>
                     <th className={th}>رصيد الكراج</th><th className={th}>الطلبية</th><th className="p-2.5 w-px"></th></tr></thead>
                 <tbody>{lines.map(l => <tr key={l.inventory_id} className={`border-b border-border/40 hover:bg-muted/30 ${qtyOf(l) > 0 ? "" : "opacity-50"}`}>
-                    <td className="p-2.5 font-bold">{l.name}
+                    <td className="p-2.5 font-bold">{l.name}{l.manual && <span className="mr-2 text-[10px] font-normal px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-400">يدوي</span>}
                         {moving?.id === l.inventory_id && <div className="mt-2 flex flex-wrap items-end gap-2 font-normal">
                             <div className="w-64"><NameSelect label="نقل لشركة" what="شركة" value={moving.to} names={lists.suppliers.filter(x => x.name !== "شركة 1")} onChange={x => setMoving({ id: l.inventory_id, to: x })} /></div>
                             <button type="button" onClick={() => moveTo(l, moving.to)} disabled={!moving.to} className="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold disabled:opacity-50">نقل</button>
@@ -313,8 +366,10 @@ function CompanyOrder({ company, onBack, lines, po, branchName, qtyOf, onEdit, o
                     <td className="p-2 whitespace-nowrap" title={`المجموع ${fmt(l.total)} + ${po.margin}% = ${fmt(l.with_margin)} − رصيد الكراج`}>
                         <div className="flex items-center gap-2"><input inputMode="decimal" dir="ltr" value={String(qtyOf(l))} onChange={e => onEdit(l.inventory_id, e.target.value)} className="input-field !w-20 py-1 text-sm font-bold" aria-label={`الطلبية: ${l.name}`} />
                         <span className="text-xs text-muted-foreground">{l.unit}</span></div></td>
-                    <td className="p-1.5 w-px"><button type="button" onClick={() => setMoving({ id: l.inventory_id, to: "" })} title="نقل لشركة ثانية" aria-label={`نقل ${l.name} لشركة ثانية`}
-                        className="p-1.5 rounded-lg text-muted-foreground hover:text-sky-400 hover:bg-sky-500/10"><ArrowLeftRight size={15} /></button></td></tr>)}</tbody>
+                    <td className="p-1.5 w-px whitespace-nowrap"><button type="button" onClick={() => setMoving({ id: l.inventory_id, to: "" })} title="نقل لشركة ثانية" aria-label={`نقل ${l.name} لشركة ثانية`}
+                        className="p-1.5 rounded-lg text-muted-foreground hover:text-sky-400 hover:bg-sky-500/10"><ArrowLeftRight size={15} /></button>
+                        {l.manual && <button type="button" onClick={() => onRemove(l.inventory_id)} title="شيلها من الطلبية" aria-label={`شيل ${l.name}`}
+                            className="p-1.5 rounded-lg text-muted-foreground hover:text-rose-400 hover:bg-rose-500/10"><X size={15} /></button>}</td></tr>)}</tbody>
             </table>
         </div>
     </div>;
