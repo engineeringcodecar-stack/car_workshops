@@ -25,7 +25,7 @@ type Po = { buyer: string; branches: string[]; margin: number; period_from: stri
 const REVIEW_LABEL: Record<PoReview["reason"], string> = {
     no_buyer: "الكراج ما عنده مادة بنفس الاسم", unit: "وحدة الفرع ما موجودة بمادة الكراج", twins: "مادتين بنفس الاسم بنفس الفرع" };
 type NeedLine = { branch_id: string; target_inventory_id: string; name: string; unit: string; supplier: string | null; sold: number; stock: number; ordered: number; need: number;
-    garage_stock: number | null; garage_has: boolean };
+    garage_stock: number | null; garage_has: boolean; garage_unit?: string | null; garage_name?: string | null; garage_how?: "link" | "name" | "approx" | null };
 type ReviewRow = { key: string; reason: "no_supplier" | "conflict"; name: string; group: string | null; sales: number; lines: number; last_sold_at: string | null; items: ReviewItem[] };
 
 // The review is split by the kind of item so each kind is fixed together (the spec's «التقسيم حسب السبب»).
@@ -715,7 +715,11 @@ function BranchOrders({ branches, buyerId, branchName }: { branches: Branch[]; b
                     {hasOrdered && <td className={td} dir="ltr">{r.ordered ? fmt(r.ordered) : "—"}</td>}
                     <td className={`${td} text-muted-foreground`} dir="ltr">{r.manual ? "—" : fmt(r.need)}</td>
                     <td className="p-2"><div className="flex items-center gap-2">{qtyInput(r.id, qty[r.id] ?? String(r.manual ? 1 : r.need), r.name)}<span className="text-xs text-muted-foreground whitespace-nowrap">{r.unit}</span></div></td>
-                    {!spare && <td className={td} dir="ltr">{r.garage_stock != null ? fmt(r.garage_stock) : r.manual ? "—" : <span className="text-xs text-muted-foreground">{r.garage_has ? "تعبئة ثانية" : "ما عنده"}</span>}</td>}
+                    {!spare && <td className={td}>{r.garage_has && r.garage_stock != null
+                        ? <span title={`${r.garage_how === "approx" ? "اسم قريب بالكراج: " : "بالكراج: "}${r.garage_name || ""}`} className="cursor-help">
+                            {r.garage_how === "approx" && <span className="text-amber-400 ml-1">≈</span>}<span dir="ltr">{fmt(r.garage_stock)}</span>
+                            {r.garage_unit && r.garage_unit !== r.unit && <span className="text-xs text-muted-foreground mr-1">{r.garage_unit}</span>}</span>
+                        : <span className="text-xs text-muted-foreground">{r.manual ? "—" : "ما عنده"}</span>}</td>}
                     <td className="p-1.5 whitespace-nowrap">
                         <button type="button" onClick={() => setMoving({ id: r.id, to: "" })} title="نقل لشركة ثانية" aria-label={`نقل ${r.name} لشركة ثانية`} className={`${iconBtn} hover:text-sky-400 hover:bg-sky-500/10`}><ArrowLeftRight size={15} /></button>
                         <button type="button" onClick={() => drop(r)} title="احذفها من هالطلبية" aria-label={`احذف ${r.name} من الطلبية`} className={`${iconBtn} hover:text-rose-400 hover:bg-rose-500/10`}><X size={15} /></button>
