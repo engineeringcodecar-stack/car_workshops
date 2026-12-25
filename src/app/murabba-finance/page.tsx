@@ -27,7 +27,7 @@ type Account = { source_id: string; account_id: number; name: string | null; typ
 type StatementRow = { mv_id: number; at: string; op_type: number; amount: number; balance_after: number; explanation: string | null; bill_ref: number | null };
 type Bill = { id: number; bill_no: number; op_type: number; date: string; account: string | null; currency_id: number; amount: number; discount: number; paid: number; remain: number; cost: number; note: string | null; deleted: boolean; items: { name: string; qty: number; price: number; unit: string | null }[] };
 type Item = { source_id: string; item_id: number; name: string; code: string | null; group_name: string | null; qty: number; unit: string | null; sale_price: number | null; buy_price: number | null; whole_price: number | null; private_price: number | null; sale_currency_id: number | null; buy_currency_id: number | null };
-type Notice = { source_id: string; kind: "item" | "sale" | "purchase" | "bond"; title: string; by_user: string | null; at: string | null; ref_id: number };
+type Notice = { source_id: string; kind: "item" | "sale" | "purchase" | "bond" | "sale_edit" | "purchase_edit"; title: string; by_user: string | null; at: string | null; ref_id: number };
 type Source = { id: string; branch_id: string | null; name: string; last_sync_at: string | null; last_error: string | null; last_counts: unknown; disabled: boolean };
 type TableRow = { source_id: string; db: string; tbl: string; columns: Record<string, string> | null; has_rv: boolean; source_rows: number | null; stored_rows: number; synced_at: string };
 
@@ -481,7 +481,7 @@ function ItemsTab({ tick }: { tick: number }) {
 }
 
 // ── الإشعارات ────────────────────────────────────────────────────────────────────────────────────────
-const NOTICE_TAG: Record<Notice["kind"], string> = { item: "المواد المحذوفة", sale: "قوائم البيع المحذوفة", purchase: "قوائم الشراء المحذوفة", bond: "السندات المحذوفة" };
+const NOTICE_TAG: Record<Notice["kind"], string> = { item: "المواد المحذوفة", sale: "قوائم البيع المحذوفة", sale_edit: "قوائم البيع المعدّلة", purchase: "قوائم الشراء المحذوفة", purchase_edit: "قوائم الشراء المعدّلة", bond: "السندات المحذوفة" };
 function NotificationsTab({ tick, now, push }: { tick: number; now: number; push: (v: View) => void }) {
     const sources = useRpc<Source[]>("murabba_sources", {}, tick);
     const [src, setSrc] = useState("");
@@ -497,8 +497,8 @@ function NotificationsTab({ tick, now, push }: { tick: number; now: number; push
             <select value={kind} onChange={e => setKind(e.target.value)} className="h-10 px-3 rounded-xl bg-background border border-border text-sm"><option value="">كل الأنواع</option>{Object.entries(NOTICE_TAG).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
         </Card>}
         {loading && !data ? <Spin /> : rows.length === 0 ? <Empty text="ماكو إشعارات." /> : <div className="space-y-2.5">
-            {rows.map(n => <Card key={n.kind + n.source_id + n.ref_id} onClick={n.kind === "sale" || n.kind === "purchase" ? () => push({ t: "bill", source: n.source_id, id: n.ref_id }) : undefined}>
-                <span className="inline-block px-2 py-0.5 rounded-lg bg-rose-500/10 text-rose-600 text-xs font-bold">{NOTICE_TAG[n.kind]}</span>
+            {rows.map(n => <Card key={n.kind + n.source_id + n.ref_id} onClick={n.kind !== "item" && n.kind !== "bond" ? () => push({ t: "bill", source: n.source_id, id: n.ref_id }) : undefined}>
+                <span className={`inline-block px-2 py-0.5 rounded-lg text-xs font-bold ${n.kind.endsWith("_edit") ? "bg-amber-500/10 text-amber-600" : "bg-rose-500/10 text-rose-600"}`}>{NOTICE_TAG[n.kind]}</span>
                 <div className="text-xs text-muted-foreground mt-1.5">{branchOf(n.source_id)}</div>
                 <div className="font-bold text-sm mt-0.5">{n.title}{n.by_user ? ` من قبل ${n.by_user}` : ""}</div>
                 <div className="text-[11px] text-muted-foreground mt-1">{ago(n.at ? new Date(n.at + "+03:00").toISOString() : null, now)}</div>
