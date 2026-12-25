@@ -239,7 +239,7 @@ function HomeTab({ tick, now, push, onRefresh }: { tick: number; now: number; pu
 
         {home.loading && !home.data ? <Spin /> : (home.data || []).length === 0
             ? <Card><div className="text-sm flex items-center gap-2 text-amber-600"><AlertTriangle size={16} /> ماكو فرع مربوط بعد. من «القائمة» ← «ربط فرع بالمربع».</div></Card>
-            : <div className="grid gap-3 xl:grid-cols-2">{(home.data || []).map(c => <BranchCard key={c.source_id} c={c} date={date} now={now} push={push} />)}</div>}
+            : <div className={`grid gap-3 ${(home.data || []).length > 1 ? "xl:grid-cols-2" : ""}`}>{(home.data || []).map(c => <BranchCard key={c.source_id} c={c} date={date} now={now} push={push} />)}</div>}
     </>;
 }
 
