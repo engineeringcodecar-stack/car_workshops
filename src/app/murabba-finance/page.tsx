@@ -50,7 +50,7 @@ const full = (n: number | null | undefined, c?: number | null) => n == null ? "�
 function compact(n: number, c: number) {
     const a = Math.abs(n), s = n < 0 ? "-" : "";
     const v = a >= 1e9 ? `${(a / 1e9).toFixed(1)} مليار` : a >= 1e6 ? `${(a / 1e6).toFixed(1)} م` : a >= 1e3 ? `${(a / 1e3).toFixed(1)} الف` : a.toFixed(c === 2 ? 1 : 0);
-    return `${s}${v} ${curSign(c)}`;
+    return `\u2066${s}${v.split(' ')[0]}\u2069 ${v.split(' ').slice(1).join(' ')} ${curSign(c)}`.replace(/\s+/g, ' ').trim();
 }
 const ago = (iso: string | null, now: number) => {
     if (!iso) return "ما انسحب بعد";
@@ -242,8 +242,8 @@ function BranchCard({ c, date, now, push }: { c: HomeCard; date: string; now: nu
                 return <button key={t.kind} type="button" onClick={() => open(t.kind)} className="flex flex-col items-center gap-1 text-center rounded-xl py-1 hover:bg-muted/60">
                     <span className="w-10 h-10 rounded-xl border border-border grid place-items-center text-muted-foreground"><t.icon size={18} /></span>
                     <span className="text-[11px] text-muted-foreground leading-tight">{t.label}</span>
-                    {vals.length === 0 ? <span className={`text-[11px] font-bold ${t.tone}`} dir="ltr">0 د.ع</span>
-                        : vals.map(x => <span key={x.cur} className={`text-[11px] font-bold tabular-nums ${t.tone}`} dir="ltr">{compact(x.v, x.cur)}</span>)}
+                    {vals.length === 0 ? <span className={`text-[11px] font-bold ${t.tone}`}>0 د.ع</span>
+                        : vals.map(x => <span key={x.cur} className={`text-[11px] font-bold tabular-nums ${t.tone}`}>{compact(x.v, x.cur)}</span>)}
                 </button>;
             })}
         </div>
