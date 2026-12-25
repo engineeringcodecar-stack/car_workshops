@@ -37,6 +37,7 @@ import {
     Megaphone,
     ReceiptText,
     Trophy,
+    Banknote,
 } from "lucide-react";
 import GlobalSearch from "./GlobalSearch";
 import ThemeToggle from "./ThemeToggle";
@@ -198,6 +199,7 @@ export function Sidebar() {
                 { href: "/inventory", label: "المخزن الموحد", icon: <Package size={20} />, roles: ["Owner", "Admin"] },
                 { href: "/sales-statement", label: "كشف مبيعات", icon: <ReceiptText size={20} />, roles: ["Owner", "Admin"] },
                 { href: "/top-sellers", label: "الأكثر مبيعاً", icon: <Trophy size={20} />, roles: ["Owner", "Admin"] },
+                { href: "/murabba-finance", label: "مالية المربع (لايف)", icon: <Banknote size={20} />, roles: ["Owner", "Admin"] },
                 { href: "/suggestions", label: "قوائم الموظفين والخانات", icon: <FileSpreadsheet size={20} /> },
             ]
         },
@@ -282,7 +284,7 @@ export function Sidebar() {
             // «الأهداف» (goals and bonuses for everyone): Owner and Admin only.
             if (item.href === '/goals') return false;
             // «كشف مبيعات» and «الأكثر مبيعاً» (sales, cost and profit of every branch): Owner and Admin only.
-            if (item.href === '/sales-statement' || item.href === '/top-sellers') return false;
+            if (item.href === '/sales-statement' || item.href === '/top-sellers' || item.href === '/murabba-finance') return false;
             // «التبليغات» (writing to everyone): Owner and Admin only.
             if (item.href === '/announcements') return false;
             // A branch manager always has the accounts, plan and sales pages of their branch.
