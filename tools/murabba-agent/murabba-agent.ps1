@@ -163,6 +163,7 @@ WHERE t.is_ms_shipped = 0 ORDER BY s.name, t.name, c.column_id
             $col = $r.GetString(2); $type = $r.GetString(3)
             if ($type -eq 'timestamp' -or $type -eq 'rowversion') { $meta[$name].rv = $col; continue }
             if (@('image', 'varbinary', 'binary', 'geography', 'geometry', 'hierarchyid', 'sql_variant', 'xml') -contains $type) { continue }
+            if ($col -match '(?i)pass(word)?|pwd|secret|token') { continue }   # باسوردات المربع ما تنسحب أبداً
             $meta[$name].cols.Add(@{ name = $col; type = $type })
             if ($r.GetInt32(6) -eq 1) { $meta[$name].pk.Add($col) }
         }
