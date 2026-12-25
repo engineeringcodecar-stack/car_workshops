@@ -2,7 +2,7 @@
   "server": "DESKTOP-HBSLLE1\\MORABSQL2014",
   "user": "اكتب يوزر القراءة هنا",
   "password": "اكتب الباسورد هنا",
-  "databases": ["MorabaaDB", "MorabaaLogDb"],
+  "databases": ["MorabaaDB"],
   "supabaseUrl": "https://ucedzewyiqaejzktkpmh.supabase.co",
   "anonKey": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVjZWR6ZXd5aXFhZWp6a3RrcG1oIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk5NTI2ODAsImV4cCI6MjEwNTUyODY4MH0._N5loC-xx_MpXBAJvO2wIyL3y3GEg8UrTBt46YpyizY",
   "token": "الصق رمز الربط من الموقع هنا (يبدي بـ mrb_)",

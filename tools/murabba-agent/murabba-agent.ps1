@@ -131,7 +131,7 @@ function Open-Db([string]$db) {
 function Query($conn, [string]$sql, [hashtable]$params = @{}) {
     $cmd = $conn.CreateCommand(); $cmd.CommandText = $sql; $cmd.CommandTimeout = 300
     foreach ($k in $params.Keys) { [void]$cmd.Parameters.AddWithValue($k, $params[$k]) }
-    $cmd.ExecuteReader()
+    ,$cmd.ExecuteReader()   # الفارزة: PowerShell لا يفكّك الـ reader لصفوف
 }
 
 $counts = New-Object Text.StringBuilder
