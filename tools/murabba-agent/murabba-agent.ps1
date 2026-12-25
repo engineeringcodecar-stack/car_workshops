@@ -28,6 +28,7 @@ $cfg = Get-Content (Join-Path $Here 'config.json') -Raw -Encoding UTF8 | Convert
 $batchSize = if ($cfg.batchSize) { [int]$cfg.batchSize } else { 500 }
 $fullScanMinutes = if ($cfg.fullScanMinutes) { [int]$cfg.fullScanMinutes } else { 10 }
 $goneCheckMinutes = if ($cfg.goneCheckMinutes) { [int]$cfg.goneCheckMinutes } else { 60 }
+$smallRows = if ($cfg.smallTableRows) { [long]$cfg.smallTableRows } else { 20000 }   # جدول بدون RowVersion وأصغر من هذا: يتفحص كل دورة
 $exclude = @(); if ($cfg.excludeTables) { $exclude = @($cfg.excludeTables) }
 
 # ---- JSON سريع (ConvertTo-Json بطيء على آلاف الصفوف) ----
@@ -229,7 +230,7 @@ WHERE t.is_ms_shipped = 0 ORDER BY s.name, t.name, c.column_id
                         Save-State $keysFile $now
                         Mark ('gone:' + $stateKey)
                     }
-                } elseif (Due ('full:' + $stateKey) $fullScanMinutes) {
+                } elseif ($m.rows -le $smallRows -or (Due ('full:' + $stateKey) $fullScanMinutes)) {
                     # بدون RowVersion: بصمة لكل صف
                     $hashFile = 'hash_' + ($stateKey -replace '[^\w\.]', '_') + '.txt'
                     $old = Load-State $hashFile
