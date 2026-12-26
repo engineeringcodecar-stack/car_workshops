@@ -26,7 +26,8 @@ type ListRow = { ref_id: number; at: string; amount: number; currency_id: number
 type Account = { source_id: string; account_id: number; name: string | null; type_name: string | null; mobile: string | null; address: string | null; currency_id: number; balance: number };
 type StatementRow = { mv_id: number; at: string; op_type: number; amount: number; balance_after: number; explanation: string | null; bill_ref: number | null };
 type Bill = { id: number; bill_no: number; op_type: number; date: string; account: string | null; currency_id: number; amount: number; discount: number; paid: number; remain: number; cost: number; note: string | null; deleted: boolean; items: { name: string; qty: number; price: number; unit: string | null }[] };
-type Item = { source_id: string; item_id: number; name: string; code: string | null; group_name: string | null; qty: number; unit: string | null; sale_price: number | null; buy_price: number | null; whole_price: number | null; private_price: number | null; sale_currency_id: number | null; buy_currency_id: number | null };
+type Item = { source_id: string; item_id: number; name: string; code: string | null; group_name: string | null; qty: number; unit: string | null; sale_price: number | null; buy_price: number | null; whole_price: number | null; private_price: number | null; sale_currency_id: number | null; buy_currency_id: number | null; fills?: Fill[] | null };
+type Fill = { unit: string | null; per: number; price: number | null };
 type Notice = { source_id: string; kind: "item" | "sale" | "purchase" | "bond" | "sale_edit" | "purchase_edit"; title: string; by_user: string | null; at: string | null; ref_id: number };
 type Source = { id: string; branch_id: string | null; name: string; last_sync_at: string | null; last_error: string | null; last_counts: unknown; disabled: boolean };
 type TableRow = { source_id: string; db: string; tbl: string; columns: Record<string, string> | null; has_rv: boolean; source_rows: number | null; stored_rows: number; synced_at: string };
@@ -445,6 +446,34 @@ function AllAccountsTab({ tick, push }: { tick: number; push: (v: View) => void 
     </>;
 }
 
+// ── التعبئات: الكمية بالمربع بالتعبئة الأولى (الكبيرة)، per = كم من هالتعبئة بالأولى ──
+type FillMode = "mixed" | "big" | "small";
+const qtyFmt = (n: number) => Number(n).toLocaleString("en-US", { maximumFractionDigits: 2 });
+function fillsOf(it: Item): Fill[] {
+    const f = (it.fills || []).filter(x => Number(x.per) > 0);
+    return f.length ? f.map(x => ({ ...x, per: Number(x.per) })) : [{ unit: it.unit, per: 1, price: it.sale_price }];
+}
+/** «2 كارتون + 2 دبة + 2 لتر» */
+function mixedQty(qty: number, fills: Fill[]): string {
+    if (fills.length < 2) return `${qtyFmt(qty)} ${fills[0]?.unit || ""}`.trim();
+    const sign = qty < 0 ? "-" : "", last = fills[fills.length - 1].per;
+    let rest = Math.round(Math.abs(qty) * last * 1000) / 1000;   // بأصغر تعبئة
+    const parts: string[] = [];
+    fills.forEach((f, i) => {
+        const size = last / f.per;                                 // كم صغيرة بوحدة وحدة من هالتعبئة
+        const n = i === fills.length - 1 ? Math.round(rest / size * 100) / 100 : Math.floor(rest / size + 1e-9);
+        rest = Math.round((rest - n * size) * 1000) / 1000;
+        if (n) parts.push(`${qtyFmt(n)} ${f.unit || ""}`.trim());
+    });
+    return parts.length ? sign + parts.join(" + ") : `0 ${fills[0].unit || ""}`.trim();
+}
+function itemView(it: Item, mode: FillMode) {
+    const fills = fillsOf(it), q = Number(it.qty), small = fills[fills.length - 1];
+    if (mode === "small" && fills.length > 1)
+        return { qty: `${qtyFmt(q * small.per)} ${small.unit || ""}`.trim(), sale: small.price, buy: it.buy_price == null ? null : Number(it.buy_price) / small.per };
+    return { qty: mode === "mixed" ? mixedQty(q, fills) : `${qtyFmt(q)} ${fills[0].unit || ""}`.trim(), sale: it.sale_price, buy: it.buy_price };
+}
+
 // ── المواد ───────────────────────────────────────────────────────────────────────────────────────────
 const SORTS: [string, string][] = [["default", "الافتراضي"], ["price_desc", "الأعلى سعراً"], ["price_asc", "الأقل سعراً"], ["newest", "الأحدث"], ["oldest", "الأقدم"], ["az", "الأبجدية"], ["za", "الأبجدية (عكسي)"]];
 function ItemsTab({ tick }: { tick: number }) {
@@ -455,6 +484,7 @@ function ItemsTab({ tick }: { tick: number }) {
     const [q, setQ] = useState("");
     const [filter, setFilter] = useState(false);
     const [limit, setLimit] = useState(60);
+    const [mode, setMode] = useState<FillMode>("mixed");
     const search = useDebounced(q);
     const groups = useRpc<{ source_id: string; group_id: number; name: string }[]>("murabba_app_groups", { p_source: src || null }, tick);
     const items = useRpc<Item[]>("murabba_app_items", { p_source: src || null, p_search: search || null, p_group: group ? Number(group) : null, p_sort: sort, p_limit: limit, p_offset: 0 }, tick);
@@ -476,21 +506,32 @@ function ItemsTab({ tick }: { tick: number }) {
             <button type="button" onClick={() => setFilter(false)} className="w-full text-sky-600 font-bold text-sm py-1">إغلاق</button>
         </Card>}
         <SearchBox value={q} onChange={v => { setQ(v); setLimit(60); }} placeholder="بحث بالاسم أو الباركود" />
+        <div className="flex items-center gap-2 mb-3 text-xs">
+            <span className="text-muted-foreground font-bold">التعبئة:</span>
+            <div className="inline-flex rounded-full border border-border bg-background p-0.5">
+                {([["mixed", "مفصّلة"], ["big", "الكبيرة"], ["small", "الصغيرة"]] as [FillMode, string][]).map(([k, l]) =>
+                    <button key={k} type="button" onClick={() => setMode(k)} className={`px-3 h-7 rounded-full font-bold ${mode === k ? "bg-rose-600 text-white" : "text-muted-foreground"}`}>{l}</button>)}
+            </div>
+        </div>
         {items.loading && !items.data ? <Spin /> : (items.data || []).length === 0 ? <Empty text="ماكو مواد." /> : <div className="grid gap-2.5 md:grid-cols-2 2xl:grid-cols-3">
-            {(items.data || []).map(it => <Card key={it.source_id + it.item_id}>
+            {(items.data || []).map(it => { const v = itemView(it, mode), fills = fillsOf(it); return <Card key={it.source_id + it.item_id}>
                 <div className="flex items-start gap-3 pb-2.5 mb-2.5 border-b border-border">
                     <span className="w-14 h-14 rounded-xl bg-muted grid place-items-center text-muted-foreground shrink-0"><Boxes size={22} /></span>
                     <div className="min-w-0"><div className="font-bold leading-snug">{it.name}</div>
                         <div className="text-[11px] text-muted-foreground">{branchOf(it.source_id)}{it.group_name ? ` · ${it.group_name}` : ""}{it.code ? ` · ${it.code}` : ""}</div></div>
                 </div>
                 <div className="grid grid-cols-3 gap-y-2 text-center text-xs">
-                    <div><div className="text-muted-foreground">سعر البيع</div><div className="font-bold text-sky-600 tabular-nums" dir="ltr">{full(it.sale_price, it.sale_currency_id)}</div></div>
-                    <div><div className="text-muted-foreground">سعر الشراء</div><div className="font-bold text-amber-600 tabular-nums" dir="ltr">{full(it.buy_price, it.buy_currency_id)}</div></div>
-                    <div><div className="text-muted-foreground">الكمية</div><div className={`font-bold tabular-nums ${Number(it.qty) < 0 ? "text-rose-600" : ""}`}>{Number(it.qty).toLocaleString("en-US", { maximumFractionDigits: 2 })} {it.unit || ""}</div></div>
+                    <div><div className="text-muted-foreground">سعر البيع</div><div className="font-bold text-sky-600 tabular-nums" dir="ltr">{full(v.sale, it.sale_currency_id)}</div></div>
+                    <div><div className="text-muted-foreground">سعر الشراء</div><div className="font-bold text-amber-600 tabular-nums" dir="ltr">{full(v.buy, it.buy_currency_id)}</div></div>
+                    <div><div className="text-muted-foreground">الكمية</div><div className={`font-bold tabular-nums ${Number(it.qty) < 0 ? "text-rose-600" : ""}`}>{v.qty}</div></div>
                     <div><div className="text-muted-foreground">سعر الجملة</div><div className="font-bold tabular-nums" dir="ltr">{full(it.whole_price, it.sale_currency_id)}</div></div>
                     <div><div className="text-muted-foreground">سعر الخاص</div><div className="font-bold tabular-nums" dir="ltr">{full(it.private_price, it.sale_currency_id)}</div></div>
                 </div>
-            </Card>)}
+                {fills.length > 1 && <div className="mt-2.5 pt-2 border-t border-border flex flex-wrap gap-1.5 text-[11px]">
+                    {fills.map((f, i) => <span key={i} className="px-2 py-0.5 rounded-full bg-muted tabular-nums">
+                        {f.unit || "—"}{i > 0 ? ` (${qtyFmt(f.per / fills[i - 1].per)} بالـ${fills[i - 1].unit || ""})` : ""}: <b dir="ltr">{full(f.price, it.sale_currency_id)}</b></span>)}
+                </div>}
+            </Card>; })}
             {(items.data || []).length >= limit && <button type="button" onClick={() => setLimit(l => l + 60)} className="md:col-span-2 2xl:col-span-3 w-full h-11 rounded-xl bg-background border border-border text-sm font-bold">تحميل المزيد</button>}
         </div>}
     </>;
