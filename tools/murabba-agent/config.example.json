@@ -6,7 +6,7 @@
   "supabaseUrl": "https://ucedzewyiqaejzktkpmh.supabase.co",
   "anonKey": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVjZWR6ZXd5aXFhZWp6a3RrcG1oIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk5NTI2ODAsImV4cCI6MjEwNTUyODY4MH0._N5loC-xx_MpXBAJvO2wIyL3y3GEg8UrTBt46YpyizY",
   "token": "الصق رمز الربط من الموقع هنا (يبدي بـ mrb_)",
-  "excludeTables": [],
+  "excludeTables": ["LogFiles", "ItemMovments", "MyIndices", "MyIndexForSales", "MyIndexForWaitingSales"],
   "batchSize": 500,
   "fullScanMinutes": 10,
   "goneCheckMinutes": 60
