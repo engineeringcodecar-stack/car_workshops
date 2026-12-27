@@ -81,7 +81,7 @@ function Rpc([string]$fn, [string]$jsonBody) {
         }
     }
 }
-$tok = JStr($cfg.token)
+$tok = JStr(([string]$cfg.token).Trim())   # فراغ أو سطر زايد وكت اللصق يخلي الرمز غلط
 
 function Send-Rows([string]$db, [string]$tbl, [Collections.Generic.List[string]]$rows) {
     for ($i = 0; $i -lt $rows.Count; $i += $batchSize) {
