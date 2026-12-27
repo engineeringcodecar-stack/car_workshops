@@ -75,3 +75,5 @@
 | 20261300 | murabba_item_fills | منطبق 26/12 18:27. `murabba_app_items` يرجّع `fills` [{unit, per, price}] من Items (Fill1/2/3، FillNumber، VS1/VS2، SalePrice1/2/3). الكمية وBuyPrice بالتعبئة الأولى. شاشة المواد: مفصّلة/الكبيرة/الصغيرة. |
 | 20261301 | murabba_sanaiya_min_date | منطبق 26/12 20:42. الصناعية min_date = 2026-12-01 (انستبدل بـ 20261302 قبل أول سحب). |
 | 20261302 | murabba_sanaiya_6_months | منطبق 26/12 20:45. الصناعية min_date = 2026-06-26 (آخر 6 أشهر، طلب المالك). |
+| 20261303 | murabba_majar_6_months | منطبق 27/12 16:39. المجر min_date = 2026-06-27. |
+| 20261304 | murabba_parts_6_months | منطبق 27/12 17:27. فرع قطع الغيار min_date = 2026-06-27. |
