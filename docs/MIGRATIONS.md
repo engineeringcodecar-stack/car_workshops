@@ -78,3 +78,4 @@
 | 20261303 | murabba_majar_6_months | منطبق 27/12 16:39. المجر min_date = 2026-06-27. |
 | 20261304 | murabba_parts_6_months | منطبق 27/12 17:27. فرع قطع الغيار min_date = 2026-06-27. |
 | 20261305 | murabba_disable_unused_sources | منطبق 27/12 23:05. تعطيل (disabled_at) مصدر المجر 16:31 ومصدر قطع الغيار 16:43 الفارغين. |
+| 20261306 | murabba_majar_2026 | منطبق 28/12 17:55. المجر min_date = 2026-01-01 + last_rv = 0 لـ Bills/BillItems/movments/WaitingBills/WaitingBillItems؛ وانمسح hash_MorabaaDB.Bonds من state على حاسبة المجر حتى ترجع السندات. 18:41: الفواتير والسندات كاملة 1→12، القيود بعدها تكمل. |
