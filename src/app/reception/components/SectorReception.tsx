@@ -423,7 +423,7 @@ export default function SectorReception({
             const { data } = await supabase
                 .from("inspection_reports")
                 .select(`
-                    id, report_number, status, created_at, completed_at, odometer_reading,
+                    id, report_number, status, created_at, completed_at, odometer_reading, odometer_unit,
                     estimated_duration, elapsed_time, start_time, selected_services, notes, branch_id, total_price, bay_number,
                     branches(id, name),
                     vehicles (make, model, plate_number, engine_size, clients (name, phone)),
@@ -683,6 +683,24 @@ export default function SectorReception({
     // Deliberately not run when the box itself is edited, so it can be cleared and retyped.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [clientVehicles, plateNumber, make, model]);
+
+    // Returning car: a new order starts in the unit its last order was read in (a car with a miles
+    // odometer stays in miles), unless the receptionist already picked a unit by hand.
+    const unitTouched = useRef(false);
+    const savedCarId = (prefillVehicleId && !editId ? prefillVehicleId : null)
+        || (matchSavedCar(clientVehicles, plateNumber, make, model) as { id?: string } | null)?.id || null;
+    useEffect(() => {
+        if (!savedCarId || editReportId || unitTouched.current) return;
+        let cancelled = false;
+        supabase.from('inspection_reports').select('odometer_unit')
+            .eq('vehicle_id', savedCarId).gt('odometer_reading', 0)
+            .order('created_at', { ascending: false }).limit(1)
+            .then(({ data }) => {
+                if (cancelled || unitTouched.current || !data?.[0]) return;
+                setOdometerUnit(data[0].odometer_unit === 'mi' ? 'mi' : 'km');
+            });
+        return () => { cancelled = true; };
+    }, [savedCarId, editReportId]);
 
     const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         setPhone(e.target.value);
@@ -1166,7 +1184,7 @@ export default function SectorReception({
 
     const resetWizard = (newBranchId?: string) => {
         setName(""); setPhone(""); setMake(""); setModel(""); setEngineSize("");
-        setOdometer(""); setOdometerUnit('km'); setFutureOdometer(""); setTireSize(""); setPlateNumber(""); setNotes(""); setBayNumber("");
+        setOdometer(""); setOdometerUnit('km'); unitTouched.current = false; setFutureOdometer(""); setTireSize(""); setPlateNumber(""); setNotes(""); setBayNumber("");
         setDoInspection(false); setInspection(emptyInspection());
         setFreeServices({ windshieldWater: false, tirePressure: false, engineClean: false });
         savedTyped.current = new Set();
@@ -1376,8 +1394,8 @@ export default function SectorReception({
                                 <div className="flex gap-2">
                                     <input data-field="odometer" type="text" inputMode="numeric" dir="ltr" placeholder="0" className="input-field text-right flex-1" value={withCommas(odometer)} onChange={e => setOdometer(digitsOnly(e.target.value))} />
                                     <div className="flex rounded-xl border border-border overflow-hidden shrink-0">
-                                        <button type="button" onClick={() => setOdometerUnit('km')} className={`px-3 text-sm font-bold transition-colors ${odometerUnit === 'km' ? 'bg-rose-600 text-white' : 'bg-card text-muted-foreground hover:bg-muted'}`}>كم</button>
-                                        <button type="button" onClick={() => setOdometerUnit('mi')} className={`px-3 text-sm font-bold transition-colors ${odometerUnit === 'mi' ? 'bg-rose-600 text-white' : 'bg-card text-muted-foreground hover:bg-muted'}`}>ميل</button>
+                                        <button type="button" onClick={() => { unitTouched.current = true; setOdometerUnit('km'); }} className={`px-3 text-sm font-bold transition-colors ${odometerUnit === 'km' ? 'bg-rose-600 text-white' : 'bg-card text-muted-foreground hover:bg-muted'}`}>كم</button>
+                                        <button type="button" onClick={() => { unitTouched.current = true; setOdometerUnit('mi'); }} className={`px-3 text-sm font-bold transition-colors ${odometerUnit === 'mi' ? 'bg-rose-600 text-white' : 'bg-card text-muted-foreground hover:bg-muted'}`}>ميل</button>
                                     </div>
                                 </div>
                                 {fieldErr?.field === "odometer" && <p role="alert" className="text-xs font-bold text-rose-400 mt-1">{fieldErr.msg}</p>}

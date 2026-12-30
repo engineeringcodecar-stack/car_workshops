@@ -10,6 +10,7 @@ import {
     Droplets, CheckCircle2, Activity, Gauge
 } from "lucide-react";
 import Link from "next/link";
+import { formatOdometer, odoUnitLabel } from "@/lib/odometer";
 
 type Vehicle = {
     id: string;
@@ -32,6 +33,7 @@ type Report = {
     total_price: number | null;
     selected_services: any[];
     odometer_reading: number;
+    odometer_unit?: string;
     created_at: string;
     branches: { name: string } | null;
     receptionist: { name: string } | null;
@@ -233,7 +235,10 @@ export default function PublicBookletPage() {
 
     // Calculations
     const totalVisits = reports.length;
-    const latestOdometer = reports.length > 0 ? Math.max(...reports.map(r => r.odometer_reading || 0)) : 0;
+    // Newest visit with a reading, in its own unit (km and miles can't be compared with Math.max).
+    const latestOdoReport = [...reports].filter(r => (r.odometer_reading || 0) > 0)
+        .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())[0];
+    const latestOdometer = latestOdoReport?.odometer_reading || 0;
 
     // Live status of the most recent visit — lets the customer track their car remotely (refresh to update).
     const latestReport = reports.length > 0
@@ -431,7 +436,7 @@ export default function PublicBookletPage() {
                                         <span className="text-xs text-muted-foreground font-medium">آخر قراءة عداد</span>
                                         <span className="text-lg font-black font-mono text-foreground mt-1">
                                             {latestOdometer > 0 ? latestOdometer.toLocaleString() : "—"}{" "}
-                                            <span className="text-[10px] text-muted-foreground font-sans">كم</span>
+                                            <span className="text-[10px] text-muted-foreground font-sans">{odoUnitLabel(latestOdoReport?.odometer_unit)}</span>
                                         </span>
                                     </div>
                                     <div className="bg-gradient-to-br from-blue-500/5 to-blue-600/5 p-4 rounded-2xl border border-blue-500/10 flex flex-col justify-center items-center text-center">
@@ -552,7 +557,7 @@ export default function PublicBookletPage() {
                                         <div className="bg-muted/20 p-3.5 rounded-2xl border border-border/40 flex flex-col justify-center items-center text-center">
                                             <Gauge className="text-rose-400 mb-1" size={18} />
                                             <span className="text-[10px] text-muted-foreground font-medium">قراءة العداد</span>
-                                            <span className="text-xs font-bold text-foreground mt-1 font-mono">{report.odometer_reading ? report.odometer_reading.toLocaleString() : "—"} كم</span>
+                                            <span className="text-xs font-bold text-foreground mt-1 font-mono">{formatOdometer(report.odometer_reading, report.odometer_unit) || "—"}</span>
                                         </div>
                                         <div className="bg-muted/20 p-3.5 rounded-2xl border border-border/40 flex flex-col justify-center items-center text-center">
                                             <MapPin className="text-blue-400 mb-1" size={18} />

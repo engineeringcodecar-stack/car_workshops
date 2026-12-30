@@ -1,5 +1,6 @@
 import React, { forwardRef } from "react";
 import { INSPECTION_SECTIONS, ComprehensiveInspection, InspectionStatus } from "@/lib/comprehensiveInspection";
+import { formatOdometer } from "@/lib/odometer";
 
 // Printed "تقرير الفحص الفني" — mirrors تقرير فحص المركبة التفصيلي.pdf.
 // Reads report.selected_services[0].comprehensiveInspection for the marked
@@ -88,7 +89,7 @@ export const ComprehensiveInspectionReport = forwardRef<HTMLDivElement, { report
                             <InfoCell label="نوع المركبة" value={v?.make} />
                             <InfoCell label="الموديل / السنة" value={v?.model} />
                             <InfoCell label="رقم اللوحة" value={v?.plate_number} />
-                            <InfoCell label="عداد المسافة" value={report?.odometer_reading ? String(report.odometer_reading) : ""} />
+                            <InfoCell label="عداد المسافة" value={formatOdometer(report?.odometer_reading, report?.odometer_unit)} />
                         </tr>
                         <tr>
                             <InfoCell label="اسم الزبون" value={client?.name} />

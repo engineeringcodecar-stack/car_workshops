@@ -13,6 +13,7 @@ import Link from "next/link";
 import { invoiceMoney } from "@/lib/contracts";
 import { StatTile } from "@/components/shared/StatTile";
 import { ClientAccount } from "@/components/credit/ClientAccount";
+import { formatOdometer } from "@/lib/odometer";
 
 type Vehicle = {
     id: string;
@@ -29,6 +30,7 @@ type InspectionReport = {
     status: string;
     total_price: number;
     odometer_reading: number;
+    odometer_unit?: string;
     created_at: string;
     completed_at: string | null;
     selected_services?: unknown;
@@ -124,7 +126,7 @@ export default function CustomerProfilePage() {
         if (vehicleIds.length > 0) {
             const { data: reportsData } = await supabase
                 .from("inspection_reports")
-                .select(`id, report_number, status, order_type, total_price, odometer_reading, selected_services, created_at, completed_at, vehicles (make, model, plate_number)`)
+                .select(`id, report_number, status, order_type, total_price, odometer_reading, odometer_unit, selected_services, created_at, completed_at, vehicles (make, model, plate_number)`)
                 .in("vehicle_id", vehicleIds)
                 // Contract (government) orders live in the contracts tab, not in the
                 // customer's own file — same split as the customers registry.
@@ -401,7 +403,7 @@ export default function CustomerProfilePage() {
                                                     {report.odometer_reading > 0 && (
                                                         <span className="flex items-center gap-1">
                                                             <Wrench size={11} />
-                                                            عداد: {report.odometer_reading.toLocaleString()} كم
+                                                            عداد: {formatOdometer(report.odometer_reading, report.odometer_unit)}
                                                         </span>
                                                     )}
                                                 </div>

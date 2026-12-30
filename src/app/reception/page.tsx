@@ -468,7 +468,7 @@ function ReceptionContainer() {
             const { data } = await supabase
                 .from("inspection_reports")
                 .select(`
-                    id, report_number, status, created_at, completed_at, odometer_reading,
+                    id, report_number, status, created_at, completed_at, odometer_reading, odometer_unit,
                     estimated_duration, elapsed_time, start_time, selected_services, notes, branch_id, total_price, bay_number,
                     branches(id, name),
                     vehicles (make, model, plate_number, engine_size, booklet_serial, clients (name, phone)),

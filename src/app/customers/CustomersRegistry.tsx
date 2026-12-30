@@ -24,6 +24,7 @@ import { normalizeIraqiPhone, phoneProblem } from "@/lib/validate";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import * as XLSX from 'xlsx';
+import { formatOdometer } from "@/lib/odometer";
 
 type ClientWithVehicles = {
     id: string;
@@ -819,7 +820,7 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
         let baseQuery = () => {
             let q = supabase
                 .from("inspection_reports")
-                .select(`id, report_number, created_at, total_price, status, order_type, selected_services, odometer_reading, branch_id,
+                .select(`id, report_number, created_at, total_price, status, order_type, selected_services, odometer_reading, odometer_unit, branch_id,
                      receptionist:receptionist_id(name),
                      vehicles(make, model, plate_number, booklet_serial, clients(name, phone)), branches(name)`)
                 .order("created_at", { ascending: false });
@@ -963,7 +964,7 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                 : "";
 
             // New fields
-            const odometer = r.odometer_reading || "";
+            const odometer = formatOdometer(r.odometer_reading, r.odometer_unit);
             const receptionistName = r.receptionist?.name || payload?.receptionistName || "";
             const supervisorName = payload?.shiftSupervisor || "";
             const technicianName = payload?.technicianName || "";
@@ -1021,7 +1022,7 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                     return (vsc && !norm(t).includes(norm(vsc))) ? `${t} ${vsc}`.trim() : t.trim();
                 })(),
                 db_liters: isSale ? saleOilLiters : (oilLiters || ""),
-                db_odometer: isSale ? "" : (odometer || ""),
+                db_odometer: isSale ? "" : (r.odometer_reading || ""),
                 db_future: payload?.futureOdometer || "",
                 db_booklet_type: bookletObj.type || "",
                 db_booklet_changes: bookletObj.changes || "",
@@ -1184,7 +1185,7 @@ export default function CustomersRegistry({ contract = null, topSlot = null }: {
                 const { data, error } = await supabase
                     .from('inspection_reports')
                     .select(`
-                        id, report_number, status, order_type, total_price, selected_services, odometer_reading, created_at,
+                        id, report_number, status, order_type, total_price, selected_services, odometer_reading, odometer_unit, created_at,
                         branches (name),
                         receptionist:receptionist_id (name)
                     `)
@@ -2117,7 +2118,7 @@ function VisitDetailsView({ report, canDeleteReport, canReopenReport, onDeleteRe
                 <div className="bg-muted/20 p-3.5 rounded-2xl border border-border/40 flex flex-col justify-center items-center text-center">
                     <Gauge className="text-rose-400 mb-1" size={18} />
                     <span className="text-xs text-muted-foreground font-medium">قراءة العداد</span>
-                    <span className="text-xs font-bold text-foreground mt-1 font-mono">{report.odometer_reading ? report.odometer_reading.toLocaleString() : "—"} كم</span>
+                    <span className="text-xs font-bold text-foreground mt-1 font-mono">{formatOdometer(report.odometer_reading, report.odometer_unit) || "—"}</span>
                 </div>
                 <div className="bg-muted/20 p-3.5 rounded-2xl border border-border/40 flex flex-col justify-center items-center text-center">
                     <MapPin className="text-blue-400 mb-1" size={18} />

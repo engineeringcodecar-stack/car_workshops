@@ -1,6 +1,7 @@
 import React, { forwardRef } from 'react';
 import BookletCodes from '@/components/BookletCodes';
 import { hiddenMainServices, serviceInUse, usesMaterialForm } from '@/lib/reception';
+import { formatOdometer } from "@/lib/odometer";
 
 interface PrintableInspectionReportProps {
     report: any;
@@ -473,7 +474,7 @@ export const PrintableInspectionReport = forwardRef<HTMLDivElement, PrintableIns
                             <div>النوع: <Val v={v.make} w={60} /></div>
                             <div>الموديل: <Val v={v.model} w={60} /></div>
                             <div>المحرك: <Val v={v.engine_size} w={50} /></div>
-                            <div>الكيلومتر: <Val v={report.odometer_reading} w={50} /></div>
+                            <div>العداد: <Val v={formatOdometer(report.odometer_reading, report.odometer_unit)} w={50} /></div>
                             {/* Full row: plates are long (e.g. "ميسان 33108 حكومي"). Same look as <Val>. */}
                             <div style={{ gridColumn: '1 / -1' }}>رقم اللوحة: <span style={{
                                 display: 'inline-block', borderBottom: '1.5px solid #1a1a2e', minWidth: '140px',
