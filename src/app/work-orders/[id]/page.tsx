@@ -17,6 +17,7 @@ import { emptyInspection } from "@/lib/comprehensiveInspection";
 import { showSuccess, showError } from "@/lib/alerts";
 import StageBadge from "@/components/StageBadge";
 import WorkOrderHistory from "@/components/WorkOrderHistory";
+import WorkshopPartsLines from "@/components/WorkshopPartsLines";
 import { NextStepButton } from "@/components/WorkOrderStepDialogs";
 import RequestedServices from "@/components/services/RequestedServices";
 import AddServiceDialog from "@/components/services/AddServiceDialog";
@@ -797,6 +798,9 @@ export default function WorkOrderDetailPage() {
                         <AddServiceDialog open={isAddingSvc} onClose={() => setIsAddingSvc(false)} reportId={order.id}
                             branchId={order.branch_id} branchName={order.branches?.name} onAdded={fetchOrder} />
                     </div>
+
+                    {/* Part 2 of the bill: parts the spare-parts branch added from its own stock (20261312). */}
+                    <WorkshopPartsLines reportId={order.id} refreshKey={`${order.workflow_stage}|${order.status}`} />
 
                     {/* Part 2: Detailed Inspected Items (Health Check) */}
                     <div>

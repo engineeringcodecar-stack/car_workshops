@@ -38,6 +38,7 @@ import {
     ReceiptText,
     Trophy,
     Banknote,
+    PackagePlus,
 } from "lucide-react";
 import GlobalSearch from "./GlobalSearch";
 import ThemeToggle from "./ThemeToggle";
@@ -49,7 +50,7 @@ const LOGO_BG = "bg-gradient-to-br from-rose-500 via-red-500 to-rose-700";
 const ACCENT_BTN = "bg-rose-600 hover:bg-rose-500 text-white";
 
 /** The pages of the spare-parts branch menu; the rest belong to the workshop branches. */
-const PARTS_BRANCH_PAGES = ["/dashboard", "/reception", "/parts-requests", "/inventory", "/reports", "/settings"];
+const PARTS_BRANCH_PAGES = ["/dashboard", "/reception", "/parts-requests", "/workshop-parts", "/inventory", "/reports", "/settings"];
 
 export function Sidebar() {
     const pathname = usePathname();
@@ -181,6 +182,7 @@ export function Sidebar() {
             items: [
                 { href: "/reception", label: inPartsBranch ? "البيع والاستقبال" : "الاستقبال وأوامر العمل", icon: <ClipboardList size={20} /> },
                 { href: "/parts-requests", label: "طلبات قطع الغيار", icon: <PackageSearch size={20} /> },
+                { href: "/workshop-parts", label: "قطع لأوامر الورشة", icon: <PackagePlus size={20} /> },
                 { href: "/work-orders", label: "ساحة الورشة", icon: <Wrench size={20} /> },
                 { href: "/audit", label: "التدقيق والمحاسبة", icon: <ClipboardCheck size={20} />, roles: ["Owner", "Admin", "BranchManager", "Supervisor"] },
             ]
@@ -268,7 +270,9 @@ export function Sidebar() {
             if (item.href.startsWith('/my/')) return !!employeeId;
             // A technician account sees only its own pages.
             if (employeeRole === 'Technician') return false;
-            if (item.href === '/parts-requests') {
+            // «قطع لأوامر الورشة» (20261312): the parts counter hands items to the workshop's open orders.
+            // Same people as the parts requests; the database checks the branch on every add.
+            if (item.href === '/parts-requests' || item.href === '/workshop-parts') {
                 if (!partsTabVisible) return false;
                 if (isAdminRole) return true;
                 // Whoever works the parts counter (reception) follows its requests too.
